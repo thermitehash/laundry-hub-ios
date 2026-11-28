@@ -1,0 +1,386 @@
+import PhotosUI
+import SwiftUI
+
+/// Garment detail (detail.js).
+struct GarmentDetailView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let garmentID: String
+    @State private var editor: DetailEditor?
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showCamera = false
+    @State private var confirmDelete = false
+    @State private var describing = false
+    @State private var page = 0
+
+    var body: some View {
+        if let garment = model.store.garment(garmentID) {
+            content(garment)
+        } else {
+            ContentUnavailableView("Garment not found", systemImage: "tshirt", description: Text("It may have been deleted on Home Assistant."))
+        }
+    }
+
+    @ViewBuilder private func content(_ g: Garment) -> some View {
+        let p = model.permissions
+        ScrollView {
+            VStack(alignment: .leading, spacing: Hub.Space.s4) {
+                carousel(g)
+                header(g)
+                actions(g)
+                if model.store.wardrobeEnabled { description(g) }
+                details(g)
+                if model.store.wardrobeEnabled { purchase(g) }
+                tags(g)
+                recentTaps(g)
+            }
+            .padding(Hub.Space.s4)
+        }
+        .background(Hub.surface)
+        .navigationTitle(g.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    if p.canEditField("name", of: g) { Button("Edit", systemImage: "pencil") { editor = .basics } }
+                    if p.canDelete { Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true } }
+                } label: { Label("More", systemImage: "ellipsis.circle") }
+                .accessibilityIdentifier("detail-menu")
+            }
+        }
+        .sheet(item: $editor) { editor in
+            NavigationStack { DetailEditorView(garment: g, editor: editor) }
+                .presentationDetents([.medium, .large])
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { data in _ = model.addPhoto(data, to: g) }.ignoresSafeArea()
+        }
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) { _ = model.addPhoto(data, to: g) }
+                photoItem = nil
+            }
+        }
+        .confirmationDialog("Delete \(g.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete", role: .destructive) {
+                model.perform(.deleteGarment(g.id), label: "deleting \(g.name)")
+                dismiss()
+            }
+        } message: { Text("Its tag becomes unknown again. This can't be undone.") }
+    }
+
+    // MARK: Photos
+
+    @ViewBuilder private func carousel(_ g: Garment) -> some View {
+        let photos = g.photoURLs ?? []
+        let canEdit = model.permissions.canEditField("photos", of: g)
+        VStack(spacing: 8) {
+            ZStack {
+                if photos.isEmpty {
+                    GarmentPhoto(garment: g)
+                } else {
+                    TabView(selection: $page) {
+                        ForEach(Array(photos.enumerated()), id: \.element.name) { index, photo in
+                            GarmentPhoto(garment: g, photo: photo, full: true).tag(index)
+                        }
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: photos.count > 1 ? .always : .never))
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .aspectRatio(1, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: Hub.radiusCard))
+            .accessibilityElement()
+            .accessibilityLabel(photos.isEmpty ? "No photo" : "Photo \(min(page, photos.count - 1) + 1) of \(photos.count)")
+
+            if canEdit {
+                HStack {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Label("Library", systemImage: "photo.on.rectangle")
+                    }
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button { showCamera = true } label: { Label("Camera", systemImage: "camera") }
+                    }
+                    Spacer()
+                    if photos.indices.contains(page) {
+                        let photo = photos[page]
+                        if page > 0 {
+                            Button {
+                                var order = g.photos.filter { $0 != photo.name }
+                                order.insert(photo.name, at: 0)
+                                model.perform(.reorderPhotos(g.id, order), label: "reordering photos of \(g.name)")
+                                page = 0
+                            } label: { Label("Make cover", systemImage: "star") }
+                        }
+                        Button(role: .destructive) {
+                            model.perform(.removePhoto(g.id, photo.name), label: "deleting a photo of \(g.name)")
+                            page = max(0, page - 1)
+                        } label: { Label("Delete photo", systemImage: "trash") }
+                    }
+                }
+                .labelStyle(.iconOnly)
+                .font(.title3)
+                .buttonStyle(.bordered)
+                .disabled(photos.count >= model.store.meta.wardrobe.photoLimit && false)
+            }
+        }
+    }
+
+    // MARK: Header & actions
+
+    private func header(_ g: Garment) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(g.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            let zone = g.garmentState == .inWash ? model.store.zoneName(g.washBin) : g.garmentState == .drying ? model.store.zoneName(g.dryType) : nil
+            StateChip(g, zoneName: zone)
+            HStack(spacing: 16) {
+                if let bin = model.store.zone(g.washBin) {
+                    Label { Text(bin.name) } icon: { ZoneDot(bin.color, size: 12) }
+                }
+                if let dry = model.store.zone(g.dryType) {
+                    Label(dry.name, systemImage: "wind")
+                }
+                if g.owner != nil { Label(model.store.personName(g.owner), systemImage: "person") }
+            }
+            .font(.subheadline).foregroundStyle(Hub.muted)
+            if !g.notes.isEmpty { Text(g.notes).font(.body) }
+        }
+    }
+
+    @ViewBuilder private func actions(_ g: Garment) -> some View {
+        let p = model.permissions
+        if p.canMove(g) {
+            HubCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    SectionLabel("Move")
+                    FlowLayout {
+                        ForEach(moveTargets(g), id: \.id) { target in
+                            Button { move(g, target) } label: {
+                                Label(target.title, systemImage: target.symbol).frame(minHeight: Hub.touch)
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(target.isCurrent)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    struct MoveTarget { var id: String; var title: String; var symbol: String; var location: LocationKey; var isCurrent: Bool }
+
+    private func moveTargets(_ g: Garment) -> [MoveTarget] {
+        let bin = model.store.zoneName(g.washBin)
+        let dry = model.store.zoneName(g.dryType)
+        return [
+            MoveTarget(id: "put_away:closet_1", title: "Closet 1", symbol: "cabinet", location: .closet1, isCurrent: g.locationKey == .closet1),
+            MoveTarget(id: "put_away:closet_2", title: "Closet 2", symbol: "cabinet", location: .closet2, isCurrent: g.locationKey == .closet2),
+            MoveTarget(id: "in_wash:\(g.washBin)", title: "Into \(bin)", symbol: "washer", location: .inWash, isCurrent: g.locationKey == .inWash),
+            MoveTarget(id: "drying:\(g.dryType)", title: dry, symbol: "wind", location: .drying, isCurrent: g.locationKey == .drying),
+        ]
+    }
+
+    /// Admins: `garment/set_location` (a manual move). Members: a phone-tap action.
+    private func move(_ g: Garment, _ target: MoveTarget) {
+        if model.permissions.canSetLocation(g) {
+            model.perform(.setLocation(g.id, target.location), label: "moving \(g.name)")
+        } else if let uid = g.uids.first {
+            model.engine?.applyTap(uid: uid, action: TapAction(id: target.id))
+        }
+    }
+
+    // MARK: Description
+
+    @ViewBuilder private func description(_ g: Garment) -> some View {
+        let p = model.permissions
+        let canEdit = p.canEditField("description", of: g)
+        HubCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    SectionLabel("Description")
+                    if g.needsReview { Text("Needs review").font(.caption.weight(.semibold)).foregroundStyle(Hub.warn) }
+                    Spacer()
+                }
+                if let summary = g.description?.summary { Text(summary).font(.body) }
+                FlowLayout {
+                    ForEach(Taxonomy.detailFields.filter { $0 != "summary" }, id: \.self) { field in
+                        let values = g.description?.values(field) ?? []
+                        Button { if canEdit { editor = .field(field) } } label: {
+                            HStack(spacing: 4) {
+                                if g.isLocked(field) { Image(systemName: "lock.fill").font(.caption2).accessibilityLabel("Locked") }
+                                Text(Taxonomy.fieldLabel(field)).foregroundStyle(Hub.muted)
+                                Text(values.isEmpty ? "—" : values.map { Taxonomy.valueLabel(field, $0) }.joined(separator: ", "))
+                                    .foregroundStyle(Hub.ink)
+                                if field == "colors", let colors = g.description?.colors {
+                                    ForEach(colors, id: \.name) { Circle().fill(Color(hexString: $0.hex)).frame(width: 10, height: 10) }
+                                }
+                            }
+                            .font(.subheadline)
+                            .padding(.horizontal, 10).frame(minHeight: 34)
+                            .background(lowConfidence(g, field) ? Hub.warnTint : Hub.accentTint.opacity(0.6), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(Taxonomy.fieldLabel(field)): \(values.isEmpty ? "not set" : values.joined(separator: ", "))\(g.isLocked(field) ? ", locked" : "")")
+                        .accessibilityHint(canEdit ? "Edit" : "")
+                    }
+                }
+                if canEdit { Button("Edit summary") { editor = .field("summary") }.font(.subheadline) }
+                if p.canDescribe {
+                    Button {
+                        Task {
+                            describing = true
+                            await model.call(.describe(g.id), timeout: .seconds(120))
+                            describing = false
+                        }
+                    } label: {
+                        Label(describing ? "Describing…" : (g.descriptionModel == nil ? "Describe from photos" : "Re-describe"), systemImage: "sparkles")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(describing || g.photos.isEmpty)
+                    Text("Locked values stay as you set them.").font(.footnote).foregroundStyle(Hub.muted)
+                }
+            }
+        }
+    }
+
+    private func lowConfidence(_ g: Garment, _ field: String) -> Bool {
+        guard !g.isLocked(field), let c = g.descriptionConfidence[field] else { return false }
+        return c < model.store.taxonomy.reviewConfidence
+    }
+
+    // MARK: Details
+
+    private func details(_ g: Garment) -> some View {
+        let p = model.permissions
+        let workLabel = model.store.workLabel(for: g.owner)
+        return HubCard {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel("Size and wear")
+                row("Size", [g.size?.label, g.size?.system.map { "(\($0))" }, g.size?.cut.flatMap { $0 == "regular" || $0 == "n/a" ? nil : $0 }]
+                    .compactMap { $0 }.joined(separator: " "), edit: p.canEditField("size", of: g) ? .size : nil)
+                if model.store.wardrobeEnabled {
+                    row("Wear for", Taxonomy.wearForLabel(g.wearFor, workLabel: workLabel), edit: p.canEditField("wear_for", of: g) ? .wearFor : nil)
+                    if p.canEditField("uniform", of: g) {
+                        Toggle("Uniform", isOn: Binding(get: { g.uniform }, set: {
+                            model.perform(.wardrobe(g.id, ["uniform": .bool($0)]), label: "your edit to \(g.name)")
+                        }))
+                    } else if g.uniform {
+                        row("Uniform", "Yes", edit: nil)
+                    }
+                    if let brand = g.brand { row("Brand", brand, edit: p.canEditField("brand", of: g) ? .purchase : nil) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func purchase(_ g: Garment) -> some View {
+        let p = model.permissions
+        if g.purchase?.isEmpty == false || p.canEditField("purchase", of: g) {
+            HubCard {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        SectionLabel("Purchase")
+                        Spacer()
+                        if p.canEditField("purchase", of: g) { Button("Edit") { editor = .purchase }.font(.subheadline) }
+                    }
+                    if let purchase = g.purchase, !purchase.isEmpty {
+                        if let store = purchase.store { row("Store", store, edit: nil) }
+                        if let date = purchase.purchasedOn { row("Bought", date, edit: nil) }
+                        if let price = Format.money(purchase.price, purchase.currency ?? model.store.meta.wardrobe.currency) { row("Price", price, edit: nil) }
+                        if let order = purchase.orderRef { row("Order", order, edit: nil) }
+                        if let link = purchase.productURL, let url = URL(string: link) { Link("Product page", destination: url).font(.subheadline) }
+                    } else {
+                        Text("No purchase details").font(.subheadline).foregroundStyle(Hub.muted)
+                    }
+                }
+            }
+        }
+    }
+
+    private func tags(_ g: Garment) -> some View {
+        HubCard {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel("Tags")
+                ForEach(g.uids, id: \.self) { uid in
+                    HStack {
+                        Image(systemName: "tag").foregroundStyle(Hub.accent)
+                        Text(uid).font(.body.monospaced())
+                        Spacer()
+                        if g.uids.count > 1, model.permissions.isAdmin {
+                            Button(role: .destructive) {
+                                model.perform(.updateGarment(g.id, ["remove_uid": .string(uid)]), label: "removing a tag from \(g.name)")
+                            } label: { Image(systemName: "minus.circle") }
+                            .accessibilityLabel("Remove tag \(uid)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func recentTaps(_ g: Garment) -> some View {
+        if !g.recentTaps.isEmpty {
+            HubCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionLabel("Recent taps")
+                    ForEach(Array(g.recentTaps.reversed().enumerated()), id: \.offset) { _, tap in
+                        HStack {
+                            Image(systemName: TapAction(id: tap.event).symbol).foregroundStyle(Hub.accent).frame(width: 24)
+                            VStack(alignment: .leading) {
+                                Text(LocationKey(rawValue: tap.event)?.label ?? tap.event.replacingOccurrences(of: "_", with: " ").capitalized)
+                                Text(Station.label(tap.station)).font(.footnote).foregroundStyle(Hub.muted)
+                            }
+                            Spacer()
+                            Text(Format.ago(tap.time)).font(.footnote).foregroundStyle(Hub.muted)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ label: String, _ value: String, edit: DetailEditor?) -> some View {
+        HStack {
+            Text(label).foregroundStyle(Hub.muted)
+            Spacer()
+            Text(value.isEmpty ? "—" : value).multilineTextAlignment(.trailing)
+            if let edit {
+                Button { editor = edit } label: { Image(systemName: "pencil") }.accessibilityLabel("Edit \(label)")
+            }
+        }
+        .font(.subheadline)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Camera capture (UIImagePickerController; SwiftUI has no camera view).
+struct CameraPicker: UIViewControllerRepresentable {
+    var onImage: (Data) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: CameraPicker
+        init(_ parent: CameraPicker) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.92) {
+                parent.onImage(data)
+            }
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.dismiss() }
+    }
+}

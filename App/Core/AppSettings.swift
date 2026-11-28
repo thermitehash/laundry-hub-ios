@@ -1,0 +1,35 @@
+import Foundation
+import Observation
+
+/// Phone-only preferences (kept in the App Group so intents see them).
+@MainActor
+@Observable
+final class AppSettings {
+    /// Shown in recent taps as `phone:<name>`.
+    var deviceName: String {
+        didSet { defaults.set(deviceName, forKey: "deviceName"); AppModel.shared.engine?.deviceName = deviceName }
+    }
+
+    /// Skip the sheet after an iPhone tap: "" (ask), "put_away:closet_1",
+    /// "put_away:closet_2", "in_wash" (garment's bin), "drying" (its dry type).
+    var defaultTapAction: String { didSet { defaults.set(defaultTapAction, forKey: "defaultTapAction") } }
+
+    /// Keep reading after each tag (sorting a basket).
+    var continuousScan: Bool { didSet { defaults.set(continuousScan, forKey: "continuousScan") } }
+
+    @ObservationIgnored private let defaults = SharedConfig.defaults
+
+    init() {
+        deviceName = defaults.string(forKey: "deviceName") ?? "iPhone"
+        defaultTapAction = defaults.string(forKey: "defaultTapAction") ?? ""
+        continuousScan = defaults.bool(forKey: "continuousScan")
+    }
+
+    static let tapActionChoices: [(id: String, label: String)] = [
+        ("", "Ask each time"),
+        ("put_away:closet_1", "Put away in Closet 1"),
+        ("put_away:closet_2", "Put away in Closet 2"),
+        ("in_wash", "Into its wash bin"),
+        ("drying", "Drying (its dry type)"),
+    ]
+}
