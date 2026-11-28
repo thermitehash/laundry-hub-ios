@@ -25,6 +25,12 @@ public enum ServerCheckError: Error, Equatable, LocalizedError {
     }
 }
 
+/// How to undo a "Wore it".
+public enum WearReceipt: Sendable, Hashable {
+    case server(garmentID: String, wearID: String)
+    case queued(garmentID: String, seq: Int)
+}
+
 /// What the scan sheet shows after a tag is read.
 public struct TapOutcome: Sendable, Hashable {
     public var uid: String
@@ -32,6 +38,8 @@ public struct TapOutcome: Sendable, Hashable {
     public var actions: [TapAction]
     /// The answer came from the cache because Home Assistant was unreachable.
     public var offline: Bool
+    /// v0.2.8: this tap attached the tag to a garment waiting for one.
+    public var linked = false
 
     public var isKnown: Bool { garment != nil }
 }
@@ -64,6 +72,8 @@ public final class SyncEngine {
     /// This build's number, for `hello` and `min_client` (tests override it).
     @ObservationIgnored public var clientBuild: Int? = Compatibility.clientBuild
     @ObservationIgnored private var warnedAboutUpdate = false
+    /// Wears sent from the outbox: entry seq → the server's wear id (for Undo).
+    @ObservationIgnored private var sentWears: [Int: String] = [:]
     /// Shown as `phone:<deviceName>` in recent taps.
     public var deviceName = "iPhone"
     /// Phone taps older than this are dropped instead of sent.
@@ -402,6 +412,9 @@ public final class SyncEngine {
                 result = try await client.send(command)
             }
             applyResult(result, of: command)
+            if command.name == "garment/wear", let wearID = result["wear"]?["id"]?.stringValue {
+                sentWears[entry.seq] = wearID
+            }
             store.removeOutbox(entry)
             if let localID, let real = result["id"]?.stringValue {
                 store.remap(localID: localID, to: real)
@@ -483,6 +496,35 @@ public final class SyncEngine {
         }
     }
 
+    // MARK: Wears (v0.2.8)
+
+    /// "Wore it": online it returns the server's wear id; offline it's queued.
+    public func wear(_ garmentID: String) async -> WearReceipt {
+        if isConnected, compatibility.isCompatible,
+           let result = try? await call(.wear(garmentID)),
+           let wearID = result["wear"]?["id"]?.stringValue {
+            return .server(garmentID: garmentID, wearID: wearID)
+        }
+        let name = store.garment(garmentID)?.name ?? "that garment"
+        let entry = store.enqueue(.wear(garmentID), label: "Wore it for \(name)", now: now())
+        Task { await flushOutbox() }
+        return .queued(garmentID: garmentID, seq: entry.seq)
+    }
+
+    /// The 10-second Undo: drop the queued wear, or undo the one the server logged.
+    public func undoWear(_ receipt: WearReceipt) {
+        switch receipt {
+        case .server(let garmentID, let wearID):
+            perform(.wearUndo(garmentID, wearID: wearID), label: "undoing Wore it")
+        case .queued(let garmentID, let seq):
+            if let entry = store.outbox.first(where: { $0.seq == seq }) {
+                store.removeOutbox(entry)
+            } else if let wearID = sentWears.removeValue(forKey: seq) {
+                perform(.wearUndo(garmentID, wearID: wearID), label: "undoing Wore it")
+            }
+        }
+    }
+
     // MARK: Phone taps
 
     /// A tag read with the iPhone. Online: `tap {uid}` so the server records it
@@ -492,7 +534,9 @@ public final class SyncEngine {
             do {
                 let result = try await client.send(.tap(uid: uid, deviceName: deviceName), as: TapResult.self)
                 if let garment = result.garment { store.upsert(garment) }
-                return TapOutcome(uid: uid, garment: result.garment, actions: result.availableActions, offline: false)
+                if result.linked { store.forgetUnknownTag(uid) }
+                return TapOutcome(uid: uid, garment: result.garment, actions: result.availableActions, offline: false,
+                                  linked: result.linked)
             } catch let error as HAError where !error.isTransient {
                 noteUnexpected(error, command: "tap")
                 store.addBanner(Banner(kind: .error, message: error.localizedDescription))

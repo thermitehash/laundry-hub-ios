@@ -55,6 +55,11 @@ public actor FakeHAServer {
     private var idCounter = 0
     private var importPreviews: [String: ImportPreview] = [:]
     private var lastTapEvent: (String, Bool)?
+    /// v0.2.8: wear log per garment, and the pending "Attach tag" link.
+    public private(set) var wears: [String: [(id: String, at: String, source: String)]] = [:]
+    private var pendingLink: (garmentID: String, replace: Bool, expires: Date, owner: String?)?
+    /// Each member's last unknown phone tap (they may attach only that tag).
+    private var lastPhoneUnknown: [String: String] = [:]
     private let clock: @Sendable () -> Date
 
     struct Subscriber {
@@ -135,6 +140,15 @@ public actor FakeHAServer {
 
     /// A tap from a station (`esphome.laundry_tap`).
     public func stationTap(uid: String, station: String) {
+        if !garments.values.contains(where: { $0.uids.contains(uid) }),
+           let link = pendingLink, link.expires > clock(), var target = garments[link.garmentID] {
+            pendingLink = nil
+            if link.replace { target.uids = [] }
+            target.uids.append(uid)
+            garments[target.id] = bump(target)
+            broadcastChanged()
+            return
+        }
         if let garment = garments.values.first(where: { $0.uids.contains(uid) }) {
             let action: String
             if Station.closets.contains(station) {
@@ -212,6 +226,7 @@ public actor FakeHAServer {
     }
 
     private func isMissing(_ garment: Garment) -> Bool {
+        guard garment.isTagged else { return false }  // v0.2.8: untagged garments are never missing
         let reference = HADate.parse(garment.lastSeen?.time) ?? HADate.parse(garment.created) ?? clock()
         return clock().timeIntervalSince(reference) >= Double(meta.missingAfterDays) * 86_400
     }
@@ -309,16 +324,23 @@ public actor FakeHAServer {
         // Everything below writes.
         switch command.name {
         case "garment/create":
-            try requireAdmin(user)
+            // Admins: anything. Members (policy checked above): for themselves, owner forced.
             let uid = p["uid"]?.stringValue ?? ""
-            guard !garments.values.contains(where: { $0.uids.contains(uid) }) else {
+            if uid.isEmpty {
+                guard capabilities.contains(Capability.untaggedGarments) else {
+                    throw Failure(code: "invalid_format", message: "A tag is required")
+                }
+                if p["location"]?.stringValue?.isEmpty == false {
+                    throw Failure(code: "untagged_location", message: "A garment without a tag can't have a location")
+                }
+            } else if garments.values.contains(where: { $0.uids.contains(uid) }) {
                 throw Failure(code: "duplicate_uid", message: "Tag \(uid) already belongs to a garment")
             }
-            let location = p["location"]?.stringValue
+            let location = uid.isEmpty ? nil : p["location"]?.stringValue
             idCounter += 1
             var garment = Garment(
-                id: "g\(rev + 1000 + idCounter)", uids: [uid], name: p["name"]?.stringValue ?? "Garment",
-                owner: p["owner"]?.stringValue, washBin: p["wash_bin"]?.stringValue ?? "",
+                id: "g\(rev + 1000 + idCounter)", uids: uid.isEmpty ? [] : [uid], name: p["name"]?.stringValue ?? "Garment",
+                owner: user.role == .member ? user.owner : p["owner"]?.stringValue, washBin: p["wash_bin"]?.stringValue ?? "",
                 dryType: p["dry_type"]?.stringValue ?? "", notes: p["notes"]?.stringValue ?? "",
                 created: HADate.string(clock())
             )
@@ -326,12 +348,102 @@ public actor FakeHAServer {
                 garment.state = Station.closets.contains(location) ? "put_away" : location
                 garment.location = Station.closets.contains(location) ? location : Station.laundry
             }
+            if uid.isEmpty {
+                garment.state = GarmentState.putAway.rawValue
+                garment.location = nil
+                garment.stateSource = "manual"
+                garment.stateConfidence = 0.5
+            }
             garment.needsReview = meta.wardrobe.enabled
             garment = bump(garment)
             garments[garment.id] = garment
             if unknownTags.removeValue(forKey: uid) != nil { tombstone(uid, .unknownTag) }
             broadcastChanged()
             return try JSONValue.from(view(garment))
+
+        case "garment/manual_state":
+            var garment = try writableGarment(p, user)
+            guard !garment.isTagged else { throw Failure(code: "garment_has_tag", message: "Tagged garments follow their taps") }
+            garment.state = p["action"]?.stringValue == "to_laundry" ? GarmentState.inWash.rawValue : GarmentState.putAway.rawValue
+            garment.location = nil
+            garment.stateSource = "manual"
+            garment.stateUpdated = HADate.string(clock())
+            garment.stateConfidence = 1
+            garment.wornSince = nil
+            return try save(garment)
+
+        case "garment/wear":
+            guard capabilities.contains(Capability.wearLog) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
+            var garment = try writableGarment(p, user)
+            idCounter += 1
+            let entry = (id: "w\(idCounter)", at: HADate.string(clock()), source: "manual")
+            wears[garment.id, default: []].append(entry)
+            garment.wearCount = wears[garment.id]?.count ?? 0
+            garment.lastWorn = entry.at
+            garment.wornSince = entry.at
+            let saved = try save(garment)
+            return ["wear": ["id": .string(entry.id), "at": .string(entry.at), "source": "manual"], "garment": saved]
+
+        case "garment/wear_undo":
+            var garment = try writableGarment(p, user)
+            let wearID = p["wear_id"]?.stringValue ?? ""
+            guard let index = wears[garment.id]?.firstIndex(where: { $0.id == wearID && $0.source == "manual" }) else {
+                throw Failure(code: "unknown_wear", message: "That wear isn't in the log")
+            }
+            wears[garment.id]?.remove(at: index)
+            garment.wearCount = wears[garment.id]?.count ?? 0
+            garment.lastWorn = wears[garment.id]?.last?.at
+            if garment.lastWorn == nil { garment.wornSince = nil }
+            return try save(garment)
+
+        case "garment/attach_tag":
+            guard capabilities.contains(Capability.untaggedGarments) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
+            var garment = try writableGarment(p, user)
+            let replace = p["replace"]?.boolValue ?? false
+            guard let uid = p["uid"]?.stringValue, !uid.isEmpty else {
+                let expires = clock().addingTimeInterval(120)
+                pendingLink = (garment.id, replace, expires, user.role == .member ? user.owner : nil)
+                broadcastChanged()
+                return ["linked": false, "waiting_until": .string(HADate.string(expires))]
+            }
+            if var other = garments.values.first(where: { $0.uids.contains(uid) && $0.id != garment.id }) {
+                guard p["move"]?.boolValue == true else {
+                    throw Failure(code: "tag_in_use", message: "That tag is on \(other.name)")
+                }
+                if user.role == .member, !canSee(other, user) { throw Failure(code: "unauthorized", message: "Unauthorized") }
+                other.uids.removeAll { $0 == uid }
+                if !other.isTagged { other.location = nil }
+                garments[other.id] = bump(other)
+            } else if user.role == .member, lastPhoneUnknown[user.token] != uid, !garment.uids.contains(uid) {
+                throw Failure(code: "tag_not_yours", message: "Tap that tag with your phone first")
+            }
+            if replace { garment.uids = [] }
+            if !garment.uids.contains(uid) { garment.uids.append(uid) }
+            if unknownTags.removeValue(forKey: uid) != nil { tombstone(uid, .unknownTag) }
+            return ["linked": true, "garment": try save(garment)]
+
+        case "garment/attach_cancel":
+            let garment = try visibleGarment(p, user)
+            if pendingLink?.garmentID == garment.id { pendingLink = nil; broadcastChanged() }
+            return [:]
+
+        case "garment/remove_tag":
+            var garment = try writableGarment(p, user)
+            if let uid = p["uid"]?.stringValue, !uid.isEmpty { garment.uids.removeAll { $0 == uid } } else { garment.uids = [] }
+            if !garment.isTagged {
+                garment.location = nil
+                garment.stateSource = "manual"
+            }
+            return try save(garment)
+
+        case "unknown/link_candidates":
+            let candidates = garments.values
+                .filter { !$0.isTagged && $0.isActive && canSee($0, user) }
+                .sorted { a, b in
+                    let aMine = user.owner != nil && a.owner == user.owner, bMine = user.owner != nil && b.owner == user.owner
+                    return aMine != bMine ? aMine : a.created > b.created
+                }
+            return ["garments": try JSONValue.from(candidates.map(view))]
 
         case "garment/update":
             var garment = try writableGarment(p, user)
@@ -789,6 +901,11 @@ public actor FakeHAServer {
             meta.lastUnknown = nil
         }
         meta.role = user.role
+        if let link = pendingLink, link.expires > clock(), user.role == .admin || link.owner == user.owner {
+            meta.link = TagLinkWait(garmentID: link.garmentID, replace: link.replace, expires: HADate.string(link.expires))
+        } else {
+            meta.link = nil
+        }
         let snapshot = Snapshot(
             rev: rev, garments: visible,
             washBins: zones.values.filter { $0.type == ZoneType.washBin }.sorted { $0.order < $1.order },
@@ -892,8 +1009,22 @@ public actor FakeHAServer {
         let station = "phone:\(device)"
         guard let garment = garments.values.first(where: { $0.uids.contains(uid) }) else {
             if p["action"] != nil { throw Failure(code: "tag_not_enrolled", message: "That tag isn't on a garment yet") }
+            // v0.2.8: a pending "Attach tag" takes the next unknown tap.
+            if let link = pendingLink, link.expires > clock(), var target = garments[link.garmentID],
+               user.role == .admin || link.owner == nil || link.owner == user.owner {
+                pendingLink = nil
+                if link.replace { target.uids = [] }
+                target.uids.append(uid)
+                let saved = bump(target)
+                garments[saved.id] = saved
+                broadcastChanged()
+                return ["known": true, "linked": true, "uid": .string(uid), "garment": try JSONValue.from(view(saved)),
+                        "available_actions": JSONValue(availableActions(saved).map(\.id)), "rev": .number(Double(rev))]
+            }
             recordUnknown(uid: uid, station: station)
-            return ["known": false, "uid": .string(uid), "rev": .number(Double(rev))]
+            lastPhoneUnknown[user.token] = uid
+            return ["known": false, "uid": .string(uid), "can_enroll": .bool(user.owner != nil || user.role == .admin),
+                    "owner": JSONValue(user.role == .member ? user.owner : nil), "rev": .number(Double(rev))]
         }
         guard canSee(garment, user) else { throw Failure(code: "unauthorized", message: "Unauthorized") }
         if let action = p["action"]?.stringValue {

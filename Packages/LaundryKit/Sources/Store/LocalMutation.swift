@@ -24,7 +24,7 @@ public enum LocalMutation {
             guard let id = p["local_id"]?.stringValue else { return }
             let location = p["location"]?.stringValue
             var garment = Garment(
-                id: id, uids: [p["uid"]?.stringValue ?? ""], name: p["name"]?.stringValue ?? "",
+                id: id, uids: [p["uid"]?.stringValue].compactMap { $0 }.filter { !$0.isEmpty }, name: p["name"]?.stringValue ?? "",
                 owner: p["owner"]?.stringValue, washBin: p["wash_bin"]?.stringValue ?? "",
                 dryType: p["dry_type"]?.stringValue ?? "", notes: p["notes"]?.stringValue ?? "",
                 created: HADate.string(now)
@@ -50,6 +50,43 @@ public enum LocalMutation {
 
         case "garment/delete":
             if let id { state.garments[id] = nil }
+
+        // v0.2.8, applied at once while queued.
+        case "garment/wear":
+            guard let id, var g = state.garments[id] else { return }
+            g.wearCount += 1
+            g.lastWorn = HADate.string(now)
+            g.wornSince = g.lastWorn
+            state.garments[id] = g
+
+        case "garment/manual_state":
+            guard let id, var g = state.garments[id], !g.isTagged else { return }
+            g.state = p["action"]?.stringValue == "to_laundry" ? GarmentState.inWash.rawValue : GarmentState.putAway.rawValue
+            g.location = nil
+            g.stateSource = "manual"
+            g.stateUpdated = HADate.string(now)
+            g.stateConfidence = 1
+            g.wornSince = nil
+            state.garments[id] = g
+
+        case "garment/remove_tag":
+            guard let id, var g = state.garments[id] else { return }
+            if let uid = p["uid"]?.stringValue { g.uids.removeAll { $0 == uid } } else { g.uids = [] }
+            if !g.isTagged { g.location = nil }
+            state.garments[id] = g
+
+        case "garment/attach_tag":
+            guard let id, var g = state.garments[id], let uid = p["uid"]?.stringValue else { return }
+            if p["replace"]?.boolValue == true { g.uids = [] }
+            if p["move"]?.boolValue == true {
+                for (otherID, var other) in state.garments where otherID != id && other.uids.contains(uid) {
+                    other.uids.removeAll { $0 == uid }
+                    state.garments[otherID] = other
+                }
+            }
+            if !g.uids.contains(uid) { g.uids.append(uid) }
+            state.unknownTags[uid] = nil
+            state.garments[id] = g
 
         case "garment/set_location":
             guard let id, var g = state.garments[id], let loc = p["location"]?.stringValue else { return }

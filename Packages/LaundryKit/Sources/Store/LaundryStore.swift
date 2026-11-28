@@ -269,6 +269,14 @@ public final class LaundryStore {
         recompute()
     }
 
+    /// A tag that just got attached is no longer unknown.
+    public func forgetUnknownTag(_ uid: String) {
+        guard server.unknownTags[uid] != nil else { return }
+        delete(.unknownTag, uid)
+        save()
+        recompute()
+    }
+
     public func removeGarment(_ id: String) {
         delete(.garment, id)
         save()

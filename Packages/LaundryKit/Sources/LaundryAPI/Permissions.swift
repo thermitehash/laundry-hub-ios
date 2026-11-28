@@ -12,14 +12,21 @@ public enum Policy: String, Sendable {
     case admin
     /// Admins, or a member acting on a purchase card assigned to them (v0.2.6).
     case assigned
+    /// Admins, or a member creating a garment for themselves (their own tap, or untagged).
+    case enrol
 
     public static func of(_ command: String) -> Policy {
         switch command {
-        case "api_info", "data", "changes", "subscribe", "photo/url": .read
+        case "api_info", "data", "changes", "subscribe", "photo/url", "hello", "unknown/link_candidates": .read
+        // v0.2.4 enrol / v0.2.8 untagged: members create garments for themselves.
+        case "garment/create": .enrol
         case "tap": .tap
         // describe_fields / reset_field became admin-only in v0.2.4.
         case "garment/update", "garment/wardrobe",
-             "photo/upload", "photo/delete", "photo/remove", "photo/reorder": .own
+             "photo/upload", "photo/delete", "photo/remove", "photo/reorder",
+             // v0.2.8: tags and wears on their own garments.
+             "garment/manual_state", "garment/attach_tag", "garment/attach_cancel", "garment/remove_tag",
+             "garment/wear", "garment/wear_undo": .own
         // v0.2.6 "purchase" policy: members match and dismiss cards assigned to them.
         case "purchases/match", "purchases/dismiss": .assigned
         default: .admin
@@ -81,6 +88,11 @@ public struct Permissions: Sendable, Hashable {
         case .read: return true
         case .admin: return false
         case .assigned: return false  // needs the card: see `allows(_:card:)`
+        case .enrol:
+            guard owner != nil else { return false }
+            let forSelf = command.params["owner"].map { $0 == .null || $0.stringValue == owner } ?? true
+            let tagged = command.params["uid"]?.stringValue?.isEmpty == false
+            return forSelf && (tagged ? capabilities.contains(Capability.memberEnroll) : capabilities.contains(Capability.untaggedGarments))
         case .tap: return command.params["action"] == nil || owns(garment)
         case .own:
             guard owns(garment) else { return false }
@@ -122,6 +134,15 @@ public struct Permissions: Sendable, Hashable {
 
     public var canDelete: Bool { isAdmin }
     public var canCreateGarments: Bool { isAdmin }
+    /// v0.2.8: untagged garments (admins any owner; members for themselves).
+    public var hasUntagged: Bool { capabilities.contains(Capability.untaggedGarments) }
+    public var canCreateUntagged: Bool { hasUntagged && (isAdmin || owner != nil) }
+    /// The Add tab's flow: admins always; members when they can make untagged garments.
+    public var canUseAddFlow: Bool { isAdmin || canCreateUntagged }
+    public var hasWearLog: Bool { capabilities.contains(Capability.wearLog) }
+    public func canWear(_ garment: Garment) -> Bool { hasWearLog && allows(.wear(garment.id), garment: garment) }
+    /// Attach, move, replace and remove tags on this garment.
+    public func canManageTags(_ garment: Garment) -> Bool { hasUntagged && allows(.removeTag(garment.id), garment: garment) }
     public var canManageZones: Bool { isAdmin }
     public var canBulkEdit: Bool { isAdmin }
     public var canDismissUnknownTags: Bool { isAdmin }

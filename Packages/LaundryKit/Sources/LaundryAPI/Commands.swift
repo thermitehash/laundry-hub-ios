@@ -23,6 +23,7 @@ public struct LaundryCommand: Codable, Sendable, Hashable {
 
     static let readOnly: Set<String> = [
         "api_info", "data", "changes", "subscribe", "photo/url", "purchases/suggest", "import_product_url", "hello",
+        "unknown/link_candidates", "garment/attach_cancel",
     ]
 
     /// Copy with `if_rev` set.
@@ -56,13 +57,55 @@ public extension LaundryCommand {
     }
 
     // Garments
-    static func createGarment(uid: String, name: String, washBin: String, dryType: String, owner: String?,
+    /// `uid` nil creates an untagged garment (v0.2.8, `untagged_garments`); `location` must then be empty.
+    static func createGarment(uid: String?, name: String, washBin: String, dryType: String, owner: String?,
                               notes: String?, location: String?) -> LaundryCommand {
-        .init("garment/create", [
-            "uid": .string(uid), "name": .string(name), "wash_bin": .string(washBin),
-            "dry_type": .string(dryType), "owner": JSONValue(owner), "notes": JSONValue(notes),
-            "location": JSONValue(location),
-        ])
+        var params: [String: JSONValue] = [
+            "name": .string(name), "wash_bin": .string(washBin), "dry_type": .string(dryType),
+            "owner": JSONValue(owner), "notes": JSONValue(notes),
+        ]
+        if let uid, !uid.isEmpty {
+            params["uid"] = .string(uid)
+            params["location"] = JSONValue(location)
+        }
+        return .init("garment/create", params)
+    }
+
+    // Tags and wears (v0.2.8)
+    /// Untagged garments: `to_laundry` or `put_away` (clean).
+    static func manualState(_ garment: String, _ action: String) -> LaundryCommand {
+        .init("garment/manual_state", ["garment_id": .string(garment), "action": .string(action)])
+    }
+
+    /// With `uid`: attach now (`move` takes it from another garment). Without: link the next unknown tap (2 min).
+    static func attachTag(_ garment: String, uid: String? = nil, replace: Bool = false, move: Bool = false) -> LaundryCommand {
+        var params: [String: JSONValue] = ["garment_id": .string(garment), "replace": .bool(replace), "move": .bool(move)]
+        if let uid { params["uid"] = .string(uid) }
+        return .init("garment/attach_tag", params)
+    }
+
+    static func attachCancel(_ garment: String) -> LaundryCommand {
+        .init("garment/attach_cancel", ["garment_id": .string(garment)])
+    }
+
+    /// One tag, or every tag when `uid` is nil (back to untagged).
+    static func removeTag(_ garment: String, uid: String? = nil) -> LaundryCommand {
+        var params: [String: JSONValue] = ["garment_id": .string(garment)]
+        if let uid { params["uid"] = .string(uid) }
+        return .init("garment/remove_tag", params)
+    }
+
+    /// Untagged garments an unknown tag might belong to, likeliest first → `{garments}`.
+    static func linkCandidates(uid: String?) -> LaundryCommand {
+        var params: [String: JSONValue] = [:]
+        if let uid { params["uid"] = .string(uid) }
+        return .init("unknown/link_candidates", params)
+    }
+
+    static func wear(_ garment: String) -> LaundryCommand { .init("garment/wear", ["garment_id": .string(garment)]) }
+
+    static func wearUndo(_ garment: String, wearID: String) -> LaundryCommand {
+        .init("garment/wear_undo", ["garment_id": .string(garment), "wear_id": .string(wearID)])
     }
 
     /// `garment/update`: name, owner, wash_bin, dry_type, notes, add_uid, remove_uid.
