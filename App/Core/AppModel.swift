@@ -261,6 +261,43 @@ final class AppModel {
         }
     }
 
+    // MARK: Attach tag (v0.2.8): one session at a time, 2 minutes
+
+    struct AttachSession: Equatable {
+        var garmentID: String
+        var replace: Bool
+        var until: Date
+    }
+
+    /// The server keeps one session; starting another replaces it. Seeded from
+    /// `data.link` after a full load so it survives a relaunch.
+    private(set) var attachSession: AttachSession?
+
+    func attachSession(for garmentID: String) -> AttachSession? {
+        if let session = attachSession, session.garmentID == garmentID, session.until > .now { return session }
+        if attachSession == nil, let link = store.meta.link, link.garmentID == garmentID,
+           let until = HADate.parse(link.expires), until > .now {
+            return AttachSession(garmentID: garmentID, replace: link.replace, until: until)
+        }
+        return nil
+    }
+
+    func startAttach(_ garment: Garment, replace: Bool) async {
+        guard let result = await call(.attachTag(garment.id, replace: replace)) else { return }
+        let until = HADate.parse(result["waiting_until"]?.stringValue) ?? Date().addingTimeInterval(120)
+        attachSession = AttachSession(garmentID: garment.id, replace: replace, until: until)
+    }
+
+    func cancelAttach(_ garmentID: String) {
+        if attachSession?.garmentID == garmentID { attachSession = nil }
+        Task { _ = await call(.attachCancel(garmentID)) }
+    }
+
+    /// The garment got its tag (a station or phone tap): the session is over.
+    func attachFinished(_ garmentID: String) {
+        if attachSession?.garmentID == garmentID { attachSession = nil }
+    }
+
     // MARK: Wore it (10 s Undo)
 
     struct UndoToast: Identifiable, Equatable {

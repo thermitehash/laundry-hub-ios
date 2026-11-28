@@ -9,8 +9,8 @@ import Testing
 @Suite("Untagged garments and wears (v0.2.8)", .serialized)
 @MainActor
 struct UntaggedTests {
-    static func server() async -> FakeHAServer {
-        let server = await Harness.smallServer()
+    static func server(clock: @escaping @Sendable () -> Date = { .now }) async -> FakeHAServer {
+        let server = await Harness.smallServer(clock: clock)
         await server.setCapabilities(["changes", "if_rev", "phone_tap", "member_enroll", "untagged_garments", "wear_log"])
         await server.setIntegrationVersion("0.2.8")
         return server
@@ -130,10 +130,62 @@ struct UntaggedTests {
         await member.stop()
     }
 
+    /// Released v0.2.8: only an unknown tag links; a known tag's tap does its normal action;
+    /// one session at a time (a new one replaces the old); 2 minutes.
+    @Test func attachSessionRules() async throws {
+        final class Clock: @unchecked Sendable { var now = Date() }
+        let clock = Clock()
+        let h = try await Harness(server: await Self.server(clock: { clock.now }))
+        try await h.start()
+        let scarf = try await createUntagged(h)
+        let hat = try await createUntagged(h, name: "Sun hat")
+
+        // A known tag during a session: its normal answer, nothing linked.
+        _ = try await h.engine.call(.attachTag(scarf.id))
+        let known = await h.engine.tap(uid: "04A1B2C3D4E5F6")
+        #expect(!known.linked && known.garment?.id == "g1" && !known.actions.isEmpty)
+        #expect(h.store.garment(scarf.id)?.isTagged == false)
+        #expect(h.store.garment("g1")?.uids == ["04A1B2C3D4E5F6"], "a known tag never moves")
+
+        // One session at a time: starting the hat's replaces the scarf's.
+        _ = try await h.engine.call(.attachTag(hat.id))
+        let linked = await h.engine.tap(uid: "5A5A5A5A")
+        #expect(linked.linked && linked.garment?.id == hat.id)
+        try await h.until("hat linked") { h.store.garment(hat.id)?.uids == ["5A5A5A5A"] }
+        #expect(h.store.garment(scarf.id)?.isTagged == false)
+
+        // Two minutes: after that an unknown tap is just unknown.
+        _ = try await h.engine.call(.attachTag(scarf.id))
+        clock.now = clock.now.addingTimeInterval(121)
+        let late = await h.engine.tap(uid: "6B6B6B6B")
+        #expect(!late.linked && !late.isKnown)
+        #expect(h.store.garment(scarf.id)?.isTagged == false)
+        await h.stop()
+    }
+
+    /// `{id, at, source}` now, `{source: "station", station}` in v0.3, and anything newer.
+    @Test func wearEntriesDecodeAnySource() throws {
+        let manual = try JSONDecoder.laundry.decode(WearEntry.self, from: Data(#"{"id":"01JD","at":"2026-11-29T08:10:00+00:00","source":"manual"}"#.utf8))
+        #expect(manual.isUndoable && manual.station == nil)
+        let station = try JSONDecoder.laundry.decode(WearEntry.self, from: Data(#"{"id":"01JE","at":"2026-11-29T09:00:00+00:00","source":"station","station":"closet_1"}"#.utf8))
+        #expect(station.source == "station" && station.station == "closet_1" && !station.isUndoable)
+        let future = try JSONDecoder.laundry.decode(WearEntry.self, from: Data(#"{"id":"01JF","source":"watch","confidence":0.8,"extra":{"a":1}}"#.utf8))
+        #expect(future.source == "watch" && future.at == nil && !future.isUndoable)
+        let bare = try JSONDecoder.laundry.decode(WearEntry.self, from: Data(#"{"id":"01JG"}"#.utf8))
+        #expect(bare.source == "manual")
+        let result = try JSONDecoder.laundry.decode([String: WearEntry].self, from: Data(#"{"wear":{"id":"w1","at":null,"source":"station","station":null}}"#.utf8))
+        #expect(result["wear"]?.id == "w1")
+    }
+
     @Test func featuresHiddenWithoutTheCapability() {
         let old = Permissions(role: .admin, owner: nil, capabilities: ["changes", "if_rev", "phone_tap"], wardrobeEnabled: true)
         let g = Garment(id: "g1", uids: ["04"], name: "x", washBin: "a", dryType: "b")
         #expect(!old.hasUntagged && !old.canWear(g) && !old.canManageTags(g))
+        // Each capability gates only its own features.
+        let wearOnly = Permissions(role: .admin, owner: nil, capabilities: ["changes", "if_rev", "wear_log"], wardrobeEnabled: true)
+        #expect(wearOnly.canWear(g) && !wearOnly.hasUntagged && !wearOnly.canManageTags(g) && !wearOnly.canCreateUntagged)
+        let untaggedOnly = Permissions(role: .admin, owner: nil, capabilities: ["changes", "if_rev", "untagged_garments"], wardrobeEnabled: true)
+        #expect(!untaggedOnly.canWear(g) && untaggedOnly.canManageTags(g) && untaggedOnly.canCreateUntagged)
         let member = Permissions(role: .member, owner: "person.alex", capabilities: ["changes", "if_rev"], wardrobeEnabled: true)
         #expect(!member.canUseAddFlow)
         #expect(Compatibility.versionAdding(Capability.untaggedGarments) == "0.2.8")

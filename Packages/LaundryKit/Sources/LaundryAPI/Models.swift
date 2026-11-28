@@ -830,6 +830,36 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
     public var isArchived: Bool { status == "dismissed" || status == "archived" || status == "not_clothing" }
 }
 
+/// One wear-log entry (v0.2.8): `{id, at, source}`, plus `station` for v0.3's station
+/// wears. Unknown sources and keys are kept or ignored, never fatal.
+public struct WearEntry: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var at: String?
+    /// `manual` ("Wore it"), `station` (v0.3), or anything newer.
+    public var source: String
+    public var station: String?
+
+    public init(id: String, at: String? = nil, source: String = "manual", station: String? = nil) {
+        self.id = id
+        self.at = at
+        self.source = source
+        self.station = station
+    }
+
+    enum CodingKeys: String, CodingKey { case id, at, source, station }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        at = c.optional(.at)
+        source = c.lenient(.source, "manual")
+        station = c.optional(.station)
+    }
+
+    /// Only manual wears can be undone (`garment/wear_undo` → `unknown_wear` otherwise).
+    public var isUndoable: Bool { source == "manual" }
+}
+
 /// One purchase in a card's history (v0.2.6): `{id, order_ref, order_date, store, unit_price, currency, quantity}`.
 public struct PurchaseEntry: Codable, Sendable, Hashable, Identifiable {
     /// The purchase id `purchases/split` takes.

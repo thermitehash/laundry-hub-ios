@@ -186,3 +186,10 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
     the server's `min_client` uses the same small numbers (it starts at 1). Decision 28 is superseded.
 62. **Connects carry a generation.** A connect that started before `stop()`/`reconnect()` and finishes afterwards
     closes its own socket instead of replacing the newer connection. CI's reconnect-storm test caught the race.
+63. **One attach session at a time, app-wide.** v0.2.8 keeps a single link session and a new one replaces the old,
+    so the app holds one `attachSession` (restored from `data.link`) instead of a countdown per garment screen, which
+    could show a stale wait.
+64. **Wear entries have a typed, tolerant model** (`WearEntry`): any `source`, an optional `station`, unknown keys
+    ignored, and only `manual` is undoable. That's ready for v0.3's station wears.
+65. **TestFlight uploads for internal testing only** use `make testflight INTERNAL=1`, which sets
+    `testFlightInternalTestingOnly`. Those builds can't go to external testers or App Review.

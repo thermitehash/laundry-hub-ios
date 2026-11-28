@@ -76,6 +76,7 @@ final class ScanController {
         let result = await engine.tap(uid: uid)
         // v0.2.8: this tap completed an "Attach tag" waiting on a garment.
         if result.linked, let garment = result.garment {
+            model.attachFinished(garment.id)
             reader?.finish(message: "Tag attached to \(garment.name)")
             model.store.addBanner(Banner(kind: .info, message: "Tag attached to \(garment.name)"))
             return false

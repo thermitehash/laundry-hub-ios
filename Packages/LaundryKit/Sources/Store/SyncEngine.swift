@@ -412,8 +412,8 @@ public final class SyncEngine {
                 result = try await client.send(command)
             }
             applyResult(result, of: command)
-            if command.name == "garment/wear", let wearID = result["wear"]?["id"]?.stringValue {
-                sentWears[entry.seq] = wearID
+            if command.name == "garment/wear", let wear = try? result["wear"]?.decode(WearEntry.self) {
+                sentWears[entry.seq] = wear.id
             }
             store.removeOutbox(entry)
             if let localID, let real = result["id"]?.stringValue {
@@ -502,8 +502,8 @@ public final class SyncEngine {
     public func wear(_ garmentID: String) async -> WearReceipt {
         if isConnected, compatibility.isCompatible,
            let result = try? await call(.wear(garmentID)),
-           let wearID = result["wear"]?["id"]?.stringValue {
-            return .server(garmentID: garmentID, wearID: wearID)
+           let wear = try? result["wear"]?.decode(WearEntry.self) {
+            return .server(garmentID: garmentID, wearID: wear.id)
         }
         let name = store.garment(garmentID)?.name ?? "that garment"
         let entry = store.enqueue(.wear(garmentID), label: "Wore it for \(name)", now: now())

@@ -50,7 +50,7 @@ archive: check-release
 
 ## make testflight: archive, then upload to App Store Connect
 testflight: archive
-	xcodebuild -exportArchive -archivePath $(ARCHIVE) -exportOptionsPlist Config/ExportOptions.plist \
+	xcodebuild -exportArchive -archivePath $(ARCHIVE) -exportOptionsPlist $(if $(INTERNAL),Config/ExportOptions-internal.plist,Config/ExportOptions.plist) \
 	  -exportPath build/export -allowProvisioningUpdates
 	@echo "Uploaded $(VERSION) ($(BUILD_NUMBER)). It appears in App Store Connect → TestFlight after processing (5–30 min)."
 
