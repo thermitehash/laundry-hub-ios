@@ -184,3 +184,5 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
 61. **Build numbers restart at 1 with version 1.1.** App Store Connect requires a new version for a lower build
     number, because 1.0 used timestamps. `make bump` increments `CURRENT_PROJECT_VERSION` in `Config/Base.xcconfig`;
     the server's `min_client` uses the same small numbers (it starts at 1). Decision 28 is superseded.
+62. **Connects carry a generation.** A connect that started before `stop()`/`reconnect()` and finishes afterwards
+    closes its own socket instead of replacing the newer connection. CI's reconnect-storm test caught the race.
