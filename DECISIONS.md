@@ -90,3 +90,7 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
     in Info.plist skips the compliance question on every build.
 30. **No "iPhone" in App Intent text.** App Store Connect rejects intent titles and descriptions containing reserved
     words such as iPhone, Siri or Apple (ITMS-90626, build 202611280511). Intent and widget strings say "phone".
+31. **The saved sign-in survives updates.** The Keychain item persists across app updates and is deleted only by
+    Sign out (auth errors show "Sign in again" but keep it). Saving updates the item in place rather than
+    delete-then-add, so a failed write can't lose it. `StoredAccountTests` pins the exact JSON that 1.0 writes, for
+    long-lived and OAuth tokens; any later version that can't read it fails CI instead of signing everyone out.

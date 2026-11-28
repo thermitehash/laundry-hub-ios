@@ -25,15 +25,22 @@ public struct KeychainStore: Sendable {
         return nil
     }
 
+    /// Updates the item in place, adding it only when it doesn't exist. Never
+    /// deletes first: a failed add (phone locked during a background token
+    /// refresh, for example) must not lose the saved sign-in.
     @discardableResult
     public func set(_ data: Data, for key: String) -> Bool {
+        let attributes: [String: Any] = [
+            kSecValueData as String: data,
+            // Readable after the first unlock since boot, so background refresh works.
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
         for group in groups {
             let query = baseQuery(key, group: group)
-            SecItemDelete(query as CFDictionary)
-            var item = query
-            item[kSecValueData as String] = data
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-            let status = SecItemAdd(item as CFDictionary, nil)
+            var status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+            if status == errSecItemNotFound {
+                status = SecItemAdd(query.merging(attributes) { $1 } as CFDictionary, nil)
+            }
             if status == errSecSuccess { return true }
             if status != errSecMissingEntitlement { return false }
         }
