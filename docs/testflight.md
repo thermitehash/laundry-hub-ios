@@ -37,6 +37,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.0 (202611280511) | 2026-11-27 | Rejected in processing: ITMS-90626, "iPhone" in an App Intent description. |
 | 1.0 (202611280529) | 2026-11-27 | First TestFlight build. Internal testers added. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
+| 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
 
 **What to Test** text for TestFlight (paste it under the build):
 
@@ -52,7 +53,8 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | Tracking | No |
 | Age rating | 4+ |
 | Devices | iPhone only (phone NFC is the core feature) |
-| Subtitle | "Works with your Home Assistant". Mention Home Assistant only descriptively; no HA logo or "Works with Home Assistant" badge without certification. |
+| Subtitle | "Know where every garment is" (27 of 30 characters). Keeps the trademark out of the name and subtitle. |
+| Description, first line | "Laundry Hub works with your own Home Assistant to track every NFC-tagged garment, from closet to wash bin and back." Mention Home Assistant only descriptively; no HA logo or "Works with Home Assistant" badge without certification. |
 | Sign-in for review | Not needed: **Explore with sample data** on the first screen shows every feature. Say so in the review notes. |
 | NFC | "Reads the UID of the NFC tags sewn into garments, like the user's Home Assistant tap stations. Never writes." |
 | Local network | "Finds the user's Home Assistant server on the home network." |
