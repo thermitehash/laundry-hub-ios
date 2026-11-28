@@ -1,0 +1,8 @@
+// Shared build settings. Personal values (team ID, a different bundle ID)
+// go in Config/Local.xcconfig, which is git-ignored. See Local.xcconfig.example.
+LH_BUNDLE_ID = com.thermitehash.laundryhub
+DEVELOPMENT_TEAM =
+MARKETING_VERSION = 1.0
+CURRENT_PROJECT_VERSION = 1
+
+#include? "Local.xcconfig"

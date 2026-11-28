@@ -1,0 +1,90 @@
+# Decisions
+
+Decisions made while building Laundry Hub for iOS, newest last. Each says what was chosen and why.
+
+## Server contract
+
+1. **Built against Laundry Hub v0.2.3 = PR #6 (`5f4fc0c`), not a release.** When work started the server repo's
+   latest release was v0.2.2. v0.2.3 then appeared as open PR #6 ("App API for the iPhone app"). The app follows its
+   `docs/app-api.md` and `websocket.py` exactly: `changes` returns `purchases` and `deleted` (kinds `garment`, `zone`,
+   `unknown_tag`, `purchase`), conflicts carry `kind`, `record_id` and `current`, bulk commands take `if_revs`.
+   The decoders also accept the names in the original prompt (`purchase_cards`, `tombstones`), so a rename either way
+   doesn't break sync.
+2. **Unknown tombstone kinds are skipped, not fatal.** A newer server may delete kinds this app doesn't know.
+3. **`changes` carries no snapshot meta** (station health, purchase status). The app re-reads `data` on
+   pull-to-refresh in Settings and Purchases and after purchase actions, instead of on every event.
+4. **Fixtures are transcribed, not copied.** The server's tests build responses in Python, not JSON files, so
+   `Tests/LaundryAPITests/Fixtures` was hand-built from the v0.2.3 view code (source commit noted in its README).
+   `scripts/dump_server_fixtures.py` regenerates them from the server's own test harness; it needs Python 3.14,
+   which isn't installed on this Mac, so it hasn't been run yet.
+
+## Architecture
+
+5. **No third-party dependencies.** Websocket: `URLSessionWebSocketTask`. Persistence: SwiftData. Discovery: Network
+   (`NWBrowser`). Images: ImageIO. Tests: Swift Testing and XCTest.
+6. **One local package, `LaundryKit`**, with modules `LaundryAPI`, `HAClient`, `Store`, `NFC`, `LaundryUI` and
+   `FakeHA`. It also builds for macOS, so `swift test` runs all 68 unit and integration tests in about a minute
+   without a simulator. The screens (`App/Features/*`) stay in the app target because they're iOS-only SwiftUI.
+7. **The cache stores the server's JSON per record** (`CachedRecord {kind, id, rev, json}`) rather than one SwiftData
+   model per field. New server fields survive a round trip and there's no schema migration when the server grows.
+8. **The cache holds only server truth; pending writes are replayed in memory.** The UI shows server truth plus the
+   outbox. Dropping an entry (conflict, expired tap, refusal) reverts that change cleanly, with no "undo" logic.
+   Local mutations are idempotent, so replaying after a restart is safe.
+9. **Queued writes rebase onto our own results.** After a write succeeds, later queued writes for the same garment
+   that were based on the old rev move to the new rev. Without this, two offline edits to one garment would conflict
+   with each other.
+10. **Garments created offline get a local id** (`local-…`). The `local_id` is stripped before sending, and queued
+    edits and photo uploads are re-pointed at the real id when the server answers.
+11. **Subscribe before catching up.** On every connect the app subscribes first and then runs `changes`, so a change
+    landing between the two isn't missed. A test caught the original order missing such changes.
+12. **Widgets read a small JSON summary** written to the App Group on every cache change, not the SwiftData store. It
+    is fast and safe to read from an extension, and timelines reload only when counts change.
+13. **App Intents live in the app target.** They need the shared store and engine. `ScanLaundryTagIntent` is compiled
+    into both the app and the widget extension, so the Control Center control can use it; it signals the app through
+    App Group defaults and a notification.
+14. **`FakeHA` ships in the app for demo mode.** "Explore with sample data" runs the whole stack (websocket protocol,
+    revs, conflicts, photos) against an in-process fake. The same fake drives the integration and UI tests, and gives
+    App Review a way in without a Home Assistant.
+
+## Connection and auth
+
+15. **Internal vs external URL is chosen by reachability, not SSID.** Reading the SSID needs the location permission
+    and the Access Wi-Fi Information entitlement. The app tries the internal URL with a 3 s timeout
+    (`/manifest.json`, served without auth), then the external one.
+16. **OAuth uses an ephemeral `ASWebAuthenticationSession`**, so the HA web login doesn't share cookies with Safari.
+    `client_id` is `https://thermitehash.github.io/laundry-hub-ios/client/`, served from `docs/client/index.html`.
+17. **Tokens refresh 60 s before expiry**, and concurrent callers share one refresh. An `auth_invalid` triggers one
+    forced refresh before the app shows "Sign in again".
+18. **The Keychain falls back to the default group** when the shared access group entitlement is missing (unsigned
+    simulator and CI builds).
+
+## Phone NFC
+
+19. **UIDs are formatted exactly as the stations send them:** upper-case hex, no separators. This matches
+    `models.normalize_uid` and `packages/tap-station.yaml`. Tests cover a known NTAG213 UID.
+20. **Read only.** `NFCTagReaderSession(.iso14443)` with the `TAG` format, and no NDEF write entitlement. Info.plist
+    lists the standard NDEF AID under `iso7816.select-identifiers` because Core NFC requires that key for ISO 14443
+    polling. That key allows selecting the application, never writing.
+21. **Offline taps are answered from the cache.** The available actions are computed the way the server does
+    (closets, the garment's bin, its dry type). Choosing one queues it, and it expires after 10 minutes.
+22. **Members move garments with tap actions.** `garment/set_location` is admin-only on the server, so the app uses
+    `tap {uid, action}` for members on their own garments (Detail, Move intent).
+23. **Siri phrases must include the app name.** App Shortcuts reject utterances without it, so plain "Scan laundry
+    tag" isn't possible. The phrases are "Scan laundry tag with Laundry Hub" and "Laundry Hub scan tag".
+
+## UI
+
+24. **`Permissions.allows(command, garment)` mirrors the server's policy table** (`read` / `own` / `tap` / `admin`
+    plus member field limits). Every hidden control derives from it, and it's tested per command.
+25. **Home tiles show two covers plus "+N"** (the panel shows three), so tiles fit a two-column phone grid. At
+    accessibility text sizes, grids switch to a single column.
+26. **SF Pro, not Inter**, as the brief allowed. Dark-mode colours use the panel's dark tokens.
+
+## Release
+
+27. **iPhone only.** iPads have no NFC reader, and supporting them would require iPad screenshots and layouts for
+    review. Every screen already adapts its width, so turning it on later is a build-setting change.
+28. **The build number is a UTC timestamp**, passed by `make archive` (`CURRENT_PROJECT_VERSION=yyyyMMddHHmm`). Every
+    upload is unique and increasing without a version-bump commit; `Base.xcconfig` keeps `1` for local builds.
+29. **`ITSAppUsesNonExemptEncryption = NO`.** The only encryption is Apple's TLS, which is exempt, and declaring it
+    in Info.plist skips the compliance question on every build.

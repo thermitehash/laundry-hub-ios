@@ -1,0 +1,17 @@
+# Build output
+build/
+DerivedData/
+*.xcresult
+.swiftpm/
+Packages/LaundryKit/.build/
+Packages/LaundryKit/.swiftpm/
+xcuserdata/
+*.xcuserstate
+
+# Personal settings (team ID, bundle ID overrides) — never commit
+Config/Local.xcconfig
+*.p12
+*.mobileprovision
+.env
+
+.DS_Store

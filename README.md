@@ -1,0 +1,92 @@
+# Laundry Hub for iOS
+
+A native iPhone app (iPad works too) for [Laundry Hub](https://github.com/thermitehash/ha-laundry-hub). It does what
+the Laundry Hub panel does, plus what only a phone can: read garment tags with the iPhone's NFC, take photos, work
+offline, and offer widgets, a Control Center control and Shortcuts.
+
+**Home Assistant is the database.** There's no other backend, no account and no analytics. The app talks only to
+your own Home Assistant.
+
+Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**.
+
+## Features
+
+- **Home:** closet and wash-bin tiles with counts and covers, drying (with the oldest), and a Missing card.
+- **Closet:** search (including description values), filter chips with counts, every taxonomy facet, Needs review,
+  Needs photo, Archived, the purchase inbox, a photo grid, and Select mode with bulk move, dry type, owner, Set
+  field… and delete.
+- **Add:** live station taps, Scan with iPhone, recent unknown tags or a typed tag ID, then basics (owner, bin, dry
+  type, location), then wardrobe (camera or library, Import from link, purchase details, "From a recent order?").
+- **Garment detail:** photo carousel (cover, delete), description chips with locks (edit, Reset to AI,
+  Re-describe), size, wear for, uniform, purchase, tags, recent taps, and move or delete.
+- **Purchases:** waiting and archived cards, Match (searchable), Dismiss, Not clothing, Restore, and the uniform
+  offer.
+- **Settings:** server and role, sync status, iPhone tap settings, bins, dry types, station health, purchase-email
+  status, and a link to Laundry Hub's options in Home Assistant. Setup itself stays in HA.
+- **Offline-first:** every screen reads the on-device cache. Edits apply at once and are sent in order with
+  `if_rev` when Home Assistant is reachable. If someone changed the same garment meanwhile, Home Assistant's version
+  wins and a banner offers **Re-apply**.
+- **Members:** household members (non-admin HA users) see only their own garments and can edit and tap them.
+  Admin-only actions are hidden, and the server enforces them anyway.
+
+## Reading tags with the iPhone
+
+Press **Scan** (on Home, in Add, from the Control Center control, the lock-screen widget, the Action button, or by
+saying "Scan laundry tag with Laundry Hub"), then hold the tag near the top of the iPhone. Unknown tags go straight
+to Add; known garments show their actions ("Put away in Closet 1", "Into Darks", "Hang rod"…). Turn on **Keep
+scanning after each tag** to sort a basket; it stops after a minute without a tap. A **default action** in Settings
+skips the sheet.
+
+**Limits (iOS):**
+
+- iOS reads plain tags **only while the app is open and scanning**. It can't read them in the background, and
+  tapping a tag with the phone locked does nothing. So it's always one press, then the tap.
+- The app **never writes to tags** and doesn't request the NFC write entitlement.
+- Taps made offline are queued but **expire after 10 minutes**, so a stale tap can't move a garment wrongly. The app
+  tells you when that happens.
+- NFC needs an iPhone (iPads have no NFC reader). On iPad, use the stations or type the tag ID.
+
+## Signing in
+
+1. The app finds Home Assistant with Bonjour, or you type its address. Add a remote address too, and the app uses
+   it whenever the home one doesn't answer.
+2. **Sign in with Home Assistant** opens HA's own login page. The app's OAuth client ID is
+   `https://thermitehash.github.io/laundry-hub-ios/client/` ([docs/client/index.html](docs/client/index.html)),
+   which declares the redirect URI `laundryhub://auth`. The page must be live on GitHub Pages (main branch, `/docs`)
+   before the web sign-in works.
+3. **Advanced → long-lived access token** for development or unusual setups.
+4. **Explore with sample data** runs the whole app against a built-in demo home.
+
+Tokens are kept in the Keychain. Signing out deletes the cache, queued changes and photos from the phone.
+
+## Building
+
+Requirements: Xcode 26 or later, iOS 18 SDK. No third-party packages.
+
+```sh
+make test          # package unit + integration tests on the simulator, then the app build
+make package-test-mac   # the same tests on the Mac, without a simulator (fastest)
+make ui-test       # UI tests (every tab, light/dark, largest text) on the demo home
+make screenshots   # UI tests on iPhone 17 and iPhone 18 Pro, exported to docs/screenshots/
+make project       # regenerate LaundryHub.xcodeproj (only when targets or settings change)
+```
+
+To run on a device, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` (git-ignored) and set your team ID.
+
+### Layout
+
+| Path | What |
+|---|---|
+| `Packages/LaundryKit/Sources/LaundryAPI` | Models, taxonomy, commands, permissions and closet search (pure Swift) |
+| `…/HAClient` | Websocket connection, OAuth and tokens, Keychain, Bonjour, reconnect, photo HTTP |
+| `…/Store` | SwiftData cache, outbox, sync engine, photo cache, widget summary |
+| `…/NFC` | Tag UID formatting and the Core NFC reader |
+| `…/LaundryUI` | Linen & Teal tokens and small shared views |
+| `…/FakeHA` | In-memory Home Assistant + Laundry Hub 0.2.3 for tests and demo mode |
+| `App/` | The SwiftUI app: `Features/{Home,Closet,Add,Detail,Purchases,Settings,Scan}`, intents |
+| `Widgets/` | Widgets and the Control Center control |
+| `Shared/` | Code compiled into both the app and the widget extension (the Scan intent) |
+| `UITests/` | Screenshot and flow tests |
+
+See [DECISIONS.md](DECISIONS.md) for why things are the way they are, and [docs/testflight.md](docs/testflight.md)
+for releasing.
