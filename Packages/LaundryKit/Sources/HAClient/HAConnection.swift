@@ -24,8 +24,26 @@ public actor HAConnection {
         self.token = token
     }
 
-    /// Open the socket and authenticate.
-    public func connect() async throws {
+    /// Open the socket and authenticate. A server that never answers the
+    /// handshake fails after `timeout` instead of hanging the reconnect loop.
+    public func connect(timeout: Duration = .seconds(15)) async throws {
+        let transport = transport
+        let fired = OnceFlag()
+        let timer = Task {
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled else { return }
+            fired.set()
+            transport.close()  // makes the pending receive throw
+        }
+        defer { timer.cancel() }
+        do {
+            try await handshake()
+        } catch {
+            throw fired.isSet ? HAError.timeout : error
+        }
+    }
+
+    private func handshake() async throws {
         try await transport.connect()
         let hello = try await receiveJSON()
         guard hello["type"]?.stringValue == "auth_required" else {
@@ -174,4 +192,12 @@ public actor HAConnection {
         for waiter in closeWaiters { waiter.resume() }
         closeWaiters.removeAll()
     }
+}
+
+/// A thread-safe flag that is set at most once.
+final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.withLock { value = true } }
+    var isSet: Bool { lock.withLock { value } }
 }

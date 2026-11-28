@@ -5,6 +5,11 @@
 	<!-- Only Apple's TLS (exempt): skips the export-compliance question on every TestFlight build. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- "Update" on the update-needed screen: this app in TestFlight (App Store link later). -->
+	<key>LHUpdateURL</key>
+	<string>itms-beta://beta.itunes.apple.com/v1/app/6840253360</string>
+	<key>LHUpdateFallbackURL</key>
+	<string>https://testflight.apple.com/</string>
 	<key>LHAppGroup</key>
 	<string>group.$(LH_BUNDLE_ID)</string>
 	<key>LHKeychainGroup</key>

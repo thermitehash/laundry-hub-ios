@@ -26,9 +26,6 @@ struct HomeView: View {
         }
         .background(Hub.surface)
         .navigationTitle("Laundry")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) { ScanButton() }
-        }
         .refreshable { await model.engine?.refresh() }
     }
 
@@ -63,6 +60,7 @@ struct HomeView: View {
             .font(.subheadline).foregroundStyle(Hub.muted)
             .accessibilityIdentifier("home-summary")
 
+        PurchasesCard(cards: model.store.purchasesToReview(for: model.permissions))
         MissingCard(missing: garments.filter(\.missing), days: model.store.meta.missingAfterDays)
 
         SectionLabel("Closets")
@@ -97,6 +95,45 @@ struct HomeView: View {
                     model.router.drill(.bin(bin.id))
                 }
             }
+        }
+    }
+}
+
+/// "Purchases · N to review" with three thumbnails, at the top of Home.
+struct PurchasesCard: View {
+    @Environment(AppModel.self) private var model
+    let cards: [PurchaseCard]
+
+    var body: some View {
+        if !cards.isEmpty {
+            Button { model.router.openPurchases() } label: {
+                HStack(spacing: 12) {
+                    HStack(spacing: -10) {
+                        ForEach(cards.prefix(3)) { card in
+                            CardPhoto(card: card)
+                                .frame(width: 44, height: 44)
+                                .clipShape(RoundedRectangle(cornerRadius: 10))
+                                .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Hub.card, lineWidth: 2))
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Purchases · \(cards.count) to review").font(.headline).foregroundStyle(Hub.ink)
+                        Text(cards.prefix(2).map(\.name).joined(separator: ", ") + (cards.count > 2 ? "…" : ""))
+                            .font(.subheadline).foregroundStyle(Hub.muted).lineLimit(2).multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right").foregroundStyle(Hub.muted)
+                }
+                .padding(Hub.Space.s4)
+                .background(Hub.card, in: RoundedRectangle(cornerRadius: Hub.radiusCard))
+                .overlay(RoundedRectangle(cornerRadius: Hub.radiusCard).strokeBorder(Hub.accent.opacity(0.45)))
+            }
+            .buttonStyle(.plain)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Purchases, \(cards.count) to review")
+            .accessibilityHint("Opens the purchase inbox")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("purchases-card")
         }
     }
 }
@@ -188,19 +225,5 @@ struct Tile: View {
         .accessibilityLabel("\(name), \(items.count) garment\(items.count == 1 ? "" : "s")\(footnote.map { ", \($0)" } ?? "")")
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("tile-\(name)")
-    }
-}
-
-/// "Scan with iPhone" toolbar button.
-struct ScanButton: View {
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        if model.permissions.canPhoneTap {
-            Button { model.scanner.start() } label: {
-                Label("Scan with iPhone", systemImage: "wave.3.right.circle")
-            }
-            .accessibilityIdentifier("scan")
-        }
     }
 }

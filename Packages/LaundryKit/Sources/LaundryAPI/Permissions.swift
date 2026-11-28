@@ -10,13 +10,18 @@ public enum Policy: String, Sendable {
     case tap
     /// Admins only.
     case admin
+    /// Admins, or a member acting on a purchase card assigned to them (v0.2.6).
+    case assigned
 
     public static func of(_ command: String) -> Policy {
         switch command {
         case "api_info", "data", "changes", "subscribe", "photo/url": .read
         case "tap": .tap
-        case "garment/update", "garment/wardrobe", "garment/describe_fields", "garment/reset_field",
+        // describe_fields / reset_field became admin-only in v0.2.4.
+        case "garment/update", "garment/wardrobe",
              "photo/upload", "photo/delete", "photo/remove", "photo/reorder": .own
+        // v0.2.6 "purchase" policy: members match and dismiss cards assigned to them.
+        case "purchases/match", "purchases/dismiss": .assigned
         default: .admin
         }
     }
@@ -75,6 +80,7 @@ public struct Permissions: Sendable, Hashable {
         switch Policy.of(command.name) {
         case .read: return true
         case .admin: return false
+        case .assigned: return false  // needs the card: see `allows(_:card:)`
         case .tap: return command.params["action"] == nil || owns(garment)
         case .own:
             guard owns(garment) else { return false }
@@ -82,6 +88,15 @@ public struct Permissions: Sendable, Hashable {
             let sent = Set(command.params.keys).subtracting(["garment_id", "if_rev"])
             return sent.isSubset(of: allowed)
         }
+    }
+
+    /// Purchase-card commands: admins, or members on cards assigned to them
+    /// when the server has `purchase_assign`.
+    public func allows(_ command: LaundryCommand, card: PurchaseCard?) -> Bool {
+        if isAdmin { return true }
+        guard Policy.of(command.name) == .assigned, capabilities.contains(Capability.purchaseAssign),
+              let card, let owner else { return false }
+        return card.owner == owner
     }
 
     // MARK: UI conveniences (all derived from `allows`)
@@ -112,6 +127,15 @@ public struct Permissions: Sendable, Hashable {
     public var canDismissUnknownTags: Bool { isAdmin }
     public var canChangeOwner: Bool { isAdmin }
     public var canUsePurchases: Bool { isAdmin && wardrobeEnabled && capabilities.contains(Capability.purchases) }
+    /// The purchase inbox: admins with purchases, or members whose cards can be assigned to them.
+    public var canSeePurchaseInbox: Bool {
+        canUsePurchases || (!isAdmin && wardrobeEnabled && capabilities.contains(Capability.purchaseAssign))
+    }
+    public var hasPurchaseGroups: Bool { capabilities.contains(Capability.purchaseGroups) }
+    public var hasPurchaseAssign: Bool { capabilities.contains(Capability.purchaseAssign) }
+    /// Assigning cards to people is the admin's job.
+    public var canAssignPurchases: Bool { isAdmin && hasPurchaseAssign }
+    public var canEditPurchaseGroups: Bool { isAdmin && hasPurchaseGroups }
     public var canDescribe: Bool { isAdmin && wardrobeEnabled && capabilities.contains(Capability.aiDescribe) }
     public var canImportURL: Bool { isAdmin && wardrobeEnabled && capabilities.contains(Capability.urlImport) }
     public var canPhoneTap: Bool { capabilities.contains(Capability.phoneTap) }

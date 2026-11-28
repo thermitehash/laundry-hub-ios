@@ -22,7 +22,7 @@ public struct LaundryCommand: Codable, Sendable, Hashable {
     public var isMutating: Bool { !Self.readOnly.contains(name) }
 
     static let readOnly: Set<String> = [
-        "api_info", "data", "changes", "subscribe", "photo/url", "purchases/suggest", "import_product_url",
+        "api_info", "data", "changes", "subscribe", "photo/url", "purchases/suggest", "import_product_url", "hello",
     ]
 
     /// Copy with `if_rev` set.
@@ -143,8 +143,11 @@ public extension LaundryCommand {
         return .init("purchases/suggest", params)
     }
 
-    static func matchPurchase(card: String, garment: String) -> LaundryCommand {
-        .init("purchases/match", ["card_id": .string(card), "garment_id": .string(garment)])
+    /// `units` (v0.2.6): how many of the card's units this garment takes; nil = all remaining.
+    static func matchPurchase(card: String, garment: String, units: Int? = nil) -> LaundryCommand {
+        var params: [String: JSONValue] = ["card_id": .string(card), "garment_id": .string(garment)]
+        if let units { params["units"] = .number(Double(units)) }
+        return .init("purchases/match", params)
     }
 
     static func dismissPurchase(_ card: String, notClothing: Bool = false) -> LaundryCommand {
@@ -157,6 +160,39 @@ public extension LaundryCommand {
     }
 
     static let checkPurchases = LaundryCommand("purchases/check")
+    static let retryUnreadable = LaundryCommand("purchases/retry_unreadable")
+
+    // Purchase groups (v0.2.6, capability purchase_groups)
+    /// 1…999 sets and locks the quantity; nil unlocks it and recounts from the history.
+    static func setPurchaseQuantity(_ card: String, _ quantity: Int?) -> LaundryCommand {
+        .init("purchases/set_quantity", ["card_id": .string(card), "quantity": quantity.map { .number(Double($0)) } ?? .null])
+    }
+
+    /// Move one purchase (a history line) to a new card. → `{card, new_card}`.
+    static func splitPurchase(_ card: String, purchaseID: String) -> LaundryCommand {
+        .init("purchases/split", ["card_id": .string(card), "purchase_id": .string(purchaseID)])
+    }
+
+    /// Merge two cards; the server keeps the fuller one.
+    static func mergePurchases(_ card: String, _ other: String) -> LaundryCommand {
+        .init("purchases/merge", ["card_id": .string(card), "other_id": .string(other)])
+    }
+
+    /// Hide the one-time cleanup line.
+    static let cleanupSeen = LaundryCommand("purchases/cleanup_seen")
+
+    // Purchase assignment (v0.2.6, capability purchase_assign)
+    /// Assign cards to a household member (`nil` = unassigned).
+    static func assignPurchases(_ cards: [String], owner: String?) -> LaundryCommand {
+        .init("purchases/assign", ["card_ids": .array(cards.map { .string($0) }), "owner": JSONValue(owner)])
+    }
+
+    // Compatibility (v0.2.6)
+    static func hello(apiVersions: [Int], build: Int?) -> LaundryCommand {
+        var params: [String: JSONValue] = ["client_api_versions": .array(apiVersions.map { .number(Double($0)) })]
+        if let build { params["client_build"] = .number(Double(build)) }
+        return .init("hello", params)
+    }
 }
 
 public enum PhotoSize: String, Codable, Sendable { case thumb, full }

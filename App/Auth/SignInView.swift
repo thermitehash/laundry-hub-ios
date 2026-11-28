@@ -51,14 +51,17 @@ struct SignInView: View {
                         .tint(Hub.ink)
 
                     Divider()
+                    #if DEBUG
+                    // Development only: sample data lives in memory and never in release builds.
                     Button {
                         Task { await model.startDemo() }
                     } label: {
-                        Label("Explore with sample data", systemImage: "sparkles")
+                        Label("Explore with sample data (debug)", systemImage: "sparkles")
                             .frame(maxWidth: .infinity, minHeight: Hub.touch)
                     }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("demo")
+                    #endif
                     Text("Nothing leaves your phone except to your own Home Assistant. No accounts, no analytics.")
                         .font(.footnote).foregroundStyle(Hub.muted)
                 }

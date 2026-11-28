@@ -97,3 +97,62 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
 32. **The store name is "Laundry Hub: NFC Wardrobe".** "Laundry Hub" was taken, and "Laundry Hub for Home Assistant"
     put a third-party trademark in the name, which App Review can reject and the owner can contest. Home Assistant is
     mentioned only descriptively, in the subtitle and description. The home-screen name stays "Laundry Hub".
+
+## First-use fixes (after build 202611280602)
+
+33. **The 1.0 wake crash was the background-refresh handler.** The crash log shows `_dispatch_assert_queue_fail` in
+    `closure #1 in LaundryHubApp.init()`, called from `BGTaskScheduler`. The handler closure was formed in main-actor
+    code, so Swift 6 inserted a main-actor check, and iOS runs the handler on a background queue. Registration now
+    lives in a nonisolated function and hops to the main actor explicitly. The task completes exactly once, from
+    whichever of finish or expiration comes first.
+34. **The cache belongs to one (server URL, HA user id).** The user comes from HA's `auth/current_user`. Any other
+    owner, including none (1.0's sample data), wipes records, outbox, photo caches and rev, followed by a full `data`
+    load. This was bug 1: `changes since <sample rev>` never removed sample garments, because the server doesn't know
+    their ids. Sign-in always starts from an empty cache too.
+35. **A one-time migration (cache format 2) wipes any older cache** on the first launch of this build.
+36. **The server's rev is the truth.** A stored rev newer than `api_info.rev` is treated as a reset (full load), and
+    `changes` never keeps a larger local rev (1.0 used `max`).
+37. **Sample data is DEBUG-only and memory-only.** It's used for previews and UI tests (`-demo`). Release builds have
+    no "Explore with sample data" button, and the widgets never see sample data. App Review will need a demo Home
+    Assistant login or a reinstated demo mode before a public App Store release (decision 14 is superseded).
+38. **Lists decode per record.** One malformed garment or card is skipped, counted and logged, instead of emptying
+    the whole list. Skips raise the one-per-session "Some features need an app update" banner.
+39. **Suspend on background, rebuild on foreground.** The socket is closed when the app goes to the background and a
+    fresh one opens when it's active again. The system kills suspended sockets without telling the app. Connects are
+    single-flight, so a background refresh and the reconnect loop never open two sockets. The handshake times out
+    after 15 s, and backoff wake-ups carry an id so an old timer can't resume a newer wait.
+40. **Crash-safe diagnostics.** Every line goes to OSLog (subsystem `com.thermitehash.laundryhub`) and to a 2 × 256 KB
+    rotating file in Application Support, written synchronously. Lines hold states, revs, counts and error text, never
+    tokens or signed URLs. Settings → Sync → Share diagnostics adds a header with versions and sync state.
+41. **One Scan button.** It's a raised circle over the tab bar's centre slot (Home · Closet · Scan · Add · Settings),
+    and the centre tab starts a scan instead of being selected. Sheets and full-screen flows overlay a copy. Each copy
+    is positioned from the key window's bounds and safe area, so the frame is identical everywhere; a UI test checks
+    it to ±1 pt.
+42. **Sheets with the Scan button open at full height.** iOS 26 shows medium-detent sheets as floating, inset cards
+    and scales their content outside SwiftUI's coordinate space, so no in-sheet button can land on the same screen
+    spot (measured 8 pt off). Full-height sheets aren't scaled.
+43. **Members always see an Add tab** (an explanation screen), so the tab bar layout and the Scan slot are the same
+    for every role. Member enrolment (v0.2.4 `member_enroll`) isn't built in the app yet.
+44. **Right swipe on a purchase reveals Match / New garment without a full-swipe action.** A full swipe fired the
+    wrong action in testing. Left swipe offers Dismiss (full swipe) and Not clothing.
+45. **v0.2.6 features follow the released server** (`f5f2288`), as described in `docs/server-contract-v0.2.6.md`.
+    They were first built against assumed shapes, then aligned when 0.2.6 shipped: pairwise merge, split by
+    purchase line, `matches`/`remaining`, `units` on match, and card-rev `if_rev`. Purchase groups and assignment
+    each appear only when `api_info` lists their capability.
+    Missing optional capabilities show "Needs Laundry Hub 0.2.6" notes. Missing required ones (`changes`, `if_rev`)
+    show the HA-update screen.
+46. **The update screens block reads and writes but keep the cache.** The outbox waits. Retry reconnects and checks
+    again; the check also runs on every reconnect and when an event reports a new `integration_version`.
+47. **`describe_fields` and `reset_field` are admin-only** (server v0.2.4), so the description editor is hidden for
+    members. Purchase cards show v0.2.5's `cut`.
+48. **The app-icon badge (purchases to review) is opt-in.** Turning it on asks for badge permission only.
+49. **`engine.stop()` records the offline state itself.** Before, the state listener was cancelled first, so a
+    stopped engine still reported "connected". This also cut the sync tests from about 80 s to 2 s.
+50. **`hello` runs whenever `api_info` has `min_client` or `api_versions_supported`.** v0.2.6 doesn't list `hello`
+    as a capability.
+51. **An unreadable build number skips the `min_client` check.** Test runners (and any non-integer
+    `CFBundleVersion`) would otherwise read as build 0 and be locked out by `min_client: 1`.
+52. **Matching a multi-unit card takes one unit per garment** (`units: 1`), and the last unit takes all remaining.
+    The server's default is all remaining units, which would make one garment swallow a pack of three.
+53. **Purchase commands carry the card's `if_rev`.** v0.2.6 compares `if_rev` with the card, so the outbox no longer
+    uses the garment's rev for `purchases/match`.

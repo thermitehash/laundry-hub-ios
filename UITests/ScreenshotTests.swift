@@ -6,15 +6,45 @@ import XCTest
 final class ScreenshotTests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    private func launch(dark: Bool = false, largeText: Bool = false, member: Bool = false) -> XCUIApplication {
+    private func launch(dark: Bool = false, largeText: Bool = false, member: Bool = false,
+                        extra: [String] = [], expectTabs: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-demo", "-resetData", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launchArguments = ["-demo", "-resetData", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
         if member { app.launchArguments.append("-member") }
         if dark { app.launchArguments += ["-UIUserInterfaceStyle", "dark"] }
         if largeText { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
         app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 15))
+        if expectTabs { XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 15)) }
         return app
+    }
+
+    /// The topmost (tappable) Scan button has exactly this frame (±1 pt). Copies
+    /// behind a sheet are covered, and iOS shrinks the presenting screen, so
+    /// only hittable ones count.
+    private func assertScanFrame(_ app: XCUIApplication, equals reference: CGRect?, _ place: String,
+                                 file: StaticString = #filePath, line: UInt = #line) -> CGRect {
+        let buttons = app.buttons.matching(identifier: "scan")
+        XCTAssertTrue(buttons.firstMatch.waitForExistence(timeout: 5), "Scan button on \(place)", file: file, line: line)
+        // Let presentation animations finish: wait until the frame stops moving.
+        var last = CGRect.null
+        for _ in 0..<15 {
+            let now = buttons.allElementsBoundByIndex.filter { $0.isHittable }.last?.frame ?? .null
+            if now == last { break }
+            last = now
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        var frame = CGRect.zero
+        let visible = buttons.allElementsBoundByIndex.filter { $0.isHittable }
+        XCTAssertFalse(visible.isEmpty, "a tappable Scan button on \(place)", file: file, line: line)
+        for button in visible {
+            frame = button.frame
+            if let reference {
+                XCTAssertEqual(frame.midX, reference.midX, accuracy: 1, "x on \(place)", file: file, line: line)
+                XCTAssertEqual(frame.midY, reference.midY, accuracy: 1, "y on \(place)", file: file, line: line)
+                XCTAssertEqual(frame.width, reference.width, accuracy: 1, "size on \(place)", file: file, line: line)
+            }
+        }
+        return reference ?? frame
     }
 
     private func snap(_ app: XCUIApplication, _ name: String) {
@@ -107,7 +137,9 @@ final class ScreenshotTests: XCTestCase {
     func testMemberHidesAdminActions() {
         let app = launch(member: true)
         waitForData(app)
-        XCTAssertFalse(app.tabBars.buttons["Add"].exists, "members can't create garments")
+        app.tabBars.buttons["Add"].tap()
+        XCTAssertTrue(app.otherElements["member-add-info"].waitForExistence(timeout: 5)
+                      || app.scrollViews["member-add-info"].exists, "members get an explanation, not the Add flow")
         app.tabBars.buttons["Closet"].tap()
         XCTAssertFalse(app.buttons["select"].exists, "no bulk actions for members")
         app.tabBars.buttons["Settings"].tap()
@@ -115,6 +147,111 @@ final class ScreenshotTests: XCTestCase {
         let role = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Member · Riley")).firstMatch
         XCTAssertTrue(role.waitForExistence(timeout: 5), "member role shown in Settings")
         snap(app, "11-member-settings-light")
+    }
+}
+
+extension ScreenshotTests {
+    /// Item 3: one Scan button, identical on every screen and sheet.
+    func testScanButtonSameFrameEverywhere() {
+        let app = launch()
+        waitForData(app)
+        let reference = assertScanFrame(app, equals: nil, "Home")
+        XCTAssertFalse(app.navigationBars.buttons["Scan with iPhone"].exists, "no other scan buttons")
+
+        app.tabBars.buttons["Closet"].tap()
+        XCTAssertTrue(app.staticTexts["closet-count"].waitForExistence(timeout: 5))
+        _ = assertScanFrame(app, equals: reference, "Closet")
+
+        app.buttons["chip-filters"].tap()  // a sheet
+        XCTAssertTrue(app.buttons["filters-show"].waitForExistence(timeout: 5))
+        _ = assertScanFrame(app, equals: reference, "Filters sheet")
+        app.buttons["filters-show"].tap()
+
+        app.buttons["chip-purchases"].tap()  // a pushed screen keeps the tab bar
+        XCTAssertTrue(app.navigationBars["Purchases"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Home"].exists, "tab bar stays on pushed screens")
+        _ = assertScanFrame(app, equals: reference, "Purchases")
+
+        app.buttons["purchases-review"].tap()  // a full-screen flow
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 5))
+        _ = assertScanFrame(app, equals: reference, "Review")
+        app.buttons["Done"].tap()
+
+        app.tabBars.buttons["Add"].tap()
+        XCTAssertTrue(app.textFields["uid-field"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["add-scan"].exists, "Add points to the centre button instead")
+        _ = assertScanFrame(app, equals: reference, "Add")
+
+        app.tabBars.buttons["Settings"].tap()
+        _ = assertScanFrame(app, equals: reference, "Settings")
+
+        app.tabBars.buttons["Home"].tap()
+        app.buttons["tile-Closet 1"].tap()
+        let cardigan = app.buttons["Navy cardigan, Closet 1, Alex"]
+        XCTAssertTrue(cardigan.waitForExistence(timeout: 5))
+        cardigan.tap()
+        XCTAssertTrue(app.staticTexts["Navy cardigan"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.tabBars.buttons["Home"].exists, "tab bar stays on garment detail")
+        _ = assertScanFrame(app, equals: reference, "Garment detail")
+    }
+
+    /// Item 4: the purchase inbox from Home, swipe actions and review mode.
+    private func purchasesTour(_ suffix: String, dark: Bool) {
+        let app = launch(dark: dark)
+        waitForData(app)
+        XCTAssertTrue(app.buttons["purchases-card"].waitForExistence(timeout: 5))
+        snap(app, "12-home-purchases-\(suffix)")
+        app.buttons["purchases-card"].tap()
+        XCTAssertTrue(app.navigationBars["Purchases"].waitForExistence(timeout: 5))
+        snap(app, "13-purchases-inbox-\(suffix)")
+        let card = app.cells.containing(.any, identifier: "purchase-c2").firstMatch
+        for _ in 0..<4 where !card.exists { app.swipeUp() }
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        // Keep the swipe clear of the tab bar.
+        for _ in 0..<3 where card.frame.midY > app.frame.height * 0.55 {
+            app.swipeUp(velocity: .slow)
+        }
+        card.swipeRight()
+        // A short swipe reveals Match; a full swipe opens the match picker directly.
+        let revealed = app.buttons["Match"].waitForExistence(timeout: 3)
+        let picker = app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH 'Match'")).firstMatch
+        XCTAssertTrue(revealed || picker.exists, "swipe right matches")
+        snap(app, "14-purchases-swipe-\(suffix)")
+        if picker.exists { app.buttons["Cancel"].tap() } else { card.tap() }
+        app.buttons["purchases-review"].tap()
+        XCTAssertTrue(app.buttons["Skip"].waitForExistence(timeout: 5))
+        snap(app, "15-purchases-review-\(suffix)")
+    }
+
+    func testPurchasesInboxLight() { purchasesTour("light", dark: false) }
+    func testPurchasesInboxDark() { purchasesTour("dark", dark: true) }
+
+    func testSettingsSync() {
+        let app = launch()
+        waitForData(app)
+        app.tabBars.buttons["Settings"].tap()
+        let revs = app.descendants(matching: .any)["sync-revs"]
+        for _ in 0..<5 where !revs.exists { app.swipeUp() }
+        XCTAssertTrue(revs.waitForExistence(timeout: 5))
+        let reset = app.buttons["reset-local-data"]
+        for _ in 0..<3 where !reset.isHittable { app.swipeUp() }
+        XCTAssertTrue(reset.exists)
+        snap(app, "16-settings-sync-light")
+    }
+
+    /// Item 5: the two update screens.
+    func testAppUpdateNeeded() {
+        let app = launch(extra: ["-demoAPIVersion", "2"], expectTabs: false)
+        XCTAssertTrue(app.buttons["update-app"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.buttons["update-retry"].exists)
+        XCTAssertFalse(app.tabBars.buttons["Home"].exists, "no reads or writes while it shows")
+        snap(app, "17-update-app-light")
+    }
+
+    func testServerUpdateNeeded() {
+        let app = launch(extra: ["-demoServerTooOld"], expectTabs: false)
+        XCTAssertTrue(app.buttons["open-ha"].waitForExistence(timeout: 15))
+        snap(app, "18-update-server-light")
     }
 }
 

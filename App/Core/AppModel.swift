@@ -1,10 +1,13 @@
+#if DEBUG
 import FakeHA
+#endif
 import Foundation
 import HAClient
 import LaundryAPI
 import Observation
 import Store
 import SwiftData
+import UserNotifications
 
 /// Everything the app shares: the account, the cache, the sync engine,
 /// photo caches, settings and navigation.
@@ -24,8 +27,14 @@ final class AppModel {
     let router = Router()
     let settings = AppSettings()
     let scanner = ScanController()
-    /// Demo mode: the in-app fake Home Assistant (also used by UI tests).
+    #if DEBUG
+    /// Sample data for UI tests and development (`-demo`): an in-process fake
+    /// Home Assistant and a memory-only cache. Never in release builds, never
+    /// in the device store or the App Group.
     private(set) var demoServer: FakeHAServer?
+    #endif
+    /// Launched with `-demo` (DEBUG only): nothing touches disk or the widgets.
+    let isSampleProcess: Bool
 
     @ObservationIgnored private let keychain = KeychainStore(service: "LaundryHub", accessGroup: SharedConfig.keychainGroup)
     @ObservationIgnored private static let accountKey = "account"
@@ -35,21 +44,47 @@ final class AppModel {
     var permissions: Permissions { store.permissions }
 
     private init() {
+        #if DEBUG
+        isSampleProcess = ProcessInfo.processInfo.arguments.contains("-demo")
+        #else
+        isSampleProcess = false
+        #endif
+        Diagnostics.shared.configure(directory: Self.privateDirectory("Diagnostics"))
+        LaundryStore.log = { diag("cache", $0) }
+        let info = Bundle.main.infoDictionary
+        diag("lifecycle", "launch \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))")
         let container: ModelContainer
         do {
-            container = try CacheSchema.container(appGroup: SharedConfig.appGroup)
+            container = isSampleProcess
+                ? try CacheSchema.previewContainer()
+                : try CacheSchema.container(appGroup: SharedConfig.appGroup)
         } catch {
             // A cache that can't open is rebuilt from Home Assistant.
-            container = try! CacheSchema.container(appGroup: nil, inMemory: true)
+            diag("cache", "couldn't open the cache (\(error.localizedDescription)); using memory", level: .error)
+            do {
+                container = try CacheSchema.previewContainer()
+            } catch {
+                fatalError("SwiftData can't create even an in-memory store: \(error)")
+            }
         }
         store = LaundryStore(container: container)
         outboxPhotos = OutboxPhotoStore(directory: Self.directory("Outbox"))
         let outboxPhotos = outboxPhotos
         store.photoURLForOutboxFile = { outboxPhotos.url($0) }
+        let sample = isSampleProcess
         store.onChange = { store in
+            guard !sample else { return }  // sample data never reaches the widgets
             WidgetSummary.make(from: store).save(appGroup: SharedConfig.appGroup)
+            AppModel.shared.updateIconBadge()
         }
         scanner.model = self
+    }
+
+    /// App-private (not shared with the widget): diagnostics.
+    static func privateDirectory(_ name: String) -> URL {
+        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: name)
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
     }
 
     static func directory(_ name: String) -> URL {
@@ -65,10 +100,12 @@ final class AppModel {
     func launch() async {
         guard phase == .launching else { return }
         if arguments.contains("-resetData") { await wipeLocalData() }
-        if arguments.contains("-demo") {
+        #if DEBUG
+        if isSampleProcess {
             await startDemo(member: arguments.contains("-member"))
             return
         }
+        #endif
         if let saved = keychain.codable(Account.self, Self.accountKey) {
             await start(saved)
         } else {
@@ -86,15 +123,28 @@ final class AppModel {
         do {
             _ = try await engine.checkServer()
         } catch {
+            diag("auth", "sign-in refused: \(error.localizedDescription)", level: .warning)
             await engine.client.stop()
             throw error
         }
+        // A new sign-in always starts from an empty cache; the first connect
+        // claims it for this (server, user) and does a full load.
+        await wipeLocalData()
         keychain.setCodable(account, for: Self.accountKey)
+        diag("auth", "signed in")
         await activate(account, engine: engine)
     }
 
+    #if DEBUG
     func startDemo(member: Bool = false) async {
         let server = await DemoData.server(admin: !member)
+        // UI tests: `-demoAPIVersion 2` (app too old), `-demoServerTooOld`.
+        if let index = arguments.firstIndex(of: "-demoAPIVersion"), arguments.indices.contains(index + 1),
+           let version = Int(arguments[index + 1]) {
+            await server.setAPIVersion(version)
+            await server.setAPIVersionsSupported([version])  // no longer serves 1
+        }
+        if arguments.contains("-demoServerTooOld") { await server.setCapabilities([Capability.phoneTap]) }
         demoServer = server
         let account = Account(server: ServerConfig(internalURL: URL(string: "http://demo.invalid"), externalURL: nil, name: "Demo home"),
                               credentials: member ? .longLived("member-token") : .demo)
@@ -103,6 +153,7 @@ final class AppModel {
                                 http: FakeHTTP(server: server), demo: true)
         await activate(account, engine: engine)
     }
+    #endif
 
     private func start(_ account: Account) async {
         let engine = makeEngine(for: account, transport: URLSessionWebSocketTransport.factory, http: URLSessionHTTP())
@@ -122,6 +173,7 @@ final class AppModel {
         let engine = SyncEngine(store: store, client: client)
         engine.photoStore = outboxPhotos
         engine.deviceName = settings.deviceName
+        engine.onWipe = { [weak self] in await self?.clearPhotos() }
         return engine
     }
 
@@ -159,8 +211,11 @@ final class AppModel {
         engine?.stop()
         engine = nil
         account = nil
+        #if DEBUG
         demoServer = nil
+        #endif
         keychain.remove(Self.accountKey)
+        diag("auth", "signed out")
         await wipeLocalData()
         router.reset()
         phase = .signedOut
@@ -168,12 +223,91 @@ final class AppModel {
 
     private func wipeLocalData() async {
         store.wipe()
-        await photos?.removeAll()
+        await clearPhotos()
         photos = nil
+        if !isSampleProcess { WidgetSummary.signedOut.save(appGroup: SharedConfig.appGroup) }
+    }
+
+    /// Thumbnails and queued photo files belong to the account whose cache was wiped.
+    private func clearPhotos() async {
+        await photos?.removeAll()
         try? FileManager.default.removeItem(at: Self.directory("Photos"))
+        _ = Self.directory("Photos")
         outboxPhotos.removeAll()
         _ = Self.directory("Outbox")
-        WidgetSummary.signedOut.save(appGroup: SharedConfig.appGroup)
+    }
+
+    // MARK: Lifecycle
+
+    @ObservationIgnored private var wentToBackground = false
+
+    func didEnterBackground() {
+        diag("lifecycle", "background")
+        wentToBackground = true
+        scanner.cancel()
+        BackgroundRefresh.schedule()
+        Task { await engine?.suspend() }
+    }
+
+    func didBecomeActive() {
+        scanner.checkPendingRequest()
+        guard let engine else { return }
+        if wentToBackground || engine.isSuspended {
+            diag("lifecycle", "active after background")
+            wentToBackground = false
+            Task { await engine.resume() }
+        } else {
+            Task { await engine.refresh() }
+        }
+    }
+
+    // MARK: App icon badge
+
+    @ObservationIgnored private var lastBadge = -1
+
+    /// Purchases to review on the app icon, when turned on in Settings.
+    func updateIconBadge(requestPermission: Bool = false) {
+        let count = settings.iconBadge && phase == .signedIn ? store.purchasesToReview(for: permissions).count : 0
+        Task {
+            let center = UNUserNotificationCenter.current()
+            if requestPermission {
+                _ = try? await center.requestAuthorization(options: [.badge])
+            }
+            guard count != lastBadge else { return }
+            lastBadge = count
+            try? await center.setBadgeCount(count)
+        }
+    }
+
+    // MARK: Sync settings
+
+    /// Settings → Sync → Reset local data: keep the sign-in, reload everything.
+    func resetLocalData() async {
+        guard let engine else { return }
+        await engine.resetLocalData()
+    }
+
+    /// Settings → Sync → Share diagnostics: a header plus the log (no tokens).
+    func diagnosticsReport() -> URL? {
+        let info = Bundle.main.infoDictionary
+        var lines = [
+            "Laundry Hub \(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))",
+            "iOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+            "Generated \(Date().formatted(.iso8601))",
+        ]
+        if let engine {
+            lines += [
+                "Server: \(account?.server.primary?.host() ?? "-") · Laundry Hub \(store.apiInfo?.integrationVersion ?? "?") · API \(store.apiInfo?.apiVersion ?? 0)",
+                "Role: \(store.apiInfo?.role.rawValue ?? "?") · user \(store.userName ?? "?")",
+                "Connection: \(String(describing: engine.connection).replacingOccurrences(of: #"base: .*\)"#, with: ")", options: .regularExpression))",
+                "Compatibility: \(engine.compatibility)",
+                "Stored rev \(store.rev.map(String.init) ?? "-") · server rev \(store.serverRev.map(String.init) ?? "-")",
+                "Last sync: \(store.lastSync?.formatted(.iso8601) ?? "never") · outbox \(store.outboxCount)",
+                "Last error: \(engine.lastError ?? "none")",
+                "Capabilities: \(store.apiInfo?.capabilities.joined(separator: ", ") ?? "-")",
+            ]
+        }
+        return try? Diagnostics.shared.export(header: lines.joined(separator: "\n"))
     }
 
     // MARK: Writes (UI helpers)

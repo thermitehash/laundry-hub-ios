@@ -6,17 +6,19 @@ import Observation
 /// Why the app won't use this server.
 public enum ServerCheckError: Error, Equatable, LocalizedError {
     case notInstalled
-    case unsupportedVersion(Int)
+    case incompatible(Compatibility.Verdict)
     case accessDenied
 
     public var errorDescription: String? {
         switch self {
         case .notInstalled:
             "Laundry Hub isn't installed on this Home Assistant, or it's older than 0.2.3. Install or update it with HACS, then try again."
-        case .unsupportedVersion(let version):
-            version > supportedAPIVersions.upperBound
-                ? "This Home Assistant runs a newer Laundry Hub (API \(version)). Update the app."
-                : "This Laundry Hub is too old for the app (API \(version)). Update Laundry Hub to 0.2.3 or later."
+        case .incompatible(.appTooOld):
+            "Your Home Assistant has a newer Laundry Hub that this app version can't use. Update the app to continue."
+        case .incompatible(.serverTooOld(_, let needs)):
+            "This app needs Laundry Hub \(needs) or newer. Update it in Home Assistant → Settings → Marketplace (HACS)."
+        case .incompatible(.compatible):
+            nil
         case .accessDenied:
             "Your Home Assistant user can't use Laundry Hub. Ask an admin to set Configure → App access to Household and choose your person."
         }
@@ -46,6 +48,22 @@ public final class SyncEngine {
     /// The live `subscribe` stream is open.
     public private(set) var isListening = false
     public private(set) var lastError: String?
+    /// When the last read from Home Assistant finished (Settings → Sync).
+    public private(set) var lastErrorAt: Date?
+    /// The verdict on this server. Anything but `.compatible` stops all reads
+    /// and writes and shows the update screen; the cache is kept.
+    public private(set) var compatibility: Compatibility.Verdict = .compatible
+    /// The HA user this session runs as.
+    public private(set) var user: HAUser?
+    /// The app is in the background: the socket is closed on purpose.
+    public private(set) var isSuspended = false
+    /// Bumps after each connect's first sync, so a background refresh can wait for it.
+    public private(set) var syncedConnections = 0
+    /// Called after the cache was wiped for another account (the app clears photo caches).
+    @ObservationIgnored public var onWipe: (@MainActor () async -> Void)?
+    /// This build's number, for `hello` and `min_client` (tests override it).
+    @ObservationIgnored public var clientBuild: Int? = Compatibility.clientBuild
+    @ObservationIgnored private var warnedAboutUpdate = false
     /// Shown as `phone:<deviceName>` in recent taps.
     public var deviceName = "iPhone"
     /// Phone taps older than this are dropped instead of sent.
@@ -80,18 +98,41 @@ public final class SyncEngine {
                 if case .connected = state { await self.onConnected() }
             }
         })
+        isSuspended = false
         Task { await client.start() }
     }
 
     public func stop() {
         tasks.forEach { $0.cancel() }
         tasks.removeAll()
+        // The state listener is gone, so record the end state here.
+        connection = .offline
+        isListening = false
         Task { await client.stop() }
+    }
+
+    /// App went to the background: close the socket cleanly instead of
+    /// leaving one the system will kill while we're suspended.
+    public func suspend() async {
+        guard !isSuspended else { return }
+        isSuspended = true
+        diag("lifecycle", "suspend: closing the socket")
+        await client.stop()
+        connection = .offline
+    }
+
+    /// App is active again: always a fresh socket (the old one may be dead
+    /// without our knowing), then the usual connect → check → sync.
+    public func resume() async {
+        isSuspended = false
+        diag("lifecycle", "resume: reconnecting")
+        await client.reconnect()
     }
 
     /// Foreground / pull-to-refresh: reconnect now if offline, otherwise sync.
     public func refresh(full: Bool = false) async {
         if isConnected {
+            guard compatibility.isCompatible else { return await recheck() }
             if full { try? await fullRead() } else { await syncChanges() }
             await flushOutbox()
         } else {
@@ -99,10 +140,23 @@ public final class SyncEngine {
         }
     }
 
-    /// Sign-in check: connect, read `api_info` and refuse unsupported servers.
+    /// The update screen's Retry: a fresh connection runs every check again.
+    public func recheck() async {
+        diag("compat", "retry")
+        await client.reconnect()
+    }
+
+    /// Sign-in check: connect, read `api_info` (and `hello`) and refuse servers this build can't use.
     public func checkServer() async throws -> APIInfo {
         try await client.connectOnce()
         connection = await client.state
+        let (info, verdict) = try await evaluateServer()
+        guard verdict.isCompatible else { throw ServerCheckError.incompatible(verdict) }
+        return info
+    }
+
+    /// `api_info`, then `hello` when the server lists it, then the verdict.
+    private func evaluateServer() async throws -> (APIInfo, Compatibility.Verdict) {
         let info: APIInfo
         do {
             info = try await client.send(.apiInfo, as: APIInfo.self)
@@ -113,33 +167,89 @@ public final class SyncEngine {
             default: throw error
             }
         }
-        guard info.isSupported else { throw ServerCheckError.unsupportedVersion(info.apiVersion) }
+        var hello: HelloResult?
+        if info.hasHello {
+            do {
+                hello = try await client.send(.hello(apiVersions: Compatibility.supportedAPIVersions, build: clientBuild),
+                                              as: HelloResult.self)
+            } catch {
+                diag("compat", "hello failed, using api_info: \(error.localizedDescription)", level: .warning)
+            }
+        }
+        let verdict = Compatibility.evaluate(info, hello: hello, clientBuild: clientBuild)
+        diag("compat", "server \(info.integrationVersion) api \(info.apiVersion) min_client \(info.minClient.map(String.init) ?? "-") build \(clientBuild.map(String.init) ?? "?"): \(verdict)")
         store.setAPIInfo(info)
-        return info
+        compatibility = verdict
+        return (info, verdict)
     }
 
     private func onConnected() async {
+        let info: APIInfo
         do {
-            _ = try await checkServer()
+            let (checked, verdict) = try await evaluateServer()
+            guard verdict.isCompatible else { return }  // the update screen shows; no reads or writes
+            info = checked
         } catch let error as ServerCheckError {
             lastError = error.localizedDescription
+            lastErrorAt = now()
             store.addBanner(Banner(kind: .error, message: error.localizedDescription))
             return
         } catch {
+            diag("sync", "server check failed: \(error.localizedDescription)", level: .warning)
             return
         }
+        // The cache belongs to one (server, HA user). Anyone else's records go.
+        let needsFullLoad = await claimCache(info)
         // Subscribe before catching up, so nothing between the two is missed;
         // events that arrive during the sync queue another `changes` pass.
         let stream = try? await client.subscribe()
         isListening = stream != nil
-        await syncChanges()
+        if needsFullLoad {
+            await read { try await self.fullRead() }
+        } else if let local = store.rev, let remote = info.rev, local > remote {
+            diag("sync", "stored rev \(local) is newer than the server's \(remote): treating as reset", level: .warning)
+            await read { try await self.fullRead() }
+        } else {
+            await syncChanges()
+        }
         await flushOutbox()
+        syncedConnections += 1
         if let stream { await listen(stream) }
         isListening = false
     }
 
+    /// Returns true when the cache was wiped (or empty) and needs a full `data` load.
+    private func claimCache(_ info: APIInfo) async -> Bool {
+        let account = await client.account
+        let server = (account.server.primary?.absoluteString ?? "").lowercased()
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var userKey: String
+        do {
+            let user = try await client.currentUser()
+            self.user = user
+            userKey = user.id
+        } catch {
+            // Without a user id, fall back to role and owner (still separates accounts).
+            diag("sync", "auth/current_user failed: \(error.localizedDescription)", level: .warning)
+            userKey = "\(info.role.rawValue):\(info.owner ?? "-")"
+        }
+        let wiped = store.claim(accountKey: "\(server)|\(userKey)", userName: user?.name)
+        if wiped {
+            store.setAPIInfo(info)  // the wipe cleared it
+            await onWipe?()
+        }
+        return wiped || store.rev == nil
+    }
+
     private func listen(_ stream: AsyncStream<JSONValue>) async {
         for await json in stream {
+            guard compatibility.isCompatible else { continue }
+            // An HA update applied while the app is open: check again.
+            if let version = json["integration_version"]?.stringValue,
+               version != store.apiInfo?.integrationVersion {
+                diag("compat", "integration_version changed to \(version) mid-session")
+                if let verdict = try? await evaluateServer().1, !verdict.isCompatible { continue }
+            }
             let event = LaundryEvent(json: json)
             if let tap = event.tap { store.recordLiveTap(tap) }
             if let changes = event.changes {
@@ -148,6 +258,33 @@ public final class SyncEngine {
                 await syncChanges()
             }
         }
+    }
+
+    /// Something from a newer server (unknown error code, a shape this build
+    /// can't read): log it, tell the user once, carry on.
+    func noteUnexpected(_ error: any Error, command: String) {
+        let unexpected: Bool
+        switch error as? HAError {
+        case .server(let code, _, _)?: unexpected = !Compatibility.isKnownErrorCode(code)
+        case .badResponse?: unexpected = true
+        default: unexpected = false
+        }
+        guard unexpected else { return }
+        diag("compat", "\(command): unexpected response: \(error.localizedDescription)", level: .warning)
+        warnAboutUpdate()
+    }
+
+    private func checkDecodeIssues(_ context: String) {
+        let (dropped, kind) = DecodeIssues.drain()
+        guard dropped > 0 else { return }
+        diag("compat", "\(context): skipped \(dropped) record(s) of type \(kind ?? "?") this build can't read", level: .warning)
+        warnAboutUpdate()
+    }
+
+    private func warnAboutUpdate() {
+        guard !warnedAboutUpdate else { return }
+        warnedAboutUpdate = true
+        store.addBanner(Banner(kind: .info, message: "Some features need an app update."))
     }
 
     // MARK: Reading
@@ -162,24 +299,54 @@ public final class SyncEngine {
         defer { isSyncing = false }
         repeat {
             changesPending = false
-            do {
-                if let rev = store.rev {
-                    let changes = try await client.send(.changes(since: rev), as: Changes.self)
-                    if changes.reset { try await fullRead() } else { store.apply(changes, now: now()) }
+            let ok = await read {
+                if let rev = self.store.rev {
+                    let changes = try await self.client.send(.changes(since: rev), as: Changes.self)
+                    if changes.reset {
+                        diag("sync", "changes since \(rev): reset (server rev \(changes.rev)); reloading")
+                        try await self.fullRead()
+                    } else {
+                        self.store.apply(changes, now: self.now())
+                        self.checkDecodeIssues("changes")
+                    }
                 } else {
-                    try await fullRead()
+                    try await self.fullRead()
                 }
-                lastError = nil
-            } catch {
-                lastError = error.localizedDescription
-                return
             }
+            if !ok { return }
         } while changesPending
     }
 
+    /// Runs a read, recording the outcome for Settings → Sync.
+    @discardableResult
+    private func read(_ body: () async throws -> Void) async -> Bool {
+        do {
+            try await body()
+            lastError = nil
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            lastErrorAt = now()
+            diag("sync", "read failed: \(error.localizedDescription)", level: .warning)
+            noteUnexpected(error, command: "changes/data")
+            return false
+        }
+    }
+
+    /// Full `data` load: replaces every cached record (first run, reset, new account).
     public func fullRead() async throws {
         let snapshot = try await client.send(.data, as: Snapshot.self, timeout: .seconds(60))
         store.replaceAll(with: snapshot, now: now())
+        diag("sync", "full load: rev \(snapshot.rev), \(snapshot.garments.count) garments")
+        checkDecodeIssues("data")
+    }
+
+    /// Settings → Reset local data: wipe everything except the sign-in, then reload.
+    public func resetLocalData() async {
+        diag("sync", "reset local data (user)")
+        store.wipe()
+        await onWipe?()
+        await client.reconnect()
     }
 
     // MARK: Writing
@@ -192,7 +359,7 @@ public final class SyncEngine {
 
     /// Send the outbox in order. Stops at the first network failure.
     public func flushOutbox() async {
-        guard !flushing, isConnected else { return }
+        guard !flushing, isConnected, compatibility.isCompatible else { return }
         flushing = true
         defer { flushing = false }
         var expired = 0
@@ -259,6 +426,7 @@ public final class SyncEngine {
             store.removeOutbox(entry)
             if entry.outboxKind == .photo, let file = entry.photoFile { photoStore?.remove(file) }
             store.addBanner(Banner(kind: .error, message: "\(entry.label.prefix(1).uppercased() + entry.label.dropFirst()) wasn't saved: \(error.localizedDescription)"))
+            noteUnexpected(error, command: command.name)
             return true
         }
     }
@@ -304,10 +472,15 @@ public final class SyncEngine {
 
     /// A direct request (AI describe, URL import preview, suggestions…).
     public func call(_ command: LaundryCommand, timeout: Duration = .seconds(60)) async throws -> JSONValue {
-        guard isConnected else { throw HAError.notConnected }
-        let result = try await client.send(command, timeout: timeout)
-        applyResult(result, of: command)
-        return result
+        guard isConnected, compatibility.isCompatible else { throw HAError.notConnected }
+        do {
+            let result = try await client.send(command, timeout: timeout)
+            applyResult(result, of: command)
+            return result
+        } catch {
+            noteUnexpected(error, command: command.name)
+            throw error
+        }
     }
 
     // MARK: Phone taps
@@ -315,12 +488,13 @@ public final class SyncEngine {
     /// A tag read with the iPhone. Online: `tap {uid}` so the server records it
     /// (unknown tags appear in Add everywhere). Offline: answered from the cache.
     public func tap(uid: String) async -> TapOutcome {
-        if isConnected {
+        if isConnected, compatibility.isCompatible {
             do {
                 let result = try await client.send(.tap(uid: uid, deviceName: deviceName), as: TapResult.self)
                 if let garment = result.garment { store.upsert(garment) }
                 return TapOutcome(uid: uid, garment: result.garment, actions: result.availableActions, offline: false)
             } catch let error as HAError where !error.isTransient {
+                noteUnexpected(error, command: "tap")
                 store.addBanner(Banner(kind: .error, message: error.localizedDescription))
             } catch {}
         }
@@ -345,15 +519,31 @@ public final class SyncEngine {
     // MARK: Background refresh
 
     /// BGAppRefreshTask: catch up once and return.
-    public func backgroundRefresh() async -> Bool {
+    /// Connects if needed, waits for that connection's first sync (done by the
+    /// usual connect path), sends the outbox, and closes the socket again if the
+    /// app is still in the background. Stops early if the task is cancelled.
+    public func backgroundRefresh(timeout: Duration = .seconds(25)) async -> Bool {
+        diag("background", "refresh start")
+        let before = syncedConnections
+        let wasConnected = isConnected
         do {
-            try await client.connectOnce()
-            connection = await client.state
-            await syncChanges()
-            await flushOutbox()
-            return lastError == nil
+            if !wasConnected { try await client.connectOnce() }
         } catch {
+            diag("background", "refresh: can't connect: \(error.localizedDescription)", level: .warning)
             return false
         }
+        if wasConnected {
+            await syncChanges()
+        } else {
+            let deadline = ContinuousClock.now + timeout
+            while syncedConnections == before, ContinuousClock.now < deadline, !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+        await flushOutbox()
+        if isSuspended { await client.stop() }
+        let ok = lastError == nil && !Task.isCancelled
+        diag("background", "refresh end: \(ok ? "ok" : "incomplete")")
+        return ok
     }
 }

@@ -39,6 +39,14 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
 
+## Getting a crash report off the iPhone
+
+- On the phone: Settings → Privacy & Security → Analytics & Improvements → Analytics Data → the newest
+  `LaundryHub-….ips` → Share.
+- Or with the phone plugged in: Xcode → Window → Devices and Simulators → the phone → View Device Logs.
+- TestFlight crashes also appear in Xcode → Window → Organizer → Crashes (that's where the 1.0 wake crash came from).
+- In the app: Settings → Sync → Share diagnostics sends the app's own log (connection and sync events, no tokens).
+
 **What to Test** text for TestFlight (paste it under the build):
 
 > Sign in to your Home Assistant (or try "Explore with sample data"), scan a garment tag with Scan, and try

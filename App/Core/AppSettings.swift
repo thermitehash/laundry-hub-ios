@@ -17,12 +17,21 @@ final class AppSettings {
     /// Keep reading after each tag (sorting a basket).
     var continuousScan: Bool { didSet { defaults.set(continuousScan, forKey: "continuousScan") } }
 
+    /// Purchases-to-review count on the app icon (off by default; asks for badge permission).
+    var iconBadge: Bool {
+        didSet {
+            defaults.set(iconBadge, forKey: "iconBadge")
+            AppModel.shared.updateIconBadge(requestPermission: iconBadge)
+        }
+    }
+
     @ObservationIgnored private let defaults = SharedConfig.defaults
 
     init() {
         deviceName = defaults.string(forKey: "deviceName") ?? "iPhone"
         defaultTapAction = defaults.string(forKey: "defaultTapAction") ?? ""
         continuousScan = defaults.bool(forKey: "continuousScan")
+        iconBadge = defaults.bool(forKey: "iconBadge")
     }
 
     static let tapActionChoices: [(id: String, label: String)] = [

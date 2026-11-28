@@ -1,4 +1,3 @@
-import BackgroundTasks
 import SwiftUI
 
 @main
@@ -7,13 +6,8 @@ struct LaundryHubApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: BackgroundRefresh.identifier, using: nil) { task in
-            let work = Task { @MainActor in
-                await BackgroundRefresh.run()
-                task.setTaskCompleted(success: true)
-            }
-            task.expirationHandler = { work.cancel() }
-        }
+        // Nonisolated registration: see BackgroundRefresh (the 1.0 wake crash).
+        BackgroundRefresh.register()
     }
 
     var body: some Scene {
@@ -28,9 +22,11 @@ struct LaundryHubApp: App {
                 }
         }
         .onChange(of: scenePhase) { _, phase in
-            guard phase == .active else { return }
-            model.scanner.checkPendingRequest()
-            Task { await model.engine?.refresh() }
+            switch phase {
+            case .active: model.didBecomeActive()
+            case .background: model.didEnterBackground()
+            default: break
+            }
         }
     }
 }

@@ -114,6 +114,16 @@ enum Format {
         return formatter.localizedString(for: date, relativeTo: .now)
     }
 
+    /// "2026-11-20" or an ISO timestamp → "Nov 20, 2026"; anything else as is.
+    static func day(_ text: String) -> String {
+        if let date = HADate.parse(text) { return date.formatted(date: .abbreviated, time: .omitted) }
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.dateFormat = "yyyy-MM-dd"
+        if let date = parser.date(from: String(text.prefix(10))) { return date.formatted(date: .abbreviated, time: .omitted) }
+        return text
+    }
+
     static func money(_ amount: Double?, _ currency: String?) -> String? {
         guard let amount else { return nil }
         return amount.formatted(.currency(code: currency ?? "USD"))

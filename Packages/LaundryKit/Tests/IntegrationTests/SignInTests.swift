@@ -36,7 +36,7 @@ struct SignInTests {
 
         let info = try await engine.checkServer()
         #expect(info.role == .admin)
-        #expect(info.integrationVersion == "0.2.3")
+        #expect(info.integrationVersion == "0.2.6")
 
         engine.start()
         try await wait("synced") { engine.store.hasData && engine.isListening && !engine.isSyncing }
@@ -61,7 +61,9 @@ struct SignInTests {
         let server = FakeHAServer()
         await server.setAPIVersion(2)
         let engine = try engine(server, credentials: .longLived("admin-token"))
-        await #expect(throws: ServerCheckError.unsupportedVersion(2)) { try await engine.checkServer() }
+        await #expect(throws: ServerCheckError.incompatible(.appTooOld(serverAPIVersion: 2, serverVersion: "0.2.5", minClient: nil))) {
+            try await engine.checkServer()
+        }
     }
 
     @Test func missingIntegrationIsRefused() async throws {
@@ -85,7 +87,9 @@ struct SignInTests {
         try await engine.fullRead()
         #expect(Set(engine.store.garments.compactMap(\.owner)) == ["person.riley"])
         #expect(engine.store.unknownTags.isEmpty)
-        #expect(engine.store.waitingCards.isEmpty)
+        // With purchase_assign, only cards assigned to them (the demo assigns one to Riley).
+        #expect(engine.store.waitingCards.map(\.id) == ["c3"])
+        #expect(engine.store.waitingCards.allSatisfy { $0.owner == "person.riley" })
         #expect(!engine.store.permissions.canDelete)
         // Members can't move other people's garments by tap.
         #expect(engine.store.garment("g1") == nil)

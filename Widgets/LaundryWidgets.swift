@@ -51,6 +51,13 @@ struct StatusWidget: Widget {
 }
 
 struct StatusView: View {
+    /// Bin ids are user-defined; encode them so an odd id can't crash the widget.
+    static func binURL(_ id: String) -> URL {
+        var components = URLComponents(string: "laundryhub://closet") ?? URLComponents()
+        components.queryItems = [URLQueryItem(name: "location", value: "in_wash"), URLQueryItem(name: "bin", value: id)]
+        return components.url ?? URL(fileURLWithPath: "/")
+    }
+
     @Environment(\.widgetFamily) private var family
     let summary: WidgetSummary
 
@@ -106,7 +113,7 @@ struct StatusView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("In the wash").font(.caption.weight(.semibold)).foregroundStyle(Hub.accent)
                 ForEach(summary.inWash.prefix(4)) { bin in
-                    Link(destination: URL(string: "laundryhub://closet?location=in_wash&bin=\(bin.id)")!) {
+                    Link(destination: Self.binURL(bin.id)) {
                         HStack(spacing: 6) {
                             ZoneDot(bin.color, size: 10)
                             Text(bin.name).font(.caption).lineLimit(1)

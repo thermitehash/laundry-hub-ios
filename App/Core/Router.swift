@@ -4,7 +4,8 @@ import Observation
 import SwiftUI
 
 enum AppTab: String, Hashable, CaseIterable {
-    case home, closet, add, settings
+    /// `scan` is the tab bar's centre slot under the Scan button; it's never selected.
+    case home, closet, scan, add, settings
 }
 
 /// Navigation state, so deep links, widgets and intents can drive the UI.
@@ -20,6 +21,10 @@ final class Router {
     var showPurchases = false
     /// Add flow prefilled with a tag (unknown tap, deep link).
     var addUID: String?
+    /// Add flow started from a purchase card ("New garment from this").
+    var addCard: PurchaseCard?
+    /// Purchase inbox review mode (one card at a time).
+    var reviewingPurchases = false
 
     func reset() {
         tab = .home
@@ -28,7 +33,9 @@ final class Router {
         settingsPath = NavigationPath()
         closetFilters = ClosetFilters()
         addUID = nil
+        addCard = nil
         showPurchases = false
+        reviewingPurchases = false
     }
 
     /// Open the Closet with these filters (Home tiles, widgets).
@@ -49,6 +56,21 @@ final class Router {
         tab = .add
     }
 
+    /// "New garment from this": Add with the card's name and owner, matched when saved.
+    func add(fromCard card: PurchaseCard) {
+        reviewingPurchases = false
+        addCard = card
+        tab = .add
+    }
+
+    /// The purchase inbox (Home card, Closet chip, `laundryhub://purchases`).
+    func openPurchases(review: Bool = false) {
+        tab = .closet
+        closetPath = NavigationPath()
+        closetPath.append(PurchasesRoute())
+        reviewingPurchases = review
+    }
+
     /// `laundryhub://closet?location=in_wash&bin=<id>`, `laundryhub://garment/<id>`,
     /// `laundryhub://scan`, `laundryhub://add?uid=…`. The `auth` host is OAuth's.
     func handle(_ url: URL, scanner: ScanController) {
@@ -65,9 +87,7 @@ final class Router {
         case "garment": openGarment(url.lastPathComponent)
         case "scan": scanner.start()
         case "add": add(uid: value("uid"))
-        case "purchases":
-            tab = .closet
-            showPurchases = true
+        case "purchases": openPurchases()
         default: break
         }
     }

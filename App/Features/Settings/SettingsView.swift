@@ -4,6 +4,8 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     @State private var confirmSignOut = false
+    @State private var confirmReset = false
+    @State private var diagnostics: URL?
 
     var body: some View {
         @Bindable var settings = model.settings
@@ -24,11 +26,31 @@ struct SettingsView: View {
 
             Section {
                 LabeledContent("Status", value: statusText)
+                LabeledContent("Server", value: model.account?.server.primary?.absoluteString ?? "—")
+                LabeledContent("User", value: store.userName.map { $0.isEmpty ? "—" : $0 } ?? "—")
+                    .accessibilityIdentifier("sync-user")
+                LabeledContent("Revision", value: "\(store.rev.map(String.init) ?? "—") on iPhone · \(store.serverRev.map(String.init) ?? "—") on server")
+                    .accessibilityIdentifier("sync-revs")
                 LabeledContent("Last sync", value: store.lastSync.map { Format.ago($0) } ?? "never")
                 LabeledContent("Waiting to send", value: "\(store.outboxCount)")
+                if let error = model.engine?.lastError {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Last error\(model.engine?.lastErrorAt.map { " · \(Format.ago($0))" } ?? "")").font(.footnote).foregroundStyle(Hub.muted)
+                        Text(error).font(.footnote).foregroundStyle(Hub.problem)
+                    }
+                    .accessibilityElement(children: .combine)
+                }
                 Button("Sync now") { Task { await model.engine?.refresh(full: true) } }
+                Button("Reset local data") { confirmReset = true }
+                    .accessibilityIdentifier("reset-local-data")
+                if let diagnostics {
+                    ShareLink(item: diagnostics, subject: Text("Laundry Hub diagnostics")) {
+                        Label("Share diagnostics", systemImage: "square.and.arrow.up")
+                    }
+                    .accessibilityIdentifier("share-diagnostics")
+                }
             } header: { Text("Sync") } footer: {
-                if let error = model.engine?.lastError { Text(error) }
+                Text("Reset local data deletes this iPhone's copy and reloads everything from Home Assistant. You stay signed in. Diagnostics hold connection and sync events only, never passwords or tokens.")
             }
 
             Section {
@@ -37,6 +59,10 @@ struct SettingsView: View {
                     ForEach(AppSettings.tapActionChoices, id: \.id) { Text($0.label).tag($0.id) }
                 }
                 Toggle("Keep scanning after each tag", isOn: $settings.continuousScan)
+                if model.permissions.canSeePurchaseInbox {
+                    Toggle("Purchases count on the app icon", isOn: $settings.iconBadge)
+                        .accessibilityIdentifier("icon-badge")
+                }
             } header: { Text("iPhone taps") } footer: {
                 Text("Taps show up in recent taps as “iPhone (\(settings.deviceName))”. iOS reads plain tags only while the app is open: press Scan (or the Control Center control), then hold the tag near the top of the phone. Continuous mode stops after a minute without a tap.")
             }
@@ -69,10 +95,53 @@ struct SettingsView: View {
                     if status?.connected == true {
                         LabeledContent("Stores", value: "\(status?.stores ?? 0)")
                         LabeledContent("Last check", value: Format.ago(status?.lastCheck))
+                        LabeledContent("Couldn't read", value: "\(status?.unreadable.count ?? 0) email\(status?.unreadable.count == 1 ? "" : "s")")
+                        if let cleanup = status?.cleanup, !cleanup.isEmpty {
+                            // v0.2.6's one-time cleanup: {removed, grouped} until seen.
+                            HStack {
+                                Text("Cleanup: \(cleanup["removed"] ?? 0) removed, \(cleanup["grouped"] ?? 0) grouped")
+                                Spacer()
+                                Button("Hide") {
+                                    Task {
+                                        _ = await model.call(.cleanupSeen)
+                                        await model.engine?.refresh(full: true)
+                                    }
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            .font(.footnote)
+                        }
                         if let error = status?.lastError { Text(error).font(.footnote).foregroundStyle(Hub.problem) }
+                        if (status?.unreadable.isEmpty == false) {
+                            Button("Try unreadable emails again") {
+                                Task {
+                                    _ = await model.call(.retryUnreadable, timeout: .seconds(120))
+                                    await model.engine?.refresh(full: true)
+                                }
+                            }
+                        }
                     }
                     NavigationLink("Purchase inbox", value: PurchasesRoute())
+                    Button("Open Configure in Home Assistant") { openOptions() }
                 }
+            }
+            Section {
+                ForEach(Self.optionalFeatures, id: \.capability) { feature in
+                    let on = model.permissions.capabilities.contains(feature.capability)
+                    HStack {
+                        Text(feature.name)
+                        Spacer()
+                        if on {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(Hub.ok).accessibilityLabel("Available")
+                        } else {
+                            Text("Needs Laundry Hub \(Compatibility.versionAdding(feature.capability))")
+                                .font(.footnote).foregroundStyle(Hub.muted)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: { Text("Features from Home Assistant") } footer: {
+                Text("Features appear when your Laundry Hub has them. Update it in Home Assistant → Settings → Marketplace (HACS).")
             }
             Section {
                 Text("Bins, dry types, stations and purchase emails are set up in Home Assistant. On-device data (cache and photos) is deleted when you sign out.")
@@ -80,12 +149,32 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .task(id: store.lastSync) { diagnostics = model.diagnosticsReport() }
+        .confirmationDialog("Reset local data?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Delete and reload", role: .destructive) { Task { await model.resetLocalData() } }
+        } message: {
+            Text(store.outboxCount > 0
+                 ? "\(store.outboxCount) change\(store.outboxCount == 1 ? " hasn't" : "s haven't") reached Home Assistant and will be lost. Everything else reloads from Home Assistant."
+                 : "This iPhone's copy is deleted and reloaded from Home Assistant. You stay signed in.")
+        }
         .confirmationDialog("Sign out?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out and delete local data", role: .destructive) { Task { await model.signOut() } }
         } message: {
             Text(store.outboxCount > 0 ? "\(store.outboxCount) change\(store.outboxCount == 1 ? " hasn't" : "s haven't") reached Home Assistant and will be lost." : "The cache and photos on this iPhone are deleted.")
         }
     }
+
+    static let optionalFeatures: [(name: String, capability: String)] = [
+        ("Phone taps", Capability.phoneTap),
+        ("Purchase emails", Capability.purchases),
+        ("Purchase quantities and history", Capability.purchaseGroups),
+        ("Assigning purchases", Capability.purchaseAssign),
+        ("Members add their own tags", Capability.memberEnroll),
+        ("AI descriptions", Capability.aiDescribe),
+        ("Import from a link", Capability.urlImport),
+        ("Out pile", Capability.outState),
+        ("Wear log", Capability.wearLog),
+    ]
 
     private var connectedBase: URL? {
         if case .connected(let base) = model.engine?.connection, !model.isDemo { return base }

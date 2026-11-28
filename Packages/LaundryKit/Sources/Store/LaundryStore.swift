@@ -35,6 +35,11 @@ public final class LaundryStore {
     public private(set) var lastSync: Date?
     public private(set) var apiInfo: APIInfo?
     public private(set) var outboxCount = 0
+    /// "<server URL>|<HA user id>" this cache belongs to.
+    public private(set) var accountKey: String?
+    public private(set) var userName: String?
+    /// The server's rev at the last check (`api_info` or `changes`), for Settings → Sync.
+    public private(set) var serverRev: Int?
     public var banners: [Banner] = []
     /// Live taps from `subscribe` (newest first), for Add and the scan sheet.
     public private(set) var liveTaps: [LiveTap] = []
@@ -47,8 +52,53 @@ public final class LaundryStore {
     public init(container: ModelContainer) {
         context = ModelContext(container)
         context.autosaveEnabled = false
+        migrateIfNeeded()
         load()
     }
+
+    /// One-time rebuild: caches from before account keying (1.0) may hold
+    /// sample data or another account's records. Wipe them; the next connect
+    /// does a full `data` load.
+    private func migrateIfNeeded() {
+        let row = metaRow(create: false)
+        guard (row?.format ?? 0) < CacheSchema.format else { return }
+        let records = (try? context.fetchCount(FetchDescriptor<CachedRecord>())) ?? 0
+        let queued = (try? context.fetchCount(FetchDescriptor<OutboxEntry>())) ?? 0
+        if records > 0 || queued > 0 || row != nil {
+            Self.log("migration: wiping \(records) cached records and \(queued) queued writes from an older cache")
+            try? context.delete(model: CachedRecord.self)
+            try? context.delete(model: OutboxEntry.self)
+            try? context.delete(model: SyncMetaRecord.self)
+            try? context.save()
+        }
+        metaRow(create: true)?.format = CacheSchema.format
+        try? context.save()
+    }
+
+    /// Logging hook (the app routes it to Diagnostics).
+    nonisolated(unsafe) public static var log: (String) -> Void = { _ in }
+
+    /// Claim the cache for an account. Returns true when the cache belonged to
+    /// someone else (or no one) and was wiped, so a full load is needed.
+    @discardableResult
+    public func claim(accountKey key: String, userName: String?) -> Bool {
+        if accountKey == key {
+            if let userName, userName != self.userName { self.userName = userName; metaRow(create: true)?.userName = userName; save() }
+            return false
+        }
+        Self.log("cache belongs to \(accountKey == nil ? "no account" : "another account"): wiping")
+        wipe()
+        accountKey = key
+        self.userName = userName
+        let row = metaRow(create: true)
+        row?.accountKey = key
+        row?.userName = userName
+        row?.format = CacheSchema.format
+        save()
+        return true
+    }
+
+    public func setServerRev(_ rev: Int?) { serverRev = rev }
 
     // MARK: Derived
 
@@ -98,6 +148,16 @@ public final class LaundryStore {
         state.cards.values.filter(\.isWaiting).sorted { ($0.orderDate ?? $0.created ?? "") > ($1.orderDate ?? $1.created ?? "") }
     }
 
+    public func purchaseCard(_ id: String) -> PurchaseCard? { state.cards[id] }
+
+    /// Cards waiting for this user: every waiting card for admins; for members,
+    /// the ones assigned to them (the server sends only those).
+    public func purchasesToReview(for permissions: Permissions) -> [PurchaseCard] {
+        guard permissions.canSeePurchaseInbox else { return [] }
+        let waiting = waitingCards
+        return permissions.isAdmin ? waiting : waiting.filter { $0.owner != nil && $0.owner == permissions.owner }
+    }
+
     public var archivedCards: [PurchaseCard] {
         state.cards.values.filter(\.isArchived).sorted { ($0.statusChanged ?? "") > ($1.statusChanged ?? "") }
     }
@@ -136,6 +196,8 @@ public final class LaundryStore {
             lastSync = row.lastSync
             meta = row.meta.flatMap { try? JSONDecoder.laundry.decode(SnapshotMeta.self, from: $0) } ?? SnapshotMeta()
             apiInfo = row.apiInfo.flatMap { try? JSONDecoder.laundry.decode(APIInfo.self, from: $0) }
+            accountKey = row.accountKey
+            userName = row.userName
         }
         recompute()
     }
@@ -152,6 +214,7 @@ public final class LaundryStore {
 
     public func setAPIInfo(_ info: APIInfo) {
         apiInfo = info
+        serverRev = info.rev ?? serverRev
         metaRow(create: true)?.apiInfo = try? JSONEncoder.laundry.encode(info)
         save()
         recompute()
@@ -166,12 +229,14 @@ public final class LaundryStore {
         for t in snapshot.unknownTags { write(t) }
         var meta = snapshot.meta
         if let purchases = meta.purchases {
-            for card in purchases.cards + purchases.archived + purchases.mine { write(card) }
+            for card in purchases.cards + purchases.archived + purchases.mine + purchases.assigned { write(card) }
             meta.purchases?.cards = []
             meta.purchases?.archived = []
             meta.purchases?.mine = []
+            meta.purchases?.assigned = []
         }
         setMeta(meta, rev: snapshot.rev, now: now)
+        serverRev = snapshot.rev
         save()
         recompute()
     }
@@ -184,7 +249,9 @@ public final class LaundryStore {
         for c in changes.purchaseCards { write(c) }
         for stone in changes.tombstones { delete(stone.kind, stone.id) }
         if let partial = changes.meta { meta.merge(partial) }
-        setMeta(meta, rev: max(changes.rev, rev ?? 0), now: now)
+        // The server's rev is the truth: never keep a larger local one.
+        setMeta(meta, rev: changes.rev, now: now)
+        serverRev = changes.rev
         save()
         recompute()
     }
@@ -277,6 +344,8 @@ public final class LaundryStore {
         if command.name == "tap", let uid = command.params["uid"]?.stringValue {
             return server.garments.values.first { $0.uids.contains(uid) }?.rev
         }
+        // Purchase commands take the card's rev, even when they name a garment (v0.2.6).
+        if command.name.hasPrefix("purchases/"), let card = command.cardID { return server.cards[card]?.rev }
         if let id = command.garmentID { return server.garments[id]?.rev }
         if let card = command.cardID { return server.cards[card]?.rev }
         if let uid = command.params["uid"]?.stringValue, command.name == "unknown/dismiss" {
@@ -379,6 +448,11 @@ public final class LaundryStore {
         try? context.delete(model: OutboxEntry.self)
         try? context.delete(model: SyncMetaRecord.self)
         try? context.save()
+        metaRow(create: true)?.format = CacheSchema.format
+        try? context.save()
+        accountKey = nil
+        userName = nil
+        serverRev = nil
         server = CatalogState()
         meta = SnapshotMeta()
         rev = nil
