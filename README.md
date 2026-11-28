@@ -8,7 +8,7 @@ offline, and offer widgets, a Control Center control and Shortcuts.
 your own Home Assistant.
 
 Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In TestFlight as
-**Laundry Hub for Home Assistant** (the home-screen name is Laundry Hub).
+**Laundry Hub: NFC Wardrobe** (the home-screen name is Laundry Hub).
 
 ## Features
 

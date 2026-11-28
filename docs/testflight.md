@@ -11,8 +11,9 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 2. **(person, per Mac)** `Config/Local.xcconfig` (git-ignored) sets `DEVELOPMENT_TEAM`. Copy it from
    `Local.xcconfig.example` on a new Mac. Xcode → Settings → Accounts must be signed in to the Apple account.
 3. **(person)** In [App Store Connect](https://appstoreconnect.apple.com) → Apps → **+** → New App: platform iOS, name
-   **"Laundry Hub for Home Assistant"** (done; "Laundry Hub" was taken. It's only the store name: the home screen
-   still shows "Laundry Hub"), bundle ID `com.thermitehash.laundryhub`, SKU
+   **"Laundry Hub: NFC Wardrobe"** (done. "Laundry Hub" was taken, and "Laundry Hub for Home Assistant" was
+   dropped because "Home Assistant" is a trademark. It's only the store name: the home screen still shows
+   "Laundry Hub"), bundle ID `com.thermitehash.laundryhub`, SKU
    `laundryhub-ios`, primary language English, user access Full. Uploads fail until this record exists.
 4. **(person)** Turn on GitHub Pages for this repo (Settings → Pages → main, `/docs`) so the OAuth client page
    `https://thermitehash.github.io/laundry-hub-ios/client/` is live. HA's web sign-in fails without it.
@@ -51,6 +52,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | Tracking | No |
 | Age rating | 4+ |
 | Devices | iPhone only (phone NFC is the core feature) |
+| Subtitle | "Works with your Home Assistant". Mention Home Assistant only descriptively; no HA logo or "Works with Home Assistant" badge without certification. |
 | Sign-in for review | Not needed: **Explore with sample data** on the first screen shows every feature. Say so in the review notes. |
 | NFC | "Reads the UID of the NFC tags sewn into garments, like the user's Home Assistant tap stations. Never writes." |
 | Local network | "Finds the user's Home Assistant server on the home network." |

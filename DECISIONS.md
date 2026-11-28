@@ -94,3 +94,6 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
     Sign out (auth errors show "Sign in again" but keep it). Saving updates the item in place rather than
     delete-then-add, so a failed write can't lose it. `StoredAccountTests` pins the exact JSON that 1.0 writes, for
     long-lived and OAuth tokens; any later version that can't read it fails CI instead of signing everyone out.
+32. **The store name is "Laundry Hub: NFC Wardrobe".** "Laundry Hub" was taken, and "Laundry Hub for Home Assistant"
+    put a third-party trademark in the name, which App Review can reject and the owner can contest. Home Assistant is
+    mentioned only descriptively, in the subtitle and description. The home-screen name stays "Laundry Hub".
