@@ -1,0 +1,4 @@
+{"api_version": 1, "integration_version": "0.2.3", "wardrobe_enabled": true,
+ "capabilities": ["phone_tap", "changes", "if_rev", "url_import"],
+ "role": "member", "owner": "person.alex", "app_access": "household", "rev": 412,
+ "some_future_field": {"ignored": true}}

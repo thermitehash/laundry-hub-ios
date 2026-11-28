@@ -1,0 +1,767 @@
+import Foundation
+
+// Models mirror the server's views (hub.garment_view, zone_view, purchases.view,
+// snapshot) in Laundry Hub v0.2.2 plus the v0.2.3 `rev` / `updated_at` fields.
+// Decoding is lenient: missing keys get the server's defaults, unknown keys are
+// ignored, so adding fields on the server never breaks the app.
+
+extension KeyedDecodingContainer {
+    func lenient<T: Decodable>(_ key: Key, _ fallback: T) -> T {
+        ((try? decodeIfPresent(T.self, forKey: key)) ?? nil) ?? fallback
+    }
+
+    func optional<T: Decodable>(_ key: Key) -> T? {
+        (try? decodeIfPresent(T.self, forKey: key)) ?? nil
+    }
+}
+
+// MARK: - Constants (const.py)
+
+public enum GarmentState: String, Sendable, CaseIterable {
+    case new, putAway = "put_away", inWash = "in_wash", drying
+}
+
+public enum Station {
+    public static let laundry = "laundry"
+    public static let closet1 = "closet_1"
+    public static let closet2 = "closet_2"
+    public static let closets = [closet1, closet2]
+    public static let all = [laundry, closet1, closet2]
+
+    public static func label(_ id: String?) -> String {
+        switch id {
+        case laundry: "Laundry room"
+        case closet1: "Closet 1"
+        case closet2: "Closet 2"
+        case let id? where id.hasPrefix("phone:"): "iPhone (\(id.dropFirst(6)))"
+        case let id?: id
+        case nil: "—"
+        }
+    }
+}
+
+/// Location keys used by the Closet filter and `garment/set_location`.
+public enum LocationKey: String, Sendable, CaseIterable, Identifiable {
+    case closet1 = "closet_1", closet2 = "closet_2", inWash = "in_wash", drying, new, missing
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .closet1: "Closet 1"
+        case .closet2: "Closet 2"
+        case .inWash: "In wash"
+        case .drying: "Drying"
+        case .new: "Not placed"
+        case .missing: "Missing"
+        }
+    }
+
+    /// Locations accepted by `garment/set_location` (services.LOCATION_CHOICES).
+    public static let settable: [LocationKey] = [.closet1, .closet2, .inWash, .drying]
+}
+
+// MARK: - Garment
+
+public struct LastSeen: Codable, Sendable, Hashable {
+    public var time: String
+    public var station: String?
+
+    public init(time: String, station: String?) {
+        self.time = time
+        self.station = station
+    }
+}
+
+public struct RecentTap: Codable, Sendable, Hashable {
+    public var time: String
+    public var station: String
+    public var event: String
+    public var mode: String?
+    public var `repeat`: Bool
+
+    public init(time: String, station: String, event: String, mode: String? = nil, repeat: Bool = false) {
+        self.time = time
+        self.station = station
+        self.event = event
+        self.mode = mode
+        self.repeat = `repeat`
+    }
+
+    enum CodingKeys: String, CodingKey { case time, station, event, mode, `repeat` }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        time = c.lenient(.time, "")
+        station = c.lenient(.station, "")
+        event = c.lenient(.event, "")
+        mode = c.optional(.mode)
+        `repeat` = c.lenient(.repeat, false)
+    }
+
+    public var date: Date? { HADate.parse(time) }
+}
+
+public struct PhotoURL: Codable, Sendable, Hashable {
+    public var name: String
+    public var full: String
+    public var thumb: String
+
+    public init(name: String, full: String, thumb: String) {
+        self.name = name
+        self.full = full
+        self.thumb = thumb
+    }
+}
+
+public struct GarmentSize: Codable, Sendable, Hashable {
+    public var label: String?
+    public var system: String?
+    public var cut: String?
+    public var brandSizeNote: String?
+
+    public init(label: String? = nil, system: String? = nil, cut: String? = nil, brandSizeNote: String? = nil) {
+        self.label = label
+        self.system = system
+        self.cut = cut
+        self.brandSizeNote = brandSizeNote
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case label, system, cut, brandSizeNote = "brand_size_note"
+    }
+}
+
+public struct PurchaseInfo: Codable, Sendable, Hashable {
+    public var store: String?
+    public var purchasedOn: String?
+    public var price: Double?
+    public var currency: String?
+    public var productURL: String?
+    public var orderRef: String?
+    public var source: String?
+
+    public init(
+        store: String? = nil, purchasedOn: String? = nil, price: Double? = nil, currency: String? = nil,
+        productURL: String? = nil, orderRef: String? = nil, source: String? = nil
+    ) {
+        self.store = store
+        self.purchasedOn = purchasedOn
+        self.price = price
+        self.currency = currency
+        self.productURL = productURL
+        self.orderRef = orderRef
+        self.source = source
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case store, purchasedOn = "purchased_on", price, currency, productURL = "product_url"
+        case orderRef = "order_ref", source
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        store = c.optional(.store)
+        purchasedOn = c.optional(.purchasedOn)
+        price = c.optional(.price) ?? (c.optional(.price) as String?).flatMap(Double.init)
+        currency = c.optional(.currency)
+        productURL = c.optional(.productURL)
+        orderRef = c.optional(.orderRef)
+        source = c.optional(.source)
+    }
+
+    public var isEmpty: Bool {
+        store == nil && purchasedOn == nil && price == nil && productURL == nil && orderRef == nil
+    }
+}
+
+public struct NamedColor: Codable, Sendable, Hashable {
+    public var name: String
+    public var hex: String
+
+    public init(name: String, hex: String) {
+        self.name = name
+        self.hex = hex
+    }
+}
+
+/// taxonomy.DESCRIPTION_FIELDS. Every field may be null.
+public struct GarmentDescription: Codable, Sendable, Hashable {
+    public var type: String?
+    public var subtype: String?
+    public var colors: [NamedColor]?
+    public var pattern: String?
+    public var sleeveLength: String?
+    public var neckline: String?
+    public var length: String?
+    public var fit: String?
+    public var rise: String?
+    public var material: [String]?
+    public var formality: Int?
+    public var warmth: Int?
+    public var seasons: [String]?
+    public var occasions: [String]?
+    public var styleTags: [String]?
+    public var summary: String?
+
+    public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case type, subtype, colors, pattern, sleeveLength = "sleeve_length", neckline, length, fit, rise
+        case material, formality, warmth, seasons, occasions, styleTags = "style_tags", summary
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        type = c.optional(.type)
+        subtype = c.optional(.subtype)
+        colors = c.optional(.colors)
+        pattern = c.optional(.pattern)
+        sleeveLength = c.optional(.sleeveLength)
+        neckline = c.optional(.neckline)
+        length = c.optional(.length)
+        fit = c.optional(.fit)
+        rise = c.optional(.rise)
+        material = c.optional(.material)
+        formality = c.optional(.formality) ?? (c.optional(.formality) as Double?).map { Int($0) }
+        warmth = c.optional(.warmth) ?? (c.optional(.warmth) as Double?).map { Int($0) }
+        seasons = c.optional(.seasons)
+        occasions = c.optional(.occasions)
+        styleTags = c.optional(.styleTags)
+        summary = c.optional(.summary)
+    }
+
+    /// Values for a facet, always as strings (closet.js `values`).
+    public func values(_ field: String) -> [String] {
+        switch field {
+        case "type": type.map { [$0] } ?? []
+        case "subtype": subtype.map { [$0] } ?? []
+        case "colors": (colors ?? []).map(\.name)
+        case "pattern": pattern.map { [$0] } ?? []
+        case "sleeve_length": sleeveLength.map { [$0] } ?? []
+        case "neckline": neckline.map { [$0] } ?? []
+        case "length": length.map { [$0] } ?? []
+        case "fit": fit.map { [$0] } ?? []
+        case "rise": rise.map { [$0] } ?? []
+        case "material": material ?? []
+        case "seasons": seasons ?? []
+        case "occasions": occasions ?? []
+        case "style_tags": styleTags ?? []
+        case "summary": summary.map { [$0] } ?? []
+        case "formality": formality.map { [String($0)] } ?? []
+        case "warmth": warmth.map { [String($0)] } ?? []
+        default: []
+        }
+    }
+
+    public func scale(_ field: String) -> Int? {
+        field == "formality" ? formality : field == "warmth" ? warmth : nil
+    }
+
+    /// Set a field from a JSON value (used for optimistic local edits).
+    public mutating func set(_ field: String, _ value: JSONValue) {
+        let str = value.stringValue
+        let list = value.arrayValue?.compactMap(\.stringValue)
+        switch field {
+        case "type": type = str
+        case "subtype": subtype = str
+        case "colors":
+            colors = value.arrayValue?.compactMap { item -> NamedColor? in
+                if let name = item.stringValue { return NamedColor(name: name, hex: Taxonomy.colorHex(name)) }
+                if let name = item["name"]?.stringValue {
+                    return NamedColor(name: name, hex: item["hex"]?.stringValue ?? Taxonomy.colorHex(name))
+                }
+                return nil
+            }
+        case "pattern": pattern = str
+        case "sleeve_length": sleeveLength = str
+        case "neckline": neckline = str
+        case "length": length = str
+        case "fit": fit = str
+        case "rise": rise = str
+        case "material": material = list
+        case "formality": formality = value.intValue
+        case "warmth": warmth = value.intValue
+        case "seasons": seasons = list
+        case "occasions": occasions = list
+        case "style_tags": styleTags = list
+        case "summary": summary = str
+        default: break
+        }
+    }
+
+    /// JSON for one field (what `garment/describe_fields` expects).
+    public func json(_ field: String) -> JSONValue {
+        switch field {
+        case "colors": .array((colors ?? []).map { .string($0.name) })
+        case "formality": JSONValue(formality)
+        case "warmth": JSONValue(warmth)
+        case "material", "seasons", "occasions", "style_tags":
+            values(field).isEmpty ? .null : JSONValue(values(field))
+        default: JSONValue(values(field).first)
+        }
+    }
+}
+
+public struct Garment: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var uids: [String]
+    public var name: String
+    public var owner: String?
+    public var washBin: String
+    public var dryType: String
+    public var notes: String
+    public var photos: [String]
+    public var state: String
+    public var location: String?
+    public var lastSeen: LastSeen?
+    public var lastLaundryTap: String?
+    public var created: String
+    public var recentTaps: [RecentTap]
+    public var lifecycle: String
+    public var missing: Bool
+    public var photoURLs: [PhotoURL]?
+    // Wardrobe (only when the wardrobe is on)
+    public var brand: String?
+    public var size: GarmentSize?
+    public var purchase: PurchaseInfo?
+    public var description: GarmentDescription?
+    public var descriptionProvenance: [String: String]
+    public var descriptionConfidence: [String: Double]
+    public var descriptionAI: [String: JSONValue]
+    public var descriptionModel: String?
+    public var descriptionUpdated: String?
+    public var wearFor: String
+    public var uniform: Bool
+    public var needsReview: Bool
+    // v0.2.3 sync
+    public var rev: Int?
+    public var updatedAt: String?
+    // v0.3 hooks (shown only when the server sends them)
+    public var outSince: String?
+
+    public init(
+        id: String, uids: [String], name: String, owner: String? = nil, washBin: String, dryType: String,
+        notes: String = "", photos: [String] = [], state: String = GarmentState.new.rawValue,
+        location: String? = nil, lastSeen: LastSeen? = nil, lastLaundryTap: String? = nil,
+        created: String = HADate.string(.now), recentTaps: [RecentTap] = [], lifecycle: String = "active",
+        missing: Bool = false, photoURLs: [PhotoURL]? = nil, brand: String? = nil, size: GarmentSize? = nil,
+        purchase: PurchaseInfo? = nil, description: GarmentDescription? = nil,
+        descriptionProvenance: [String: String] = [:], descriptionConfidence: [String: Double] = [:],
+        descriptionAI: [String: JSONValue] = [:], descriptionModel: String? = nil,
+        descriptionUpdated: String? = nil, wearFor: String = "any", uniform: Bool = false,
+        needsReview: Bool = false, rev: Int? = nil, updatedAt: String? = nil, outSince: String? = nil
+    ) {
+        self.id = id
+        self.uids = uids
+        self.name = name
+        self.owner = owner
+        self.washBin = washBin
+        self.dryType = dryType
+        self.notes = notes
+        self.photos = photos
+        self.state = state
+        self.location = location
+        self.lastSeen = lastSeen
+        self.lastLaundryTap = lastLaundryTap
+        self.created = created
+        self.recentTaps = recentTaps
+        self.lifecycle = lifecycle
+        self.missing = missing
+        self.photoURLs = photoURLs
+        self.brand = brand
+        self.size = size
+        self.purchase = purchase
+        self.description = description
+        self.descriptionProvenance = descriptionProvenance
+        self.descriptionConfidence = descriptionConfidence
+        self.descriptionAI = descriptionAI
+        self.descriptionModel = descriptionModel
+        self.descriptionUpdated = descriptionUpdated
+        self.wearFor = wearFor
+        self.uniform = uniform
+        self.needsReview = needsReview
+        self.rev = rev
+        self.updatedAt = updatedAt
+        self.outSince = outSince
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, uids, name, owner, washBin = "wash_bin", dryType = "dry_type", notes, photos, state
+        case location, lastSeen = "last_seen", lastLaundryTap = "last_laundry_tap", created
+        case recentTaps = "recent_taps", lifecycle, missing, photoURLs = "photo_urls", brand, size
+        case purchase, description, descriptionProvenance = "description_provenance"
+        case descriptionConfidence = "description_confidence", descriptionAI = "description_ai"
+        case descriptionModel = "description_model", descriptionUpdated = "description_updated"
+        case wearFor = "wear_for", uniform, needsReview = "needs_review", rev, updatedAt = "updated_at"
+        case outSince = "out_since"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        uids = c.lenient(.uids, [])
+        name = c.lenient(.name, "")
+        owner = c.optional(.owner)
+        washBin = c.lenient(.washBin, "")
+        dryType = c.lenient(.dryType, "")
+        notes = c.lenient(.notes, "")
+        photos = c.lenient(.photos, [])
+        state = c.lenient(.state, GarmentState.new.rawValue)
+        location = c.optional(.location)
+        lastSeen = c.optional(.lastSeen)
+        lastLaundryTap = c.optional(.lastLaundryTap)
+        created = c.lenient(.created, "")
+        recentTaps = c.lenient(.recentTaps, [])
+        lifecycle = c.lenient(.lifecycle, "active")
+        missing = c.lenient(.missing, false)
+        photoURLs = c.optional(.photoURLs)
+        brand = c.optional(.brand)
+        size = c.optional(.size)
+        purchase = c.optional(.purchase)
+        description = c.optional(.description)
+        descriptionProvenance = c.lenient(.descriptionProvenance, [:])
+        descriptionConfidence = c.lenient(.descriptionConfidence, [:])
+        descriptionAI = c.lenient(.descriptionAI, [:])
+        descriptionModel = c.optional(.descriptionModel)
+        descriptionUpdated = c.optional(.descriptionUpdated)
+        wearFor = c.lenient(.wearFor, "any")
+        uniform = c.lenient(.uniform, false)
+        needsReview = c.lenient(.needsReview, false)
+        rev = c.optional(.rev)
+        updatedAt = c.optional(.updatedAt)
+        outSince = c.optional(.outSince)
+    }
+
+    public var isActive: Bool { lifecycle == "active" }
+    public var garmentState: GarmentState { GarmentState(rawValue: state) ?? .new }
+
+    /// closet.js `locKey`.
+    public var locationKey: LocationKey {
+        switch garmentState {
+        case .putAway: LocationKey(rawValue: location ?? "") ?? .new
+        case .inWash: .inWash
+        case .drying: .drying
+        case .new: .new
+        }
+    }
+
+    public var coverThumbURL: String? { photoURLs?.first?.thumb }
+
+    /// When the garment was last tapped into drying (Home "oldest" hint).
+    public var dryingSince: Date? {
+        recentTaps.last(where: { $0.event == "drying" })?.date
+    }
+
+    /// The description field is locked (set by hand; Re-describe keeps it).
+    public func isLocked(_ field: String) -> Bool { descriptionProvenance[field] == "user" }
+}
+
+// MARK: - Zones, tags, stations
+
+public struct Zone: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var type: String
+    public var name: String
+    public var color: [Int]
+    public var lightEntity: String?
+    public var order: Int
+    public var usage: Int
+    public var rev: Int?
+
+    public init(id: String, type: String, name: String, color: [Int], lightEntity: String? = nil,
+                order: Int = 0, usage: Int = 0, rev: Int? = nil) {
+        self.id = id
+        self.type = type
+        self.name = name
+        self.color = color
+        self.lightEntity = lightEntity
+        self.order = order
+        self.usage = usage
+        self.rev = rev
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, type, name, color, lightEntity = "light_entity", order, usage, rev
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        type = c.lenient(.type, ZoneType.washBin)
+        name = c.lenient(.name, "")
+        color = c.lenient(.color, [154, 165, 168])
+        lightEntity = c.optional(.lightEntity)
+        order = c.lenient(.order, 0)
+        usage = c.lenient(.usage, 0)
+        rev = c.optional(.rev)
+    }
+}
+
+public enum ZoneType {
+    public static let washBin = "wash_bin"
+    public static let dryType = "dry_type"
+}
+
+public struct UnknownTag: Codable, Sendable, Hashable, Identifiable {
+    public var uid: String
+    public var firstSeen: String?
+    public var lastSeen: String?
+    public var station: String?
+    public var count: Int
+    public var rev: Int?
+    public var id: String { uid }
+
+    public init(uid: String, firstSeen: String? = nil, lastSeen: String? = nil, station: String? = nil,
+                count: Int = 1, rev: Int? = nil) {
+        self.uid = uid
+        self.firstSeen = firstSeen
+        self.lastSeen = lastSeen
+        self.station = station
+        self.count = count
+        self.rev = rev
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case uid, firstSeen = "first_seen", lastSeen = "last_seen", station, count, rev
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        uid = try c.decode(String.self, forKey: .uid)
+        firstSeen = c.optional(.firstSeen)
+        lastSeen = c.optional(.lastSeen)
+        station = c.optional(.station)
+        count = c.lenient(.count, 1)
+        rev = c.optional(.rev)
+    }
+}
+
+public struct StationHealth: Codable, Sendable, Hashable, Identifiable {
+    public var station: String
+    public var configured: Bool
+    public var online: Bool?
+    public var lastTap: String?
+    public var id: String { station }
+
+    public init(station: String, configured: Bool, online: Bool?, lastTap: String?) {
+        self.station = station
+        self.configured = configured
+        self.online = online
+        self.lastTap = lastTap
+    }
+
+    enum CodingKeys: String, CodingKey { case station, configured, online, lastTap = "last_tap" }
+}
+
+public struct Person: Codable, Sendable, Hashable, Identifiable {
+    public var entityID: String
+    public var name: String
+    public var id: String { entityID }
+
+    public init(entityID: String, name: String) {
+        self.entityID = entityID
+        self.name = name
+    }
+
+    enum CodingKeys: String, CodingKey { case entityID = "entity_id", name }
+}
+
+public struct OwnerSettings: Codable, Sendable, Hashable {
+    public var workLabel: String
+
+    public init(workLabel: String = "Work") { self.workLabel = workLabel }
+
+    enum CodingKeys: String, CodingKey { case workLabel = "work_label" }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        workLabel = c.lenient(.workLabel, "Work")
+    }
+}
+
+public struct WardrobeInfo: Codable, Sendable, Hashable {
+    public var enabled: Bool
+    public var aiEntity: String?
+    public var currency: String?
+    public var photoLimit: Int
+
+    public init(enabled: Bool = false, aiEntity: String? = nil, currency: String? = nil, photoLimit: Int = 8) {
+        self.enabled = enabled
+        self.aiEntity = aiEntity
+        self.currency = currency
+        self.photoLimit = photoLimit
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case enabled, aiEntity = "ai_entity", currency, photoLimit = "photo_limit"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = c.lenient(.enabled, false)
+        aiEntity = c.optional(.aiEntity)
+        currency = c.optional(.currency)
+        photoLimit = c.lenient(.photoLimit, 8)
+    }
+}
+
+// MARK: - Purchases
+
+public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var status: String
+    public var store: String?
+    public var storeKey: String?
+    public var orderRef: String?
+    public var orderDate: String?
+    public var currency: String?
+    public var name: String
+    public var brand: String?
+    public var color: String?
+    public var size: String?
+    public var quantity: Int?
+    public var unitPrice: Double?
+    public var productURL: String?
+    public var photos: [String]
+    public var garmentID: String?
+    public var created: String?
+    public var updated: String?
+    public var statusChanged: String?
+    public var uniformSupplier: Bool
+    public var photoURLs: [PhotoURL]?
+    public var rev: Int?
+
+    public init(
+        id: String, status: String = "new", store: String? = nil, storeKey: String? = nil,
+        orderRef: String? = nil, orderDate: String? = nil, currency: String? = nil, name: String,
+        brand: String? = nil, color: String? = nil, size: String? = nil, quantity: Int? = nil,
+        unitPrice: Double? = nil, productURL: String? = nil, photos: [String] = [], garmentID: String? = nil,
+        created: String? = nil, updated: String? = nil, statusChanged: String? = nil,
+        uniformSupplier: Bool = false, photoURLs: [PhotoURL]? = nil, rev: Int? = nil
+    ) {
+        self.id = id
+        self.status = status
+        self.store = store
+        self.storeKey = storeKey
+        self.orderRef = orderRef
+        self.orderDate = orderDate
+        self.currency = currency
+        self.name = name
+        self.brand = brand
+        self.color = color
+        self.size = size
+        self.quantity = quantity
+        self.unitPrice = unitPrice
+        self.productURL = productURL
+        self.photos = photos
+        self.garmentID = garmentID
+        self.created = created
+        self.updated = updated
+        self.statusChanged = statusChanged
+        self.uniformSupplier = uniformSupplier
+        self.photoURLs = photoURLs
+        self.rev = rev
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, status, store, storeKey = "store_key", orderRef = "order_ref", orderDate = "order_date"
+        case currency, name, brand, color, size, quantity, unitPrice = "unit_price"
+        case productURL = "product_url", photos, garmentID = "garment_id", created, updated
+        case statusChanged = "status_changed", uniformSupplier = "uniform_supplier"
+        case photoURLs = "photo_urls", rev
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        status = c.lenient(.status, "new")
+        store = c.optional(.store)
+        storeKey = c.optional(.storeKey)
+        orderRef = c.optional(.orderRef)
+        orderDate = c.optional(.orderDate)
+        currency = c.optional(.currency)
+        name = c.lenient(.name, "")
+        brand = c.optional(.brand)
+        color = c.optional(.color)
+        size = c.optional(.size)
+        quantity = c.optional(.quantity)
+        unitPrice = c.optional(.unitPrice)
+        productURL = c.optional(.productURL)
+        photos = c.lenient(.photos, [])
+        garmentID = c.optional(.garmentID)
+        created = c.optional(.created)
+        updated = c.optional(.updated)
+        statusChanged = c.optional(.statusChanged)
+        uniformSupplier = c.lenient(.uniformSupplier, false)
+        photoURLs = c.optional(.photoURLs)
+        rev = c.optional(.rev)
+    }
+
+    /// Waiting in the inbox (not matched, dismissed or archived).
+    public var isWaiting: Bool { status == "new" || status == "updated" }
+    public var isArchived: Bool { status == "dismissed" || status == "archived" || status == "not_clothing" }
+}
+
+public struct UniformOffer: Codable, Sendable, Hashable, Identifiable {
+    public var storeKey: String
+    public var store: String
+    public var count: Int
+    public var id: String { storeKey }
+
+    public init(storeKey: String, store: String, count: Int) {
+        self.storeKey = storeKey
+        self.store = store
+        self.count = count
+    }
+
+    enum CodingKeys: String, CodingKey { case storeKey = "store_key", store, count }
+}
+
+/// `purchases` in the snapshot: status plus cards.
+public struct PurchasesInfo: Codable, Sendable, Hashable {
+    public var connected: Bool
+    public var provider: String?
+    public var stores: Int
+    public var lastCheck: String?
+    public var lastError: String?
+    public var newCards: Int
+    public var cards: [PurchaseCard]
+    public var archived: [PurchaseCard]
+    public var uniformOffers: [UniformOffer]
+    /// Members only: cards matched to their own garments.
+    public var mine: [PurchaseCard]
+
+    public init(connected: Bool = false, provider: String? = nil, stores: Int = 0, lastCheck: String? = nil,
+                lastError: String? = nil, newCards: Int = 0, cards: [PurchaseCard] = [],
+                archived: [PurchaseCard] = [], uniformOffers: [UniformOffer] = [], mine: [PurchaseCard] = []) {
+        self.mine = mine
+        self.connected = connected
+        self.provider = provider
+        self.stores = stores
+        self.lastCheck = lastCheck
+        self.lastError = lastError
+        self.newCards = newCards
+        self.cards = cards
+        self.archived = archived
+        self.uniformOffers = uniformOffers
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case connected, provider, stores, lastCheck = "last_check", lastError = "last_error"
+        case newCards = "new_cards", cards, archived, uniformOffers = "uniform_offers", mine
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        connected = c.lenient(.connected, false)
+        provider = c.optional(.provider)
+        stores = c.lenient(.stores, 0)
+        lastCheck = c.optional(.lastCheck)
+        lastError = c.optional(.lastError)
+        newCards = c.lenient(.newCards, 0)
+        cards = c.lenient(.cards, [])
+        archived = c.lenient(.archived, [])
+        uniformOffers = c.lenient(.uniformOffers, [])
+        mine = c.lenient(.mine, [])
+    }
+}

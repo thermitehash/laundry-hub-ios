@@ -1,0 +1,9 @@
+{"known": true, "uid": "04A1B2C3D4E5F6",
+ "garment": {"id": "01JDGARMENT0000000000000001", "uids": ["04A1B2C3D4E5F6"], "name": "Navy cardigan", "owner": "person.alex",
+             "wash_bin": "01JDBINDARKS", "dry_type": "01JDDRYFLAT", "notes": "", "photos": ["01JDPHOTO1.jpg"], "state": "put_away",
+             "location": "closet_1", "last_seen": null, "last_laundry_tap": null, "created": "2026-11-01T10:00:00+00:00",
+             "recent_taps": [], "lifecycle": "active", "photo": "01JDPHOTO1.jpg", "missing": false, "rev": 401,
+             "updated_at": "2026-11-27T18:02:11+00:00",
+             "photo_urls": [{"name": "01JDPHOTO1.jpg", "full": "/api/laundry_hub/photos/01JDPHOTO1.jpg?authSig=a", "thumb": "/api/laundry_hub/photos/01JDPHOTO1.thumb.jpg?authSig=b"}]},
+ "available_actions": ["put_away:closet_1", "put_away:closet_2", "in_wash:01JDBINDARKS", "drying:01JDDRYFLAT"],
+ "rev": 421}

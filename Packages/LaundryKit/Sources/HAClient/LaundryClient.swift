@@ -1,0 +1,257 @@
+import Foundation
+import LaundryAPI
+
+/// HTTP for photos. URLSession in the app; FakeHA in tests and demo mode.
+public protocol HTTPTransport: Sendable {
+    func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse)
+}
+
+public struct URLSessionHTTP: HTTPTransport {
+    public let session: URLSession
+    public init(session: URLSession = .shared) { self.session = session }
+
+    public func data(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        do {
+            let (data, response) = try await session.data(for: request)
+            guard let http = response as? HTTPURLResponse else { throw HAError.badResponse("not HTTP") }
+            return (data, http)
+        } catch let error as URLError {
+            throw error.code == .timedOut ? HAError.timeout : HAError.disconnected
+        }
+    }
+}
+
+public enum ConnectionState: Sendable, Equatable {
+    case offline
+    case connecting
+    case connected(base: URL)
+    /// Credentials were rejected: the user has to sign in again.
+    case signedOut(String)
+}
+
+/// The app's connection to Home Assistant: chooses the internal or external
+/// URL, authenticates, reconnects with backoff and serves photo HTTP.
+public actor LaundryClient {
+    private let tokens: TokenProvider
+    private let transportFactory: TransportFactory
+    private let http: any HTTPTransport
+    private let selector: EndpointSelector
+    private var connection: HAConnection?
+    private var base: URL?
+    private var runTask: Task<Void, Never>?
+    private var stateContinuations: [UUID: AsyncStream<ConnectionState>.Continuation] = [:]
+    public private(set) var state: ConnectionState = .offline
+    private var wake: CheckedContinuation<Void, Never>?
+
+    public init(tokens: TokenProvider, transportFactory: @escaping TransportFactory = URLSessionWebSocketTransport.factory,
+                http: any HTTPTransport = URLSessionHTTP(), selector: EndpointSelector = EndpointSelector()) {
+        self.tokens = tokens
+        self.transportFactory = transportFactory
+        self.http = http
+        self.selector = selector
+    }
+
+    public var account: Account { get async { await tokens.current } }
+    public var baseURL: URL? { base }
+
+    public func states() -> AsyncStream<ConnectionState> {
+        let id = UUID()
+        let (stream, continuation) = AsyncStream<ConnectionState>.makeStream(bufferingPolicy: .bufferingNewest(10))
+        continuation.yield(state)
+        stateContinuations[id] = continuation
+        continuation.onTermination = { _ in Task { await self.removeContinuation(id) } }
+        return stream
+    }
+
+    private func removeContinuation(_ id: UUID) { stateContinuations[id] = nil }
+
+    private func setState(_ new: ConnectionState) {
+        guard new != state else { return }
+        state = new
+        for continuation in stateContinuations.values { continuation.yield(new) }
+    }
+
+    /// Connect once (used by sign-in checks). Throws instead of retrying.
+    public func connectOnce() async throws {
+        if connection != nil, case .connected = state { return }
+        setState(.connecting)
+        do {
+            try await openConnection()
+        } catch {
+            setState((error as? HAError)?.isUnauthorized == true ? .signedOut(error.localizedDescription) : .offline)
+            throw error
+        }
+    }
+
+    /// Keep a connection up until `stop()`, reconnecting with backoff.
+    public func start() {
+        guard runTask == nil else { return }
+        runTask = Task { await self.runLoop() }
+    }
+
+    public func stop() {
+        runTask?.cancel()
+        runTask = nil
+        if let connection { Task { await connection.close() } }
+        connection = nil
+        setState(.offline)
+        wake?.resume()
+        wake = nil
+    }
+
+    /// Skip the current backoff wait (app came to the foreground, network back).
+    public func retryNow() {
+        wake?.resume()
+        wake = nil
+    }
+
+    private func runLoop() async {
+        var attempt = 0
+        while !Task.isCancelled {
+            if connection == nil || state == .offline {
+                setState(.connecting)
+                do {
+                    try await openConnection()
+                    attempt = 0
+                } catch let error as HAError where error.isUnauthorized {
+                    setState(.signedOut(error.localizedDescription))
+                    return
+                } catch {
+                    setState(.offline)
+                }
+            }
+            if case .connected = state, let connection {
+                await connection.waitUntilClosed()
+                self.connection = nil
+                setState(.offline)
+                continue
+            }
+            attempt += 1
+            await backoff(attempt)
+        }
+    }
+
+    private func backoff(_ attempt: Int) async {
+        let seconds = min(60.0, pow(2.0, Double(min(attempt, 6)))) * Double.random(in: 0.8...1.2)
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                wake = continuation
+                Task {
+                    try? await Task.sleep(for: .seconds(seconds))
+                    self.retryNow()
+                }
+            }
+        } onCancel: {
+            Task { await self.retryNow() }
+        }
+    }
+
+    private func openConnection() async throws {
+        let account = await tokens.current
+        let chosen: URL?
+        if account.isDemo {
+            chosen = account.server.primary ?? URL(string: "http://demo.invalid")
+        } else {
+            chosen = await selector.choose(account.server)
+        }
+        guard let base = chosen else { throw HAError.noServerReachable }
+        let tokens = tokens
+        let makeConnection = { [transportFactory] in
+            HAConnection(transport: transportFactory(websocketURL(for: base)),
+                         token: { try await tokens.accessToken(base: base) })
+        }
+        var connection = makeConnection()
+        do {
+            try await connection.connect()
+        } catch let error as HAError where error.isUnauthorized {
+            // The access token may have been revoked early: refresh once.
+            guard case .oauth = account.credentials else { throw error }
+            try await tokens.invalidate(base: base)
+            connection = makeConnection()
+            try await connection.connect()
+        }
+        self.connection = connection
+        self.base = base
+        setState(.connected(base: base))
+    }
+
+    // MARK: Commands
+
+    public func send(_ command: LaundryCommand, timeout: Duration = .seconds(30)) async throws -> JSONValue {
+        guard let connection else { throw HAError.notConnected }
+        return try await connection.send(command, timeout: timeout)
+    }
+
+    public func send<T: Decodable & Sendable>(_ command: LaundryCommand, as type: T.Type,
+                                              timeout: Duration = .seconds(30)) async throws -> T {
+        let json = try await send(command, timeout: timeout)
+        do { return try json.decode(T.self) } catch {
+            throw HAError.badResponse("\(command.name): \(error)")
+        }
+    }
+
+    public func subscribe() async throws -> AsyncStream<JSONValue> {
+        guard let connection else { throw HAError.notConnected }
+        return try await connection.subscribe(LaundryCommand.subscribe.type)
+    }
+
+    // MARK: HTTP (photos)
+
+    /// GET a signed photo path (`/api/laundry_hub/photos/x.jpg?authSig=…`) or absolute URL.
+    public func download(_ path: String) async throws -> Data {
+        guard let base else { throw HAError.notConnected }
+        guard let url = URL(string: path, relativeTo: base)?.absoluteURL else { throw HAError.badResponse(path) }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 30
+        let (data, response) = try await http.data(for: request)
+        guard response.statusCode == 200 else {
+            throw HAError.http(status: response.statusCode, message: "photo download failed")
+        }
+        return data
+    }
+
+    /// POST /api/laundry_hub/photos (multipart: garment_id, file). Returns the garment view.
+    public func uploadPhoto(garmentID: String, jpeg: Data) async throws -> JSONValue {
+        guard let base else { throw HAError.notConnected }
+        let boundary = "LaundryHub-\(UUID().uuidString)"
+        var request = URLRequest(url: base.appending(path: "api/laundry_hub/photos"))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue("Bearer \(try await tokens.accessToken(base: base))", forHTTPHeaderField: "Authorization")
+        request.httpBody = Multipart.body(boundary: boundary, fields: ["garment_id": garmentID],
+                                          file: (name: "file", filename: "photo.jpg", type: "image/jpeg", data: jpeg))
+        let (data, response) = try await http.data(for: request)
+        let json = (try? JSONValue.parse(data)) ?? .null
+        guard response.statusCode == 200 else {
+            if response.statusCode == 400, let code = json["code"]?.stringValue {
+                throw HAError.server(code: code, message: json["message"]?.stringValue ?? "Upload refused", details: json)
+            }
+            throw HAError.http(status: response.statusCode,
+                               message: json["message"]?.stringValue ?? "Upload failed")
+        }
+        return json
+    }
+}
+
+enum Multipart {
+    static func body(boundary: String, fields: [String: String],
+                     file: (name: String, filename: String, type: String, data: Data)) -> Data {
+        var body = Data()
+        func line(_ text: String) { body.append(Data((text + "\r\n").utf8)) }
+        for (key, value) in fields.sorted(by: { $0.key < $1.key }) {
+            line("--\(boundary)")
+            line("Content-Disposition: form-data; name=\"\(key)\"")
+            line("")
+            line(value)
+        }
+        line("--\(boundary)")
+        line("Content-Disposition: form-data; name=\"\(file.name)\"; filename=\"\(file.filename)\"")
+        line("Content-Type: \(file.type)")
+        line("")
+        body.append(file.data)
+        line("")
+        line("--\(boundary)--")
+        return body
+    }
+}

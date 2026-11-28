@@ -1,0 +1,3 @@
+{"api_version": 1, "integration_version": "0.2.3", "wardrobe_enabled": true,
+ "capabilities": ["phone_tap", "changes", "if_rev", "url_import", "ai_describe", "purchases"],
+ "role": "admin", "owner": null, "app_access": "household", "rev": 412}

@@ -1,0 +1,97 @@
+{
+  "garments": [
+    {
+      "id": "01JDGARMENT0000000000000001", "uids": ["04A1B2C3D4E5F6"], "name": "Navy cardigan",
+      "owner": "person.alex", "wash_bin": "01JDBINDARKS", "dry_type": "01JDDRYFLAT", "notes": "Hand wash",
+      "photos": ["01JDPHOTO1.jpg", "01JDPHOTO2.jpg"], "state": "put_away", "location": "closet_1",
+      "last_seen": {"time": "2026-11-27T18:02:11.482913+00:00", "station": "closet_1"},
+      "last_laundry_tap": "2026-11-26T09:15:00+00:00", "created": "2026-11-01T10:00:00+00:00",
+      "recent_taps": [
+        {"time": "2026-11-26T09:15:00+00:00", "station": "laundry", "event": "in_wash", "mode": "auto", "repeat": false},
+        {"time": "2026-11-27T18:02:11.482913+00:00", "station": "closet_1", "event": "put_away", "mode": "auto", "repeat": false}
+      ],
+      "lifecycle": "active", "photo": "01JDPHOTO1.jpg", "missing": false,
+      "brand": "Northfold", "size": {"label": "M", "system": "letter", "cut": "regular", "brand_size_note": null},
+      "purchase": {"store": "Northfold", "purchased_on": "2026-09-14", "price": 89.0, "currency": "USD",
+                   "product_url": "https://example.com/p/1", "order_ref": "NF-1", "source": "email"},
+      "description": {"type": "top", "subtype": "cardigan", "colors": [{"name": "navy", "hex": "#1E2A5A"}],
+                      "pattern": "solid", "sleeve_length": "long", "neckline": "v-neck", "length": "hip",
+                      "fit": "regular", "rise": "n/a", "material": ["wool"], "formality": 3, "warmth": 4,
+                      "seasons": ["fall", "winter"], "occasions": ["work", "casual"],
+                      "style_tags": ["classic"], "summary": "Navy wool cardigan with a v-neck."},
+      "description_provenance": {"type": "ai", "colors": "user"},
+      "description_confidence": {"type": 0.95, "colors": 0.88},
+      "description_ai": {"type": "top", "colors": [{"name": "blue", "hex": "#2F6BD8"}]},
+      "description_model": "ai_task.openai", "description_updated": "2026-11-02T10:00:00+00:00",
+      "wear_for": "work", "uniform": false, "needs_review": false,
+      "rev": 401, "updated_at": "2026-11-27T18:02:11.482913+00:00",
+      "photo_urls": [
+        {"name": "01JDPHOTO1.jpg", "full": "/api/laundry_hub/photos/01JDPHOTO1.jpg?authSig=abc",
+         "thumb": "/api/laundry_hub/photos/01JDPHOTO1.thumb.jpg?authSig=def"},
+        {"name": "01JDPHOTO2.jpg", "full": "/api/laundry_hub/photos/01JDPHOTO2.jpg?authSig=ghi",
+         "thumb": "/api/laundry_hub/photos/01JDPHOTO2.thumb.jpg?authSig=jkl"}
+      ]
+    },
+    {
+      "id": "01JDGARMENT0000000000000002", "uids": ["99AABBCC"], "name": "Grey hoodie", "owner": null,
+      "wash_bin": "01JDBINDARKS", "dry_type": "01JDDRYDRYER", "notes": "", "photos": [], "state": "drying",
+      "location": "laundry", "last_seen": null, "last_laundry_tap": null, "created": "2026-10-01T10:00:00+00:00",
+      "recent_taps": [], "lifecycle": "active", "photo": null, "missing": true,
+      "brand": null, "size": null, "purchase": null, "description": null, "description_provenance": {},
+      "description_confidence": {}, "description_ai": {}, "description_model": null, "description_updated": null,
+      "wear_for": "any", "uniform": false, "needs_review": true, "rev": 12, "updated_at": null, "photo_urls": []
+    }
+  ],
+  "wash_bins": [
+    {"id": "01JDBINDARKS", "type": "wash_bin", "name": "Darks", "color": [40, 40, 160], "light_entity": "light.darks", "order": 0, "usage": 2, "rev": 3, "updated_at": "2026-11-01T10:00:00+00:00"},
+    {"id": "01JDBINLIGHTS", "type": "wash_bin", "name": "Lights & whites", "color": [255, 255, 255], "light_entity": null, "order": 1, "usage": 0, "rev": 4, "updated_at": null}
+  ],
+  "dry_types": [
+    {"id": "01JDDRYDRYER", "type": "dry_type", "name": "Dryer", "color": [255, 120, 0], "light_entity": null, "order": 0, "usage": 1, "rev": 5, "updated_at": null},
+    {"id": "01JDDRYFLAT", "type": "dry_type", "name": "Lay flat", "color": [120, 255, 120], "light_entity": null, "order": 1, "usage": 1, "rev": 6, "updated_at": null}
+  ],
+  "stations": ["laundry", "closet_1", "closet_2"],
+  "last_unknown": {"uid": "11223344", "station": "laundry", "time": "2026-11-27T20:00:00+00:00"},
+  "unknown_tags": [
+    {"uid": "11223344", "first_seen": "2026-11-27T19:00:00+00:00", "count": 2, "last_seen": "2026-11-27T20:00:00+00:00", "station": "laundry", "rev": 410, "updated_at": "2026-11-27T20:00:00+00:00"}
+  ],
+  "missing_after_days": 14, "entry_id": "01JDENTRY", "version": "0.2.3",
+  "station_health": [
+    {"station": "laundry", "configured": true, "online": true, "last_tap": "2026-11-27T20:00:00+00:00"},
+    {"station": "closet_1", "configured": true, "online": null, "last_tap": null},
+    {"station": "closet_2", "configured": false, "online": null, "last_tap": null}
+  ],
+  "owners": {"person.alex": {"work_label": "School", "body_profile": null, "schedule": null}},
+  "wardrobe": {"enabled": true, "ai_entity": "ai_task.openai", "currency": "USD", "photo_limit": 8},
+  "follow_ha_theme": false,
+  "taxonomy": {"version": 1, "types": ["top", "bottom"], "subtypes": {"top": ["cardigan", "hoodie"], "bottom": ["jeans"]},
+               "colors": [{"name": "navy", "hex": "#1E2A5A"}, {"name": "grey", "hex": "#8C8C8C"}],
+               "pattern": ["solid"], "sleeve_length": ["long"], "neckline": ["v-neck"], "length": ["hip"],
+               "fit": ["regular"], "rise": ["n/a"], "material": ["wool"], "seasons": ["fall", "winter"],
+               "occasions": ["work", "casual"], "wear_for": ["any", "work", "off_duty", "occasion", "athletic"],
+               "size_systems": ["letter"], "size_cuts": ["regular"], "lifecycles": ["active"],
+               "description_fields": ["type", "subtype", "colors"], "review_fields": ["type"], "review_confidence": 0.7},
+  "purchases": {
+    "connected": true, "provider": "gmail", "stores": 4, "last_check": "2026-11-27T19:30:00+00:00",
+    "last_error": null, "new_cards": 1,
+    "cards": [
+      {"id": "01JDCARD1", "status": "new", "store": "Lands' End", "store_key": "landsend", "order_ref": "LE-555",
+       "order_date": "2026-11-20", "currency": "USD", "name": "Cotton crew tee", "brand": "Lands' End",
+       "color": "Navy", "size": "M", "quantity": 2, "unit_price": 24.95, "product_url": null, "photos": ["01JDCARDP.jpg"],
+       "garment_id": null, "created": "2026-11-21T08:00:00+00:00", "updated": null, "status_changed": null,
+       "uniform_supplier": false, "rev": 405, "updated_at": "2026-11-21T08:00:00+00:00",
+       "photo_urls": [{"name": "01JDCARDP.jpg", "full": "/api/laundry_hub/photos/01JDCARDP.jpg?authSig=x", "thumb": "/api/laundry_hub/photos/01JDCARDP.thumb.jpg?authSig=y"}]}
+    ],
+    "archived": [
+      {"id": "01JDCARD2", "status": "dismissed", "store": "Target", "store_key": "target", "order_ref": null,
+       "order_date": "2026-10-01", "currency": "USD", "name": "Phone case", "brand": null, "color": null, "size": null,
+       "quantity": 1, "unit_price": 12.0, "product_url": null, "photos": [], "garment_id": null,
+       "created": "2026-10-02T08:00:00+00:00", "updated": null, "status_changed": "2026-10-03T08:00:00+00:00",
+       "uniform_supplier": false, "rev": 300, "updated_at": null, "photo_urls": []}
+    ],
+    "uniform_offers": [{"store_key": "blauer", "store": "Blauer", "count": 2}]
+  },
+  "persons": [{"entity_id": "person.alex", "name": "Alex"}, {"entity_id": "person.sam", "name": "Sam"}],
+  "rev": 412,
+  "role": "admin"
+}

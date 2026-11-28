@@ -1,0 +1,3 @@
+{"tap": {"event_type": "put_away", "garment_id": "01JDGARMENT0000000000000001", "name": "Navy cardigan",
+         "owner": "person.alex", "uid": "04A1B2C3D4E5F6", "station": "phone:Kitchen", "mode": "auto",
+         "zone": null, "repeat": false, "time": "2026-11-28T08:00:00+00:00"}, "rev": 413}

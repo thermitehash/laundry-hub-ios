@@ -1,0 +1,25 @@
+{
+  "garments": [
+    {"id": "01JDGARMENT0000000000000001", "uids": ["04A1B2C3D4E5F6"], "name": "Navy cardigan", "owner": "person.alex",
+     "wash_bin": "01JDBINDARKS", "dry_type": "01JDDRYFLAT", "notes": "", "photos": [], "state": "in_wash",
+     "location": "laundry", "last_seen": null, "last_laundry_tap": null, "created": "2026-11-01T10:00:00+00:00",
+     "recent_taps": [], "lifecycle": "active", "photo": null, "missing": false, "wear_for": "any", "uniform": false,
+     "needs_review": false, "rev": 401, "updated_at": "2026-11-27T18:02:11+00:00", "photo_urls": []}
+  ],
+  "wash_bins": [{"id": "01JDBINDARKS", "type": "wash_bin", "name": "Darks", "color": [40, 40, 160], "light_entity": null, "order": 0, "usage": 2, "rev": 3, "updated_at": null}],
+  "dry_types": [{"id": "01JDDRYFLAT", "type": "dry_type", "name": "Lay flat", "color": [120, 255, 120], "light_entity": null, "order": 0, "usage": 1, "rev": 6, "updated_at": null}],
+  "stations": ["laundry", "closet_1", "closet_2"], "last_unknown": null, "unknown_tags": [],
+  "missing_after_days": 14, "entry_id": "01JDENTRY", "version": "0.2.3", "station_health": [],
+  "owners": {"person.alex": {"work_label": "School", "body_profile": null, "schedule": null}},
+  "wardrobe": {"enabled": true, "ai_entity": null, "currency": "USD", "photo_limit": 8}, "follow_ha_theme": false,
+  "taxonomy": null,
+  "purchases": {"connected": true, "cards": [], "archived": [], "uniform_offers": [],
+                "mine": [{"id": "01JDCARD9", "status": "matched", "store": "Old Navy", "store_key": "old_navy",
+                          "order_ref": "ON-1", "order_date": "2026-11-01", "currency": "USD", "name": "Fleece joggers",
+                          "brand": "Old Navy", "color": "Grey", "size": "S", "quantity": 1, "unit_price": 19.99,
+                          "product_url": null, "photos": [], "garment_id": "01JDGARMENT0000000000000001",
+                          "created": null, "updated": null, "status_changed": null, "uniform_supplier": false,
+                          "rev": 380, "updated_at": null, "photo_urls": []}]},
+  "persons": [{"entity_id": "person.alex", "name": "Alex"}],
+  "rev": 412, "role": "member"
+}

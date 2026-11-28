@@ -1,0 +1,22 @@
+{"reset": false, "rev": 420,
+ "garments": [
+   {"id": "01JDGARMENT0000000000000001", "uids": ["04A1B2C3D4E5F6"], "name": "Navy cardigan (wool)",
+    "owner": "person.alex", "wash_bin": "01JDBINDARKS", "dry_type": "01JDDRYFLAT", "notes": "", "photos": [],
+    "state": "in_wash", "location": "laundry", "last_seen": {"time": "2026-11-28T08:00:00+00:00", "station": "phone:Kitchen"},
+    "last_laundry_tap": "2026-11-28T08:00:00+00:00", "created": "2026-11-01T10:00:00+00:00",
+    "recent_taps": [{"time": "2026-11-28T08:00:00+00:00", "station": "phone:Kitchen", "event": "in_wash", "mode": "sort", "repeat": false}],
+    "lifecycle": "active", "photo": null, "missing": false, "rev": 419, "updated_at": "2026-11-28T08:00:00+00:00", "photo_urls": []}
+ ],
+ "zones": [{"id": "01JDBINREDS", "type": "wash_bin", "name": "Reds", "color": [255, 0, 0], "light_entity": null, "order": 2, "usage": 0, "rev": 415, "updated_at": "2026-11-28T07:00:00+00:00"}],
+ "unknown_tags": [{"uid": "55667788", "first_seen": "2026-11-28T07:30:00+00:00", "count": 1, "last_seen": "2026-11-28T07:30:00+00:00", "station": "phone:Kitchen", "rev": 416, "updated_at": "2026-11-28T07:30:00+00:00"}],
+ "purchases": [{"id": "01JDCARD1", "status": "matched", "store": "Lands' End", "store_key": "landsend", "order_ref": "LE-555",
+                "order_date": "2026-11-20", "currency": "USD", "name": "Cotton crew tee", "brand": "Lands' End", "color": "Navy",
+                "size": "M", "quantity": 2, "unit_price": 24.95, "product_url": null, "photos": [], "garment_id": "01JDGARMENT0000000000000001",
+                "created": "2026-11-21T08:00:00+00:00", "updated": null, "status_changed": "2026-11-28T07:45:00+00:00",
+                "uniform_supplier": false, "rev": 417, "updated_at": "2026-11-28T07:45:00+00:00", "photo_urls": []}],
+ "deleted": [
+   {"id": "01JDGARMENT0000000000000002", "kind": "garment", "rev": 418, "deleted": true},
+   {"id": "11223344", "kind": "unknown_tag", "rev": 414, "deleted": true},
+   {"id": "01JDCARD2", "kind": "purchase", "rev": 413, "deleted": true},
+   {"id": "x", "kind": "outfit", "rev": 420, "deleted": true}
+ ]}

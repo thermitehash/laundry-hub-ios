@@ -1,0 +1,516 @@
+import Foundation
+
+/// The API version this app speaks (docs/app-api.md, Laundry Hub v0.2.3).
+public let supportedAPIVersions: ClosedRange<Int> = 1...1
+
+/// Known `capabilities` values. Unknown ones are kept as strings.
+public enum Capability {
+    public static let phoneTap = "phone_tap"
+    public static let purchases = "purchases"
+    public static let aiDescribe = "ai_describe"
+    public static let urlImport = "url_import"
+    public static let changes = "changes"
+    public static let ifRev = "if_rev"
+    // v0.3 (UI hooks only)
+    public static let outState = "out_state"
+    public static let wearLog = "wear_log"
+}
+
+public enum Role: String, Codable, Sendable {
+    case admin, member
+}
+
+/// `laundry_hub/api_info`.
+public struct APIInfo: Codable, Sendable, Hashable {
+    public var apiVersion: Int
+    public var integrationVersion: String
+    public var wardrobeEnabled: Bool
+    public var capabilities: [String]
+    public var role: Role
+    public var owner: String?
+    /// "household" or "admins" (Configure → App access).
+    public var appAccess: String?
+    public var rev: Int?
+
+    public init(apiVersion: Int, integrationVersion: String, wardrobeEnabled: Bool, capabilities: [String],
+                role: Role, owner: String?, appAccess: String? = nil, rev: Int? = nil) {
+        self.appAccess = appAccess
+        self.rev = rev
+        self.apiVersion = apiVersion
+        self.integrationVersion = integrationVersion
+        self.wardrobeEnabled = wardrobeEnabled
+        self.capabilities = capabilities
+        self.role = role
+        self.owner = owner
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case apiVersion = "api_version", integrationVersion = "integration_version"
+        case wardrobeEnabled = "wardrobe_enabled", capabilities, role, owner, appAccess = "app_access", rev
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        apiVersion = try c.decode(Int.self, forKey: .apiVersion)
+        integrationVersion = c.lenient(.integrationVersion, "")
+        wardrobeEnabled = c.lenient(.wardrobeEnabled, false)
+        capabilities = c.lenient(.capabilities, [])
+        role = c.lenient(.role, .admin)
+        owner = c.optional(.owner)
+        appAccess = c.optional(.appAccess)
+        rev = c.optional(.rev)
+    }
+
+    public var isSupported: Bool { supportedAPIVersions.contains(apiVersion) }
+    public func has(_ capability: String) -> Bool { capabilities.contains(capability) }
+}
+
+/// `laundry_hub/data` (hub.snapshot + persons + v0.2.3 `rev`).
+public struct Snapshot: Codable, Sendable, Hashable {
+    public var rev: Int
+    public var garments: [Garment]
+    public var washBins: [Zone]
+    public var dryTypes: [Zone]
+    public var unknownTags: [UnknownTag]
+    public var meta: SnapshotMeta
+
+    public init(rev: Int, garments: [Garment], washBins: [Zone], dryTypes: [Zone],
+                unknownTags: [UnknownTag], meta: SnapshotMeta) {
+        self.rev = rev
+        self.garments = garments
+        self.washBins = washBins
+        self.dryTypes = dryTypes
+        self.unknownTags = unknownTags
+        self.meta = meta
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case rev, garments, washBins = "wash_bins", dryTypes = "dry_types", unknownTags = "unknown_tags"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rev = c.lenient(.rev, 0)
+        garments = c.lenient(.garments, [])
+        washBins = c.lenient(.washBins, [])
+        dryTypes = c.lenient(.dryTypes, [])
+        unknownTags = c.lenient(.unknownTags, [])
+        meta = try SnapshotMeta(from: decoder)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(rev, forKey: .rev)
+        try c.encode(garments, forKey: .garments)
+        try c.encode(washBins, forKey: .washBins)
+        try c.encode(dryTypes, forKey: .dryTypes)
+        try c.encode(unknownTags, forKey: .unknownTags)
+        try meta.encode(to: encoder)
+    }
+}
+
+/// Everything in the snapshot that isn't a per-record collection. Purchase
+/// cards are stored as records; `purchases` here keeps only the status.
+public struct SnapshotMeta: Codable, Sendable, Hashable {
+    public var stations: [String]
+    public var lastUnknown: JSONValue?
+    public var missingAfterDays: Int
+    public var entryID: String?
+    public var version: String?
+    public var stationHealth: [StationHealth]
+    public var owners: [String: OwnerSettings]
+    public var wardrobe: WardrobeInfo
+    public var taxonomy: Taxonomy?
+    public var purchases: PurchasesInfo?
+    public var persons: [Person]
+    /// v0.2.3: the caller's role, as `api_info` reports it.
+    public var role: Role?
+
+    public init(
+        stations: [String] = Station.all, lastUnknown: JSONValue? = nil, missingAfterDays: Int = 14,
+        entryID: String? = nil, version: String? = nil, stationHealth: [StationHealth] = [],
+        owners: [String: OwnerSettings] = [:], wardrobe: WardrobeInfo = WardrobeInfo(),
+        taxonomy: Taxonomy? = nil, purchases: PurchasesInfo? = nil, persons: [Person] = []
+    ) {
+        self.stations = stations
+        self.lastUnknown = lastUnknown
+        self.missingAfterDays = missingAfterDays
+        self.entryID = entryID
+        self.version = version
+        self.stationHealth = stationHealth
+        self.owners = owners
+        self.wardrobe = wardrobe
+        self.taxonomy = taxonomy
+        self.purchases = purchases
+        self.persons = persons
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case stations, lastUnknown = "last_unknown", missingAfterDays = "missing_after_days"
+        case entryID = "entry_id", version, stationHealth = "station_health", owners, wardrobe, taxonomy
+        case purchases, persons, role
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        role = c.optional(.role)
+        stations = c.lenient(.stations, Station.all)
+        lastUnknown = c.optional(.lastUnknown)
+        missingAfterDays = c.lenient(.missingAfterDays, 14)
+        entryID = c.optional(.entryID)
+        version = c.optional(.version)
+        stationHealth = c.lenient(.stationHealth, [])
+        owners = c.lenient(.owners, [:])
+        wardrobe = c.lenient(.wardrobe, WardrobeInfo())
+        taxonomy = c.optional(.taxonomy)
+        purchases = c.optional(.purchases)
+        persons = c.lenient(.persons, [])
+    }
+
+    /// Merge the non-nil parts of a partial meta (from `changes`).
+    public mutating func merge(_ json: JSONValue) {
+        guard let partial = try? json.decode(PartialMeta.self) else { return }
+        if let value = partial.missingAfterDays { missingAfterDays = value }
+        if let value = partial.stationHealth { stationHealth = value }
+        if let value = partial.owners { owners = value }
+        if let value = partial.wardrobe { wardrobe = value }
+        if let value = partial.taxonomy { taxonomy = value }
+        if let value = partial.persons { persons = value }
+        if let value = partial.version { version = value }
+        if let value = partial.purchases { purchases = value }
+    }
+
+    private struct PartialMeta: Decodable {
+        var missingAfterDays: Int?
+        var stationHealth: [StationHealth]?
+        var owners: [String: OwnerSettings]?
+        var wardrobe: WardrobeInfo?
+        var taxonomy: Taxonomy?
+        var persons: [Person]?
+        var version: String?
+        var purchases: PurchasesInfo?
+
+        enum CodingKeys: String, CodingKey {
+            case missingAfterDays = "missing_after_days", stationHealth = "station_health", owners
+            case wardrobe, taxonomy, persons, version, purchases
+        }
+    }
+}
+
+/// Record kinds used by `rev`, tombstones and the cache.
+public enum RecordKind: String, Codable, Sendable, CaseIterable {
+    case garment, zone, unknownTag = "unknown_tag", purchaseCard = "purchase"
+}
+
+public struct Tombstone: Codable, Sendable, Hashable {
+    public var id: String
+    public var kind: RecordKind
+    public var rev: Int
+    public var deleted: Bool
+
+    public init(id: String, kind: RecordKind, rev: Int) {
+        self.id = id
+        self.kind = kind
+        self.rev = rev
+        deleted = true
+    }
+
+    enum CodingKeys: String, CodingKey { case id, kind, rev, deleted }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        let raw = try c.decode(String.self, forKey: .kind)
+        guard let kind = RecordKind(rawValue: raw == "purchase_card" ? "purchase" : raw) else {
+            throw DecodingError.dataCorruptedError(forKey: .kind, in: c, debugDescription: "unknown kind \(raw)")
+        }
+        self.kind = kind
+        rev = c.lenient(.rev, 0)
+        deleted = c.lenient(.deleted, true)
+    }
+}
+
+/// `laundry_hub/changes {since_rev}`.
+public struct Changes: Codable, Sendable, Hashable {
+    public var reset: Bool
+    public var rev: Int
+    public var garments: [Garment]
+    public var zones: [Zone]
+    public var unknownTags: [UnknownTag]
+    public var purchaseCards: [PurchaseCard]
+    public var tombstones: [Tombstone]
+    /// Snapshot-level fields the server chose to include (station health,
+    /// purchase status, …). Merged into the cached meta when present.
+    public var meta: JSONValue?
+
+    public init(reset: Bool = false, rev: Int, garments: [Garment] = [], zones: [Zone] = [],
+                unknownTags: [UnknownTag] = [], purchaseCards: [PurchaseCard] = [],
+                tombstones: [Tombstone] = [], meta: JSONValue? = nil) {
+        self.reset = reset
+        self.rev = rev
+        self.garments = garments
+        self.zones = zones
+        self.unknownTags = unknownTags
+        self.purchaseCards = purchaseCards
+        self.tombstones = tombstones
+        self.meta = meta
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case reset, rev, garments, zones, washBins = "wash_bins", dryTypes = "dry_types"
+        case unknownTags = "unknown_tags", purchaseCards = "purchases", tombstones = "deleted", meta
+        case legacyCards = "purchase_cards", legacyTombstones = "tombstones"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        reset = c.lenient(.reset, false)
+        rev = c.lenient(.rev, 0)
+        garments = c.lenient(.garments, [])
+        // Zones may come as one list or split like the snapshot.
+        zones = c.lenient(.zones, []) + c.lenient(.washBins, []) + c.lenient(.dryTypes, [])
+        unknownTags = c.lenient(.unknownTags, [])
+        purchaseCards = c.lenient(.purchaseCards, []) + c.lenient(.legacyCards, [])
+        // Unknown kinds (added by a newer server) are skipped, not fatal.
+        tombstones = (c.lenient(.tombstones, [JSONValue]()) + c.lenient(.legacyTombstones, [JSONValue]()))
+            .compactMap { try? $0.decode(Tombstone.self) }
+        meta = c.optional(.meta)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(reset, forKey: .reset)
+        try c.encode(rev, forKey: .rev)
+        try c.encode(garments, forKey: .garments)
+        try c.encode(zones, forKey: .zones)
+        try c.encode(unknownTags, forKey: .unknownTags)
+        try c.encode(purchaseCards, forKey: .purchaseCards)
+        try c.encode(tombstones, forKey: .tombstones)
+        try c.encodeIfPresent(meta, forKey: .meta)
+    }
+}
+
+// MARK: - Taps
+
+/// One of `available_actions`: `put_away:<closet>`, `in_wash:<bin>`,
+/// `drying:<dry_type>` (v0.3 adds `wearing`, `out`).
+public struct TapAction: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    public var label: String?
+
+    public init(id: String, label: String? = nil) {
+        self.id = id
+        self.label = label
+    }
+
+    public init(from decoder: any Decoder) throws {
+        if let text = try? decoder.singleValueContainer().decode(String.self) {
+            id = text
+            label = nil
+            return
+        }
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        label = c.optional(.label)
+    }
+
+    public var kind: String { String(id.split(separator: ":", maxSplits: 1).first ?? "") }
+    public var target: String? {
+        let parts = id.split(separator: ":", maxSplits: 1)
+        return parts.count > 1 ? String(parts[1]) : nil
+    }
+
+    /// "Put away in Closet 1", "Into Darks", "Hang rod".
+    public func title(zones: [Zone]) -> String {
+        if let label, !label.isEmpty { return label }
+        let zoneName = zones.first(where: { $0.id == target })?.name ?? target ?? ""
+        switch kind {
+        case "put_away": return "Put away in \(Station.label(target))"
+        case "in_wash": return "Into \(zoneName)"
+        case "drying": return zoneName.isEmpty ? "Drying" : zoneName
+        case "wearing": return "Wearing"
+        case "out": return "Out pile"
+        default: return id
+        }
+    }
+
+    public var symbol: String {
+        switch kind {
+        case "put_away": "cabinet"
+        case "in_wash": "washer"
+        case "drying": "wind"
+        case "wearing": "tshirt"
+        case "out": "tray"
+        default: "hand.tap"
+        }
+    }
+}
+
+/// `laundry_hub/tap` result.
+public struct TapResult: Codable, Sendable, Hashable {
+    public var uid: String
+    public var known: Bool
+    public var garment: Garment?
+    public var availableActions: [TapAction]
+    public var applied: String?
+    public var eventType: String?
+    public var `repeat`: Bool
+    public var rev: Int?
+
+    public init(uid: String, known: Bool, garment: Garment? = nil, availableActions: [TapAction] = [],
+                applied: String? = nil, eventType: String? = nil, repeat: Bool = false, rev: Int? = nil) {
+        self.eventType = eventType
+        self.repeat = `repeat`
+        self.uid = uid
+        self.known = known
+        self.garment = garment
+        self.availableActions = availableActions
+        self.applied = applied
+        self.rev = rev
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case uid, known, garment, availableActions = "available_actions", applied, action, rev
+        case eventType = "event_type", `repeat`
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        garment = c.optional(.garment)
+        uid = c.lenient(.uid, garment?.uids.first ?? "")
+        known = c.optional(.known) ?? (garment != nil)
+        availableActions = c.lenient(.availableActions, [])
+        applied = c.optional(.applied) ?? c.optional(.action)
+        eventType = c.optional(.eventType)
+        `repeat` = c.lenient(.repeat, false)
+        rev = c.optional(.rev)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(uid, forKey: .uid)
+        try c.encode(known, forKey: .known)
+        try c.encodeIfPresent(garment, forKey: .garment)
+        try c.encode(availableActions, forKey: .availableActions)
+        try c.encodeIfPresent(applied, forKey: .applied)
+        try c.encodeIfPresent(eventType, forKey: .eventType)
+        try c.encode(`repeat`, forKey: .repeat)
+        try c.encodeIfPresent(rev, forKey: .rev)
+    }
+}
+
+/// A `subscribe` event. v0.2.2 sends `{changed: true}` and `{tap: {...}}`;
+/// v0.2.3 adds `rev` to every event and may inline the changed records.
+public struct LaundryEvent: Sendable, Hashable {
+    public var rev: Int?
+    public var changed: Bool
+    public var tap: LiveTap?
+    public var changes: Changes?
+
+    public init(json: JSONValue) {
+        rev = json["rev"]?.intValue
+        changed = json["changed"]?.boolValue ?? false
+        tap = (try? json["tap"]?.decode(LiveTap.self)) ?? nil
+        if json["garments"] != nil || json["tombstones"] != nil || json["zones"] != nil {
+            changes = try? json.decode(Changes.self)
+        }
+    }
+}
+
+/// A station or phone tap pushed live (`tap` event).
+public struct LiveTap: Codable, Sendable, Hashable, Identifiable {
+    public var eventType: String
+    public var uid: String
+    public var station: String
+    public var garmentID: String?
+    public var name: String?
+    public var zone: String?
+    public var time: String
+    public var id: String { "\(uid)@\(time)" }
+
+    enum CodingKeys: String, CodingKey {
+        case eventType = "event_type", uid, station, garmentID = "garment_id", name, zone, time
+    }
+
+    public init(eventType: String, uid: String, station: String, garmentID: String? = nil,
+                name: String? = nil, zone: String? = nil, time: String) {
+        self.eventType = eventType
+        self.uid = uid
+        self.station = station
+        self.garmentID = garmentID
+        self.name = name
+        self.zone = zone
+        self.time = time
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        eventType = c.lenient(.eventType, "unknown")
+        uid = c.lenient(.uid, "")
+        station = c.lenient(.station, "")
+        garmentID = c.optional(.garmentID)
+        name = c.optional(.name)
+        zone = c.optional(.zone)
+        time = c.lenient(.time, HADate.string(.now))
+    }
+
+    public var isUnknown: Bool { eventType == "unknown" }
+}
+
+// MARK: - Import
+
+/// `laundry_hub/import_product_url` preview.
+public struct ImportPreview: Codable, Sendable, Hashable {
+    public var token: String
+    public var name: String?
+    public var brand: String?
+    public var size: GarmentSize?
+    public var purchase: PurchaseInfo?
+    public var colors: [NamedColor]?
+    public var material: [String]?
+    public var productTitle: String?
+    public var images: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case token, name, brand, size, purchase, colors, material, productTitle = "product_title", images
+    }
+
+    public init(token: String, name: String? = nil, brand: String? = nil, size: GarmentSize? = nil,
+                purchase: PurchaseInfo? = nil, colors: [NamedColor]? = nil, material: [String]? = nil,
+                productTitle: String? = nil, images: [String] = []) {
+        self.token = token
+        self.name = name
+        self.brand = brand
+        self.size = size
+        self.purchase = purchase
+        self.colors = colors
+        self.material = material
+        self.productTitle = productTitle
+        self.images = images
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        token = try c.decode(String.self, forKey: .token)
+        name = c.optional(.name)
+        brand = c.optional(.brand)
+        size = c.optional(.size)
+        purchase = c.optional(.purchase)
+        colors = c.optional(.colors)
+        material = c.optional(.material)
+        productTitle = c.optional(.productTitle)
+        images = c.lenient(.images, [])
+    }
+
+    /// Field names `import/apply` accepts for this preview.
+    public var availableFields: [String] {
+        var out: [String] = []
+        if name != nil { out.append("name") }
+        if brand != nil { out.append("brand") }
+        if size != nil { out.append("size") }
+        if purchase != nil { out.append("purchase") }
+        if colors?.isEmpty == false { out.append("colors") }
+        if material?.isEmpty == false { out.append("material") }
+        return out
+    }
+}

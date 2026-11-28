@@ -1,0 +1,162 @@
+import Foundation
+
+/// A websocket command: `laundry_hub/<name>` plus parameters. Codable so it
+/// can sit in the outbox and be replayed exactly.
+public struct LaundryCommand: Codable, Sendable, Hashable {
+    public var name: String
+    public var params: [String: JSONValue]
+
+    public init(_ name: String, _ params: [String: JSONValue] = [:]) {
+        self.name = name
+        self.params = params
+    }
+
+    public var type: String { "laundry_hub/\(name)" }
+
+    /// The garment this command changes (for `if_rev` and conflicts).
+    public var garmentID: String? { params["garment_id"]?.stringValue }
+    /// The purchase card this command changes.
+    public var cardID: String? { params["card_id"]?.stringValue }
+
+    /// Whether the command mutates server state (gets `if_rev`, goes through the outbox).
+    public var isMutating: Bool { !Self.readOnly.contains(name) }
+
+    static let readOnly: Set<String> = [
+        "api_info", "data", "changes", "subscribe", "photo/url", "purchases/suggest", "import_product_url",
+    ]
+
+    /// Copy with `if_rev` set.
+    public func withIfRev(_ rev: Int?) -> LaundryCommand {
+        var copy = self
+        copy.params["if_rev"] = rev.map { .number(Double($0)) } ?? nil
+        if rev == nil { copy.params.removeValue(forKey: "if_rev") }
+        return copy
+    }
+
+    public var ifRev: Int? { params["if_rev"]?.intValue }
+}
+
+/// Every command from websocket.py (v0.2.2) and app-api.md (v0.2.3).
+public extension LaundryCommand {
+    // Read
+    static let apiInfo = LaundryCommand("api_info")
+    static let data = LaundryCommand("data")
+    static func changes(since rev: Int) -> LaundryCommand { .init("changes", ["since_rev": .number(Double(rev))]) }
+    static let subscribe = LaundryCommand("subscribe")
+    static func photoURL(garmentID: String, filename: String, size: PhotoSize) -> LaundryCommand {
+        .init("photo/url", ["garment_id": .string(garmentID), "filename": .string(filename), "size": .string(size.rawValue)])
+    }
+
+    // Taps
+    static func tap(uid: String, deviceName: String?, action: String? = nil) -> LaundryCommand {
+        var params: [String: JSONValue] = ["uid": .string(uid), "source": "phone"]
+        if let deviceName { params["device_name"] = .string(deviceName) }
+        if let action { params["action"] = .string(action) }
+        return .init("tap", params)
+    }
+
+    // Garments
+    static func createGarment(uid: String, name: String, washBin: String, dryType: String, owner: String?,
+                              notes: String?, location: String?) -> LaundryCommand {
+        .init("garment/create", [
+            "uid": .string(uid), "name": .string(name), "wash_bin": .string(washBin),
+            "dry_type": .string(dryType), "owner": JSONValue(owner), "notes": JSONValue(notes),
+            "location": JSONValue(location),
+        ])
+    }
+
+    /// `garment/update`: name, owner, wash_bin, dry_type, notes, add_uid, remove_uid.
+    static func updateGarment(_ id: String, _ changes: [String: JSONValue]) -> LaundryCommand {
+        .init("garment/update", changes.merging(["garment_id": .string(id)]) { _, new in new })
+    }
+
+    static func deleteGarment(_ id: String) -> LaundryCommand { .init("garment/delete", ["garment_id": .string(id)]) }
+
+    static func setLocation(_ id: String, _ location: LocationKey) -> LaundryCommand {
+        .init("garment/set_location", ["garment_id": .string(id), "location": .string(location.rawValue)])
+    }
+
+    static func reassign(field: String, to: String, garmentIDs: [String]) -> LaundryCommand {
+        .init("reassign", ["field": .string(field), "to": .string(to), "garment_ids": JSONValue(garmentIDs)])
+    }
+
+    /// Bulk commands take `if_revs: {garment_id: rev}` instead of `if_rev`.
+    var isBulk: Bool { name == "reassign" || name == "garment/set_field" }
+
+    func withIfRevs(_ revs: [String: Int]) -> LaundryCommand {
+        var copy = self
+        copy.params["if_revs"] = revs.isEmpty ? nil : .object(revs.mapValues { .number(Double($0)) })
+        return copy
+    }
+
+    var garmentIDs: [String] { params["garment_ids"]?.arrayValue?.compactMap(\.stringValue) ?? [] }
+
+    /// `garment/wardrobe`: brand, size, purchase, wear_for, uniform.
+    static func wardrobe(_ id: String, _ changes: [String: JSONValue]) -> LaundryCommand {
+        .init("garment/wardrobe", changes.merging(["garment_id": .string(id)]) { _, new in new })
+    }
+
+    static func describeFields(_ id: String, _ fields: [String: JSONValue]) -> LaundryCommand {
+        .init("garment/describe_fields", ["garment_id": .string(id), "fields": .object(fields)])
+    }
+
+    static func resetField(_ id: String, _ field: String) -> LaundryCommand {
+        .init("garment/reset_field", ["garment_id": .string(id), "field": .string(field)])
+    }
+
+    static func describe(_ id: String) -> LaundryCommand { .init("garment/describe", ["garment_id": .string(id)]) }
+
+    static func setField(_ ids: [String], field: String, value: JSONValue) -> LaundryCommand {
+        .init("garment/set_field", ["garment_ids": JSONValue(ids), "field": .string(field), "value": value])
+    }
+
+    // Photos
+    static func removePhoto(_ id: String, _ photo: String) -> LaundryCommand {
+        .init("photo/remove", ["garment_id": .string(id), "photo": .string(photo)])
+    }
+
+    static func reorderPhotos(_ id: String, _ photos: [String]) -> LaundryCommand {
+        .init("photo/reorder", ["garment_id": .string(id), "photos": JSONValue(photos)])
+    }
+
+    // Import
+    static func importURL(_ url: String) -> LaundryCommand { .init("import_product_url", ["url": .string(url)]) }
+    static func applyImport(_ id: String, token: String, fields: [String], images: [Int]) -> LaundryCommand {
+        .init("import/apply", [
+            "garment_id": .string(id), "token": .string(token), "fields": JSONValue(fields),
+            "images": .array(images.map { .number(Double($0)) }),
+        ])
+    }
+
+    // Unknown tags, zones, owners
+    static func dismissUnknown(_ uid: String) -> LaundryCommand { .init("unknown/dismiss", ["uid": .string(uid)]) }
+    static func flashZone(_ id: String) -> LaundryCommand { .init("zone/flash", ["zone_id": .string(id)]) }
+    static func updateOwner(_ owner: String, workLabel: String) -> LaundryCommand {
+        .init("owner/update", ["owner": .string(owner), "work_label": .string(workLabel)])
+    }
+
+    // Purchases
+    static func suggestPurchases(owner: String?, washBin: String?) -> LaundryCommand {
+        var params: [String: JSONValue] = [:]
+        if let owner { params["owner"] = .string(owner) }
+        if let washBin { params["wash_bin"] = .string(washBin) }
+        return .init("purchases/suggest", params)
+    }
+
+    static func matchPurchase(card: String, garment: String) -> LaundryCommand {
+        .init("purchases/match", ["card_id": .string(card), "garment_id": .string(garment)])
+    }
+
+    static func dismissPurchase(_ card: String, notClothing: Bool = false) -> LaundryCommand {
+        .init("purchases/dismiss", ["card_id": .string(card), "not_clothing": .bool(notClothing)])
+    }
+
+    static func restorePurchase(_ card: String) -> LaundryCommand { .init("purchases/restore", ["card_id": .string(card)]) }
+    static func uniformOffer(storeKey: String, accept: Bool) -> LaundryCommand {
+        .init("purchases/uniform", ["store_key": .string(storeKey), "accept": .bool(accept)])
+    }
+
+    static let checkPurchases = LaundryCommand("purchases/check")
+}
+
+public enum PhotoSize: String, Codable, Sendable { case thumb, full }

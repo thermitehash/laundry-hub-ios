@@ -1,0 +1,9 @@
+{"id": 7, "type": "result", "success": false,
+ "error": {"code": "conflict", "message": "Navy cardigan changed since rev 401", "kind": "garment",
+           "record_id": "01JDGARMENT0000000000000001",
+           "current": {"id": "01JDGARMENT0000000000000001", "uids": ["04A1B2C3D4E5F6"], "name": "Navy cardigan (panel edit)",
+                       "owner": "person.alex", "wash_bin": "01JDBINDARKS", "dry_type": "01JDDRYFLAT", "notes": "",
+                       "photos": [], "state": "put_away", "location": "closet_1", "last_seen": null,
+                       "last_laundry_tap": null, "created": "2026-11-01T10:00:00+00:00", "recent_taps": [],
+                       "lifecycle": "active", "photo": null, "missing": false, "rev": 430,
+                       "updated_at": "2026-11-28T09:00:00+00:00", "photo_urls": []}}}
