@@ -1,13 +1,14 @@
 # Laundry Hub for iOS
 
-A native iPhone app (iPad works too) for [Laundry Hub](https://github.com/thermitehash/ha-laundry-hub). It does what
+A native iPhone app for [Laundry Hub](https://github.com/thermitehash/ha-laundry-hub). It does what
 the Laundry Hub panel does, plus what only a phone can: read garment tags with the iPhone's NFC, take photos, work
 offline, and offer widgets, a Control Center control and Shortcuts.
 
 **Home Assistant is the database.** There's no other backend, no account and no analytics. The app talks only to
 your own Home Assistant.
 
-Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**.
+Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In TestFlight as
+**Laundry Hub for Home Assistant** (the home-screen name is Laundry Hub).
 
 ## Features
 
@@ -44,7 +45,6 @@ skips the sheet.
 - The app **never writes to tags** and doesn't request the NFC write entitlement.
 - Taps made offline are queued but **expire after 10 minutes**, so a stale tap can't move a garment wrongly. The app
   tells you when that happens.
-- NFC needs an iPhone (iPads have no NFC reader). On iPad, use the stations or type the tag ID.
 
 ## Signing in
 
@@ -57,7 +57,8 @@ skips the sheet.
 3. **Advanced → long-lived access token** for development or unusual setups.
 4. **Explore with sample data** runs the whole app against a built-in demo home.
 
-Tokens are kept in the Keychain. Signing out deletes the cache, queued changes and photos from the phone.
+Tokens are kept in the Keychain and survive app updates; only **Sign out** removes them (deleting the app may too).
+Signing out also deletes the cache, queued changes and photos from the phone.
 
 ## Building
 
@@ -68,6 +69,7 @@ make test          # package unit + integration tests on the simulator, then the
 make package-test-mac   # the same tests on the Mac, without a simulator (fastest)
 make ui-test       # UI tests (every tab, light/dark, largest text) on the demo home
 make screenshots   # UI tests on iPhone 17 and iPhone 18 Pro, exported to docs/screenshots/
+make testflight    # signed Release archive + upload to App Store Connect (see docs/testflight.md)
 make project       # regenerate LaundryHub.xcodeproj (only when targets or settings change)
 ```
 

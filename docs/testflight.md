@@ -29,6 +29,19 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 4. **(person)** App Store Connect → TestFlight → Internal Testing → add a group with the household's Apple IDs.
    Internal builds need no review. External testers need a one-time Beta App Review; use the review notes below.
 
+## Builds
+
+| Build | Date | Notes |
+|---|---|---|
+| 1.0 (202611280511) | 2026-11-27 | Rejected in processing: ITMS-90626, "iPhone" in an App Intent description. |
+| 1.0 (202611280529) | 2026-11-27 | First TestFlight build. Internal testers added. |
+| 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
+
+**What to Test** text for TestFlight (paste it under the build):
+
+> Sign in to your Home Assistant (or try "Explore with sample data"), scan a garment tag with Scan, and try
+> editing while in Airplane mode. Report anything that looks wrong with a screenshot.
+
 ## App Store Connect answers
 
 | Question | Answer |
