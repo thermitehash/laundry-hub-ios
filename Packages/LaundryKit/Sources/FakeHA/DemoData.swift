@@ -1,0 +1,275 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import LaundryAPI
+import UniformTypeIdentifiers
+
+/// A made-up household for demo mode, screenshots and UI tests.
+public enum DemoData {
+    public static let persons = [
+        Person(entityID: "person.alex", name: "Alex"),
+        Person(entityID: "person.sam", name: "Sam"),
+        Person(entityID: "person.riley", name: "Riley"),
+    ]
+
+    public static let zones: [Zone] = [
+        Zone(id: "bin_darks", type: ZoneType.washBin, name: "Darks", color: [40, 40, 160], lightEntity: "light.bin_darks", order: 0),
+        Zone(id: "bin_lights", type: ZoneType.washBin, name: "Lights & whites", color: [255, 255, 255], order: 1),
+        Zone(id: "bin_colors", type: ZoneType.washBin, name: "Colors", color: [255, 160, 0], order: 2),
+        Zone(id: "bin_reds", type: ZoneType.washBin, name: "Reds", color: [255, 0, 0], order: 3),
+        Zone(id: "bin_delicates", type: ZoneType.washBin, name: "Delicates", color: [255, 105, 180], order: 4),
+        Zone(id: "dry_dryer", type: ZoneType.dryType, name: "Dryer", color: [255, 120, 0], order: 0),
+        Zone(id: "dry_hang", type: ZoneType.dryType, name: "Hang rod", color: [0, 200, 255], order: 1),
+        Zone(id: "dry_flat", type: ZoneType.dryType, name: "Lay flat", color: [120, 255, 120], order: 2),
+    ]
+
+    struct Item {
+        var name: String
+        var owner: String
+        var bin: String
+        var dry: String
+        var state: String
+        var location: String?
+        var type: String
+        var subtype: String
+        var colors: [String]
+        var pattern = "solid"
+        var sleeve: String? = nil
+        var material: [String] = ["cotton"]
+        var seasons: [String] = ["spring", "fall"]
+        var occasions: [String] = ["casual"]
+        var formality = 2
+        var warmth = 3
+        var size: String? = "M"
+        var brand: String? = nil
+        var store: String? = nil
+        var price: Double? = nil
+        var wearFor = "any"
+        var uniform = false
+        var photo = true
+        var lastSeenDaysAgo: Double = 1
+        var dryingHoursAgo: Double? = nil
+        var needsReview = false
+    }
+
+    public static var garmentCount: Int { items.count }
+
+    static let items: [Item] = [
+        Item(name: "Navy cardigan", owner: "person.alex", bin: "bin_darks", dry: "dry_flat", state: "put_away", location: "closet_1",
+             type: "top", subtype: "cardigan", colors: ["navy"], sleeve: "long", material: ["wool"], seasons: ["fall", "winter"],
+             occasions: ["work", "casual"], formality: 3, warmth: 4, brand: "Northfold", store: "Northfold", price: 89),
+        Item(name: "White oxford shirt", owner: "person.alex", bin: "bin_lights", dry: "dry_hang", state: "put_away", location: "closet_1",
+             type: "top", subtype: "button-down", colors: ["white"], sleeve: "long", occasions: ["work"], formality: 4, warmth: 2,
+             size: "15.5", brand: "Harbor & Co"),
+        Item(name: "Dark wash jeans", owner: "person.alex", bin: "bin_darks", dry: "dry_hang", state: "in_wash", location: "laundry",
+             type: "bottom", subtype: "jeans", colors: ["navy", "blue"], material: ["denim"], seasons: ["spring", "fall", "winter"],
+             size: "32x30", lastSeenDaysAgo: 0.1),
+        Item(name: "Black merino tee", owner: "person.alex", bin: "bin_darks", dry: "dry_flat", state: "in_wash", location: "laundry",
+             type: "top", subtype: "t-shirt", colors: ["black"], sleeve: "short", material: ["wool"], lastSeenDaysAgo: 0.2),
+        Item(name: "Grey hoodie", owner: "person.sam", bin: "bin_darks", dry: "dry_dryer", state: "drying", location: "laundry",
+             type: "top", subtype: "hoodie", colors: ["grey"], sleeve: "long", material: ["fleece"], seasons: ["fall", "winter"],
+             occasions: ["casual", "lounge"], formality: 1, warmth: 4, size: "L", lastSeenDaysAgo: 0.15, dryingHoursAgo: 3),
+        Item(name: "Striped linen shirt", owner: "person.sam", bin: "bin_colors", dry: "dry_hang", state: "drying", location: "laundry",
+             type: "top", subtype: "button-down", colors: ["light blue", "white"], pattern: "striped", sleeve: "short",
+             material: ["linen"], seasons: ["summer"], formality: 2, warmth: 1, lastSeenDaysAgo: 0.05, dryingHoursAgo: 1),
+        Item(name: "Olive chinos", owner: "person.sam", bin: "bin_colors", dry: "dry_hang", state: "put_away", location: "closet_2",
+             type: "bottom", subtype: "chinos", colors: ["olive"], occasions: ["work", "casual"], formality: 3, size: "34"),
+        Item(name: "Red flannel", owner: "person.sam", bin: "bin_reds", dry: "dry_dryer", state: "in_wash", location: "laundry",
+             type: "top", subtype: "button-down", colors: ["red", "black"], pattern: "plaid", sleeve: "long",
+             seasons: ["fall", "winter"], warmth: 4, size: "L", lastSeenDaysAgo: 0.3),
+        Item(name: "Uniform polo", owner: "person.sam", bin: "bin_darks", dry: "dry_hang", state: "put_away", location: "closet_2",
+             type: "top", subtype: "polo", colors: ["navy"], sleeve: "short", material: ["polyester"], occasions: ["work"],
+             formality: 3, size: "L", brand: "Blauer", store: "Blauer", price: 42, wearFor: "work", uniform: true),
+        Item(name: "Floral sundress", owner: "person.riley", bin: "bin_delicates", dry: "dry_hang", state: "put_away", location: "closet_2",
+             type: "dress", subtype: "sundress", colors: ["yellow", "white"], pattern: "floral", sleeve: "sleeveless",
+             material: ["rayon"], seasons: ["summer"], occasions: ["casual", "formal"], formality: 3, warmth: 1, size: "S"),
+        Item(name: "Pink leggings", owner: "person.riley", bin: "bin_colors", dry: "dry_flat", state: "put_away", location: "closet_2",
+             type: "activewear", subtype: "athletic leggings", colors: ["pink"], material: ["spandex blend"],
+             occasions: ["workout"], formality: 1, size: "S", wearFor: "athletic"),
+        Item(name: "Cream cable sweater", owner: "person.riley", bin: "bin_delicates", dry: "dry_flat", state: "in_wash", location: "laundry",
+             type: "top", subtype: "sweater", colors: ["cream"], pattern: "other", sleeve: "long", material: ["wool"],
+             seasons: ["winter"], warmth: 5, size: "S", lastSeenDaysAgo: 0.4),
+        Item(name: "Rain shell", owner: "person.alex", bin: "bin_colors", dry: "dry_hang", state: "put_away", location: "closet_1",
+             type: "outerwear", subtype: "rain shell", colors: ["green"], sleeve: "long", material: ["nylon"],
+             occasions: ["outdoor"], warmth: 2, lastSeenDaysAgo: 21),
+        Item(name: "Wool socks", owner: "person.riley", bin: "bin_darks", dry: "dry_dryer", state: "put_away", location: "closet_2",
+             type: "socks", subtype: "crew socks", colors: ["grey"], material: ["wool"], seasons: ["winter"], warmth: 4,
+             size: nil, photo: false, lastSeenDaysAgo: 18),
+        Item(name: "Burgundy blouse", owner: "person.alex", bin: "bin_reds", dry: "dry_hang", state: "put_away", location: "closet_1",
+             type: "top", subtype: "blouse", colors: ["burgundy"], sleeve: "three-quarter", material: ["silk"],
+             occasions: ["work", "formal"], formality: 4, warmth: 2, size: "M", photo: false, needsReview: true),
+        Item(name: "Tan trench coat", owner: "person.sam", bin: "bin_colors", dry: "dry_hang", state: "new", location: nil,
+             type: "outerwear", subtype: "coat", colors: ["tan"], sleeve: "long", material: ["cotton"],
+             occasions: ["work", "outdoor"], formality: 4, warmth: 3, size: "L", lastSeenDaysAgo: 2, needsReview: true),
+    ]
+
+    /// A server seeded with the demo household.
+    public static func server(now: Date = .now, admin: Bool = true) async -> FakeHAServer {
+        let meta = SnapshotMeta(
+            missingAfterDays: 14, entryID: "demo", version: "0.2.3",
+            stationHealth: [
+                StationHealth(station: Station.laundry, configured: true, online: true, lastTap: iso(now, hoursAgo: 0.5)),
+                StationHealth(station: Station.closet1, configured: true, online: true, lastTap: iso(now, hoursAgo: 20)),
+                StationHealth(station: Station.closet2, configured: true, online: false, lastTap: iso(now, hoursAgo: 72)),
+            ],
+            owners: ["person.sam": OwnerSettings(workLabel: "Work")],
+            wardrobe: WardrobeInfo(enabled: true, aiEntity: "ai_task.demo", currency: "USD", photoLimit: 8),
+            taxonomy: Taxonomy.standard,
+            purchases: PurchasesInfo(
+                connected: true, provider: "gmail", stores: 6, lastCheck: iso(now, hoursAgo: 0.4),
+                uniformOffers: [UniformOffer(storeKey: "blauer", store: "Blauer", count: 1)]
+            ),
+            persons: persons
+        )
+        let server = FakeHAServer(meta: meta, clock: { now })
+        await server.addUser(.init(token: "demo", role: .admin))  // Credentials.demo
+        await server.addUser(.init(token: "member-token", role: .member, owner: "person.riley"))
+
+        var garments: [Garment] = []
+        for (index, item) in items.enumerated() {
+            let id = "g\(index + 1)"
+            var description = GarmentDescription()
+            description.type = item.type
+            description.subtype = item.subtype
+            description.colors = item.colors.map { NamedColor(name: $0, hex: Taxonomy.colorHex($0)) }
+            description.pattern = item.pattern
+            description.sleeveLength = item.sleeve
+            description.material = item.material
+            description.formality = item.formality
+            description.warmth = item.warmth
+            description.seasons = item.seasons
+            description.occasions = item.occasions
+            description.summary = item.needsReview ? nil : "\(item.colors.first?.capitalized ?? "") \(item.subtype) in \(item.material.first ?? "cotton")."
+            var provenance = Dictionary(uniqueKeysWithValues: Taxonomy.detailFields.map { ($0, "ai") })
+            provenance["colors"] = "user"
+            var taps: [RecentTap] = [RecentTap(time: iso(now, hoursAgo: item.lastSeenDaysAgo * 24 + 30), station: Station.laundry, event: "in_wash")]
+            if let hours = item.dryingHoursAgo {
+                taps.append(RecentTap(time: iso(now, hoursAgo: hours), station: Station.laundry, event: "drying"))
+            }
+            if item.state == "put_away", let closet = item.location {
+                taps.append(RecentTap(time: iso(now, hoursAgo: item.lastSeenDaysAgo * 24), station: closet, event: "put_away"))
+            }
+            let photos = item.photo ? ["\(id)a.jpg"] : []
+            garments.append(Garment(
+                id: id, uids: [uid(index)], name: item.name, owner: item.owner, washBin: item.bin, dryType: item.dry,
+                notes: index == 0 ? "Hand wash only." : "", photos: photos, state: item.state, location: item.location,
+                lastSeen: LastSeen(time: iso(now, hoursAgo: item.lastSeenDaysAgo * 24), station: item.location),
+                created: iso(now, hoursAgo: 24 * 60), recentTaps: taps,
+                brand: item.brand, size: item.size.map { GarmentSize(label: $0, system: "letter") },
+                purchase: item.store.map { PurchaseInfo(store: $0, purchasedOn: "2026-09-14", price: item.price, currency: "USD", source: "email") },
+                description: description, descriptionProvenance: provenance,
+                descriptionConfidence: Dictionary(uniqueKeysWithValues: Taxonomy.detailFields.map { ($0, item.needsReview ? 0.55 : 0.92) }),
+                descriptionAI: ["type": .string(item.type), "subtype": .string(item.subtype)],
+                descriptionModel: "ai_task.demo", wearFor: item.wearFor, uniform: item.uniform, needsReview: item.needsReview
+            ))
+            if item.photo, let jpeg = swatch(colors: item.colors, pattern: item.pattern, seed: index) {
+                await server.setPhoto("\(id)a.jpg", data: jpeg)
+                await server.setPhoto("\(id)a.thumb.jpg", data: jpeg)
+            }
+        }
+        let cards = [
+            PurchaseCard(id: "c1", store: "Northfold", storeKey: "northfold", orderRef: "NF-20931", orderDate: "2026-11-20",
+                         currency: "USD", name: "Merino crew sweater", brand: "Northfold", color: "Charcoal", size: "M",
+                         quantity: 1, unitPrice: 89, created: iso(now, hoursAgo: 150)),
+            PurchaseCard(id: "c2", store: "Old Navy", storeKey: "old_navy", orderRef: "ON-55102", orderDate: "2026-11-24",
+                         currency: "USD", name: "Kids' fleece joggers", brand: "Old Navy", color: "Heather grey", size: "S (6-7)",
+                         quantity: 2, unitPrice: 19.99, created: iso(now, hoursAgo: 60)),
+            PurchaseCard(id: "c3", store: "Target", storeKey: "target", orderRef: "TGT-88213", orderDate: "2026-11-25",
+                         currency: "USD", name: "Ribbed tank top", brand: "A New Day", color: "White", size: "S",
+                         quantity: 1, unitPrice: 10, created: iso(now, hoursAgo: 30)),
+            PurchaseCard(id: "c4", status: "dismissed", store: "Target", storeKey: "target", orderRef: "TGT-80110",
+                         orderDate: "2026-10-30", currency: "USD", name: "Phone charger", quantity: 1, unitPrice: 15,
+                         statusChanged: iso(now, hoursAgo: 400)),
+            PurchaseCard(id: "c5", status: "matched", store: "Blauer", storeKey: "blauer", orderRef: "BL-1182",
+                         orderDate: "2026-09-14", currency: "USD", name: "Uniform polo", brand: "Blauer", size: "L",
+                         quantity: 1, unitPrice: 42, garmentID: "g9", uniformSupplier: true),
+        ]
+        await server.seed(
+            zones: zones, garments: garments,
+            unknownTags: [UnknownTag(uid: "04C7D2E91A5B80", firstSeen: iso(now, hoursAgo: 5), lastSeen: iso(now, hoursAgo: 5),
+                                     station: Station.laundry, count: 1)],
+            cards: cards
+        )
+        return server
+    }
+
+    /// Deterministic 7-byte UIDs.
+    public static func uid(_ index: Int) -> String {
+        String(format: "04A1B2%02X%02X%02X80", (index * 37) & 0xFF, (index * 91 + 13) & 0xFF, (index * 53 + 7) & 0xFF)
+    }
+
+    static func iso(_ now: Date, hoursAgo: Double) -> String {
+        HADate.string(now.addingTimeInterval(-hoursAgo * 3600))
+    }
+
+    // MARK: Swatch photos
+
+    /// A soft "fabric" image in the garment's colours (no real photos ship).
+    public static func swatch(colors: [String], pattern: String, seed: Int, size: Int = 480) -> Data? {
+        let space = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        let rgb = colors.map { rgbComponents(Taxonomy.colorHex($0)) }
+        let base = rgb.first ?? (0.6, 0.6, 0.6)
+        let accent = rgb.count > 1 ? rgb[1] : (base.0 * 0.8, base.1 * 0.8, base.2 * 0.8)
+        let s = CGFloat(size)
+        // Backdrop: linen
+        ctx.setFillColor(CGColor(red: 0.95, green: 0.95, blue: 0.93, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: s, height: s))
+        // Garment silhouette (a folded square with a shadow)
+        let rect = CGRect(x: s * 0.14, y: s * 0.14, width: s * 0.72, height: s * 0.72)
+        ctx.setShadow(offset: CGSize(width: 0, height: -6), blur: 18, color: CGColor(gray: 0, alpha: 0.25))
+        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 26, cornerHeight: 26, transform: nil))
+        ctx.setFillColor(CGColor(red: base.0, green: base.1, blue: base.2, alpha: 1))
+        ctx.fillPath()
+        ctx.setShadow(offset: .zero, blur: 0, color: nil)
+        ctx.saveGState()
+        ctx.addPath(CGPath(roundedRect: rect, cornerWidth: 26, cornerHeight: 26, transform: nil))
+        ctx.clip()
+        ctx.setFillColor(CGColor(red: accent.0, green: accent.1, blue: accent.2, alpha: 0.85))
+        switch pattern {
+        case "striped":
+            for x in stride(from: rect.minX, to: rect.maxX, by: 36) { ctx.fill(CGRect(x: x, y: rect.minY, width: 14, height: rect.height)) }
+        case "plaid", "checked":
+            for x in stride(from: rect.minX, to: rect.maxX, by: 48) { ctx.fill(CGRect(x: x, y: rect.minY, width: 16, height: rect.height)) }
+            for y in stride(from: rect.minY, to: rect.maxY, by: 48) { ctx.fill(CGRect(x: rect.minX, y: y, width: rect.width, height: 16)) }
+        case "floral":
+            var r = UInt64(seed + 7)
+            for _ in 0..<14 {
+                r = r &* 6364136223846793005 &+ 1442695040888963407
+                let x = rect.minX + CGFloat(r % UInt64(rect.width))
+                let y = rect.minY + CGFloat((r >> 16) % UInt64(rect.height))
+                ctx.fillEllipse(in: CGRect(x: x, y: y, width: 26, height: 26))
+            }
+        default:
+            // Knit texture: faint diagonal lines
+            ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.08))
+            ctx.setLineWidth(3)
+            for d in stride(from: -s, to: s, by: 12) {
+                ctx.move(to: CGPoint(x: rect.minX + d, y: rect.minY))
+                ctx.addLine(to: CGPoint(x: rect.minX + d + rect.height, y: rect.maxY))
+            }
+            ctx.strokePath()
+        }
+        // Fold line and collar hint
+        ctx.setStrokeColor(CGColor(gray: 0, alpha: 0.12))
+        ctx.setLineWidth(4)
+        ctx.move(to: CGPoint(x: rect.minX, y: rect.midY))
+        ctx.addLine(to: CGPoint(x: rect.maxX, y: rect.midY))
+        ctx.strokePath()
+        ctx.restoreGState()
+
+        guard let image = ctx.makeImage() else { return nil }
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return data as Data
+    }
+
+    static func rgbComponents(_ hex: String) -> (CGFloat, CGFloat, CGFloat) {
+        let value = UInt32(hex.dropFirst(), radix: 16) ?? 0x9E9E9E
+        return (CGFloat((value >> 16) & 0xFF) / 255, CGFloat((value >> 8) & 0xFF) / 255, CGFloat(value & 0xFF) / 255)
+    }
+}

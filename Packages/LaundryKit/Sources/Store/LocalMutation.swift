@@ -1,0 +1,201 @@
+import Foundation
+import LaundryAPI
+
+/// The records a mutation can touch, as the UI sees them.
+public struct CatalogState: Sendable, Hashable {
+    public var garments: [String: Garment] = [:]
+    public var zones: [String: Zone] = [:]
+    public var unknownTags: [String: UnknownTag] = [:]
+    public var cards: [String: PurchaseCard] = [:]
+
+    public init() {}
+}
+
+/// Optimistic local effect of a queued command: what the server will do,
+/// applied right away so the UI updates offline. Every mutation is
+/// idempotent; the authoritative result replaces it when the server answers.
+public enum LocalMutation {
+    public static func apply(_ command: LaundryCommand, to state: inout CatalogState, now: Date = .now,
+                             photoURL: (String) -> URL? = { _ in nil }) {
+        let p = command.params
+        let id = command.garmentID
+        switch command.name {
+        case "garment/create":
+            guard let id = p["local_id"]?.stringValue else { return }
+            let location = p["location"]?.stringValue
+            var garment = Garment(
+                id: id, uids: [p["uid"]?.stringValue ?? ""], name: p["name"]?.stringValue ?? "",
+                owner: p["owner"]?.stringValue, washBin: p["wash_bin"]?.stringValue ?? "",
+                dryType: p["dry_type"]?.stringValue ?? "", notes: p["notes"]?.stringValue ?? "",
+                created: HADate.string(now)
+            )
+            if let location, !location.isEmpty {
+                let isCloset = Station.closets.contains(location)
+                garment.state = isCloset ? GarmentState.putAway.rawValue : location
+                garment.location = isCloset ? location : Station.laundry
+            }
+            state.garments[id] = garment
+            if let uid = garment.uids.first { state.unknownTags[uid] = nil }
+
+        case "garment/update":
+            guard let id, var g = state.garments[id] else { return }
+            if let v = p["name"]?.stringValue { g.name = v }
+            if p["notes"] != nil { g.notes = p["notes"]?.stringValue ?? "" }
+            if p["owner"] != nil { g.owner = p["owner"]?.stringValue }
+            if let v = p["wash_bin"]?.stringValue { g.washBin = v }
+            if let v = p["dry_type"]?.stringValue { g.dryType = v }
+            if let v = p["add_uid"]?.stringValue, !g.uids.contains(v) { g.uids.append(v) }
+            if let v = p["remove_uid"]?.stringValue, g.uids.count > 1 { g.uids.removeAll { $0 == v } }
+            state.garments[id] = g
+
+        case "garment/delete":
+            if let id { state.garments[id] = nil }
+
+        case "garment/set_location":
+            guard let id, var g = state.garments[id], let loc = p["location"]?.stringValue else { return }
+            if Station.closets.contains(loc) {
+                g.state = GarmentState.putAway.rawValue
+                g.location = loc
+            } else {
+                g.state = loc
+                g.location = Station.laundry
+            }
+            g.lastSeen = LastSeen(time: HADate.string(now), station: nil)
+            g.missing = false
+            state.garments[id] = g
+
+        case "tap":
+            guard let action = p["action"]?.stringValue, let uid = p["uid"]?.stringValue,
+                  var g = state.garments.values.first(where: { $0.uids.contains(uid) }) else { return }
+            let tapAction = TapAction(id: action)
+            let station = "phone:\(p["device_name"]?.stringValue ?? "phone")"
+            switch tapAction.kind {
+            case "put_away":
+                g.state = GarmentState.putAway.rawValue
+                g.location = tapAction.target
+            case "in_wash":
+                g.state = GarmentState.inWash.rawValue
+                g.location = Station.laundry
+            case "drying":
+                g.state = GarmentState.drying.rawValue
+                g.location = Station.laundry
+            default: return
+            }
+            let time = HADate.string(now)
+            g.lastSeen = LastSeen(time: time, station: station)
+            g.missing = false
+            g.recentTaps = Array((g.recentTaps + [RecentTap(time: time, station: station, event: tapAction.kind)]).suffix(10))
+            state.garments[g.id] = g
+
+        case "reassign":
+            let field = p["field"]?.stringValue
+            let to = p["to"]?.stringValue ?? ""
+            for gid in command.garmentIDs {
+                guard var g = state.garments[gid] else { continue }
+                if field == ZoneType.washBin { g.washBin = to } else { g.dryType = to }
+                state.garments[gid] = g
+            }
+
+        case "garment/set_field":
+            let field = p["field"]?.stringValue ?? ""
+            let value = p["value"] ?? .null
+            for gid in command.garmentIDs {
+                guard var g = state.garments[gid] else { continue }
+                setField(&g, field, value)
+                state.garments[gid] = g
+            }
+
+        case "garment/wardrobe":
+            guard let id, var g = state.garments[id] else { return }
+            if p["brand"] != nil { g.brand = p["brand"]?.stringValue }
+            if let v = p["size"] { g.size = v.isNull ? nil : try? v.decode(GarmentSize.self) }
+            if let v = p["purchase"] { g.purchase = v.isNull ? nil : try? v.decode(PurchaseInfo.self) }
+            if let v = p["wear_for"]?.stringValue { g.wearFor = v }
+            if let v = p["uniform"]?.boolValue { g.uniform = v }
+            state.garments[id] = g
+
+        case "garment/describe_fields":
+            guard let id, var g = state.garments[id] else { return }
+            for (field, value) in p["fields"]?.objectValue ?? [:] { setField(&g, field, value) }
+            state.garments[id] = g
+
+        case "garment/reset_field":
+            guard let id, var g = state.garments[id], let field = p["field"]?.stringValue else { return }
+            var d = g.description ?? GarmentDescription()
+            d.set(field, g.descriptionAI[field] ?? .null)
+            g.description = d
+            g.descriptionProvenance[field] = "ai"
+            state.garments[id] = g
+
+        case "photo/remove":
+            guard let id, var g = state.garments[id], let photo = p["photo"]?.stringValue else { return }
+            g.photos.removeAll { $0 == photo }
+            g.photoURLs?.removeAll { $0.name == photo }
+            state.garments[id] = g
+
+        case "photo/reorder":
+            guard let id, var g = state.garments[id] else { return }
+            let order = p["photos"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            guard Set(order) == Set(g.photos) else { return }
+            g.photos = order
+            if let urls = g.photoURLs {
+                g.photoURLs = order.compactMap { name in urls.first { $0.name == name } }
+            }
+            state.garments[id] = g
+
+        case "photo/upload_local":
+            // Queued multipart upload: show the local JPEG until the server has it.
+            guard let id, var g = state.garments[id], let file = p["file"]?.stringValue else { return }
+            let name = "local-\(file)"
+            guard !g.photos.contains(name) else { return }
+            g.photos.append(name)
+            if let url = photoURL(file) {
+                g.photoURLs = (g.photoURLs ?? []) + [PhotoURL(name: name, full: url.absoluteString, thumb: url.absoluteString)]
+            }
+            state.garments[id] = g
+
+        case "unknown/dismiss":
+            if let uid = p["uid"]?.stringValue { state.unknownTags[uid] = nil }
+
+        case "purchases/dismiss":
+            guard let cid = command.cardID, var card = state.cards[cid] else { return }
+            card.status = p["not_clothing"]?.boolValue == true ? "not_clothing" : "dismissed"
+            card.statusChanged = HADate.string(now)
+            state.cards[cid] = card
+
+        case "purchases/restore":
+            guard let cid = command.cardID, var card = state.cards[cid] else { return }
+            card.status = "new"
+            state.cards[cid] = card
+
+        case "purchases/match":
+            guard let cid = command.cardID, var card = state.cards[cid] else { return }
+            card.status = "matched"
+            card.garmentID = id
+            state.cards[cid] = card
+            if let id, var g = state.garments[id] {
+                g.brand = g.brand ?? card.brand
+                g.purchase = PurchaseInfo(store: card.store, purchasedOn: card.orderDate, price: card.unitPrice,
+                                          currency: card.currency, productURL: card.productURL,
+                                          orderRef: card.orderRef, source: "email")
+                state.garments[id] = g
+            }
+
+        default:
+            break  // server-only effects (describe, import, flash…)
+        }
+    }
+
+    static func setField(_ g: inout Garment, _ field: String, _ value: JSONValue) {
+        switch field {
+        case "owner": g.owner = value.stringValue
+        case "wear_for": g.wearFor = value.stringValue ?? "any"
+        case "uniform": g.uniform = value.boolValue ?? false
+        default:
+            var d = g.description ?? GarmentDescription()
+            d.set(field, value)
+            g.description = d
+            g.descriptionProvenance[field] = "user"
+        }
+    }
+}

@@ -1,0 +1,809 @@
+import Foundation
+import HAClient
+import LaundryAPI
+
+/// An in-memory Home Assistant running Laundry Hub v0.2.3, faithful to the
+/// API contract (docs/app-api.md): `rev` on every record, tombstones with a
+/// retention window, `if_rev` conflicts, member permissions and phone taps.
+/// Used by the integration tests and by the app's demo mode.
+public actor FakeHAServer {
+    public struct User: Sendable {
+        public var token: String
+        public var role: Role
+        public var owner: String?
+        public init(token: String, role: Role, owner: String? = nil) {
+            self.token = token
+            self.role = role
+            self.owner = owner
+        }
+    }
+
+    // Records
+    public private(set) var garments: [String: Garment] = [:]
+    public private(set) var zones: [String: Zone] = [:]
+    public private(set) var unknownTags: [String: UnknownTag] = [:]
+    public private(set) var cards: [String: PurchaseCard] = [:]
+    public private(set) var tombstones: [Tombstone] = []
+    public private(set) var rev = 0
+    /// Oldest `since_rev` still answerable; older ones get `{reset: true}`.
+    public var minimumRev = 0
+    public var meta: SnapshotMeta
+    public var apiVersion = 1
+    public var integrationInstalled = true
+    public var capabilities = [Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport,
+                               Capability.aiDescribe, Capability.purchases]
+    public private(set) var photos: [String: Data] = [:]
+    public private(set) var commandLog: [LaundryCommand] = []
+    public var refreshTokens: [String: String] = [:]  // refresh → user token
+    public var authCodes: [String: String] = [:]      // code → user token
+    /// When set, every command fails with this transient error (offline simulation).
+    public var failAllCommands = false
+    private var users: [String: User] = [:]
+    private var subscribers: [UUID: Subscriber] = [:]
+    private var idCounter = 0
+    private var importPreviews: [String: ImportPreview] = [:]
+    private var lastTapEvent: (String, Bool)?
+    private let clock: @Sendable () -> Date
+
+    struct Subscriber {
+        var id: Int
+        var user: User
+        var send: @Sendable (String) -> Void
+    }
+
+    public init(meta: SnapshotMeta = SnapshotMeta(), clock: @escaping @Sendable () -> Date = { .now }) {
+        self.meta = meta
+        self.clock = clock
+        users["admin-token"] = User(token: "admin-token", role: .admin)
+    }
+
+    public func addUser(_ user: User) { users[user.token] = user }
+    public func user(for token: String) -> User? { users[token] }
+
+    public func setFailAll(_ value: Bool) { failAllCommands = value }
+    public func setCapabilities(_ value: [String]) { capabilities = value }
+    public func setAPIVersion(_ value: Int) { apiVersion = value }
+    public func setInstalled(_ value: Bool) { integrationInstalled = value }
+    public func setMinimumRev(_ value: Int) { minimumRev = value }
+    public func setMeta(_ value: SnapshotMeta) { meta = value }
+    public func clearLog() { commandLog.removeAll() }
+    public func registerCode(_ code: String, token: String) { authCodes[code] = token }
+
+    // MARK: Seeding
+
+    public func seed(zones: [Zone], garments: [Garment], unknownTags: [UnknownTag] = [], cards: [PurchaseCard] = []) {
+        for zone in zones { self.zones[zone.id] = bump(zone) }
+        for garment in garments { self.garments[garment.id] = bump(garment) }
+        for tag in unknownTags { self.unknownTags[tag.uid] = bump(tag) }
+        for card in cards { self.cards[card.id] = bump(card) }
+    }
+
+    public func setPhoto(_ name: String, data: Data) { photos[name] = data }
+
+    // MARK: Server-side edits (simulate the panel or a station)
+
+    /// Change a garment as another client would (bumps rev, notifies).
+    public func externalEdit(_ id: String, _ change: @Sendable (inout Garment) -> Void) {
+        guard var garment = garments[id] else { return }
+        change(&garment)
+        garments[id] = bump(garment)
+        broadcastChanged()
+    }
+
+    public func externalDelete(_ id: String) {
+        guard garments.removeValue(forKey: id) != nil else { return }
+        tombstone(id, .garment)
+        broadcastChanged()
+    }
+
+    /// A tap from a station (`esphome.laundry_tap`).
+    public func stationTap(uid: String, station: String) {
+        if let garment = garments.values.first(where: { $0.uids.contains(uid) }) {
+            let action: String
+            if Station.closets.contains(station) {
+                action = "put_away:\(station)"
+            } else {
+                action = garment.state == "in_wash" ? "drying:\(garment.dryType)" : "in_wash:\(garment.washBin)"
+            }
+            _ = try? applyTapAction(garment, action: action, station: station)
+        } else {
+            recordUnknown(uid: uid, station: station)
+        }
+    }
+
+    // MARK: Connections
+
+    func attach(_ send: @escaping @Sendable (String) -> Void) -> FakeSession {
+        FakeSession(server: self, send: send)
+    }
+
+    func addSubscriber(_ key: UUID, id: Int, user: User, send: @escaping @Sendable (String) -> Void) {
+        subscribers[key] = Subscriber(id: id, user: user, send: send)
+    }
+
+    func removeSubscribers(_ keys: Set<UUID>) {
+        for key in keys { subscribers[key] = nil }
+    }
+
+    private func broadcast(_ event: JSONValue, visibleTo owner: String? = nil) {
+        for subscriber in subscribers.values {
+            if subscriber.user.role == .member, let owner, subscriber.user.owner != owner { continue }
+            let message: JSONValue = ["id": .number(Double(subscriber.id)), "type": "event", "event": event]
+            if let data = try? message.data() { subscriber.send(String(decoding: data, as: UTF8.self)) }
+        }
+    }
+
+    private func broadcastChanged() {
+        broadcast(["changed": true, "rev": .number(Double(rev))])
+    }
+
+    // MARK: Revisions
+
+    private func nextRev() -> Int {
+        rev += 1
+        return rev
+    }
+
+    private func bump(_ garment: Garment) -> Garment {
+        var copy = garment
+        copy.rev = nextRev()
+        copy.updatedAt = HADate.string(clock())
+        copy.missing = isMissing(copy)
+        return copy
+    }
+
+    private func bump(_ zone: Zone) -> Zone {
+        var copy = zone
+        copy.rev = nextRev()
+        return copy
+    }
+
+    private func bump(_ tag: UnknownTag) -> UnknownTag {
+        var copy = tag
+        copy.rev = nextRev()
+        return copy
+    }
+
+    private func bump(_ card: PurchaseCard) -> PurchaseCard {
+        var copy = card
+        copy.rev = nextRev()
+        return copy
+    }
+
+    private func tombstone(_ id: String, _ kind: RecordKind) {
+        tombstones.append(Tombstone(id: id, kind: kind, rev: nextRev()))
+    }
+
+    private func isMissing(_ garment: Garment) -> Bool {
+        let reference = HADate.parse(garment.lastSeen?.time) ?? HADate.parse(garment.created) ?? clock()
+        return clock().timeIntervalSince(reference) >= Double(meta.missingAfterDays) * 86_400
+    }
+
+    // MARK: Command handling
+
+    struct Failure: Error {
+        var code: String
+        var message: String
+        var current: JSONValue?
+        var kind: String?
+        var recordID: String?
+    }
+
+    /// Bulk `if_revs: {garment_id: rev}` and card `if_rev`.
+    private func checkIfRevs(_ command: LaundryCommand) throws {
+        if let revs = command.params["if_revs"]?.objectValue {
+            for (id, value) in revs {
+                if let garment = garments[id], let expected = value.intValue, expected != garment.rev {
+                    throw Failure(code: "conflict", message: "\(garment.name) changed on Home Assistant",
+                                  current: try JSONValue.from(view(garment)), kind: "garment", recordID: id)
+                }
+            }
+        }
+        if command.garmentID == nil, let cardID = command.cardID, let ifRev = command.ifRev,
+           let card = cards[cardID], card.rev != ifRev {
+            throw Failure(code: "conflict", message: "That purchase changed on Home Assistant",
+                          current: try JSONValue.from(signedCard(card)), kind: "purchase", recordID: cardID)
+        }
+    }
+
+    func handle(_ command: LaundryCommand, user: User) throws -> JSONValue {
+        lastTapEvent = nil
+        commandLog.append(command)
+        if failAllCommands { throw Failure(code: "unavailable", message: "simulated outage") }
+        guard integrationInstalled else {
+            throw Failure(code: "unknown_command", message: "Unknown command.")
+        }
+        let p = command.params
+        switch command.name {
+        case "api_info":
+            return [
+                "api_version": .number(Double(apiVersion)),
+                "integration_version": "0.2.3",
+                "wardrobe_enabled": .bool(meta.wardrobe.enabled),
+                "capabilities": JSONValue(capabilities),
+                "role": .string(user.role.rawValue),
+                "owner": JSONValue(user.owner),
+                "app_access": "household",
+                "rev": .number(Double(rev)),
+            ]
+        case "data": return try snapshotJSON(for: user)
+        case "changes": return try changesJSON(since: p["since_rev"]?.intValue ?? 0, for: user)
+        case "tap": return try tap(p, user: user)
+        case "photo/url":
+            let garment = try visibleGarment(p, user)
+            let name = p["filename"]?.stringValue ?? ""
+            guard garment.photos.contains(name) else { throw Failure(code: "unknown_photo", message: "No such photo") }
+            let file = p["size"]?.stringValue == "full" ? name : thumbName(name)
+            return ["url": .string(signed(file)), "expires_in": 86400]
+        default:
+            break
+        }
+
+        // Policy check (access.py): one table for every command.
+        let permissions = Permissions(role: user.role, owner: user.owner, capabilities: capabilities,
+                                      wardrobeEnabled: meta.wardrobe.enabled)
+        let target = command.garmentID.flatMap { garments[$0] }
+        guard permissions.allows(command, garment: target) else {
+            throw Failure(code: "unauthorized", message: "Unauthorized")
+        }
+        try checkIfRevs(command)
+
+        // Everything below writes.
+        switch command.name {
+        case "garment/create":
+            try requireAdmin(user)
+            let uid = p["uid"]?.stringValue ?? ""
+            guard !garments.values.contains(where: { $0.uids.contains(uid) }) else {
+                throw Failure(code: "duplicate_uid", message: "Tag \(uid) already belongs to a garment")
+            }
+            let location = p["location"]?.stringValue
+            idCounter += 1
+            var garment = Garment(
+                id: "g\(rev + 1000 + idCounter)", uids: [uid], name: p["name"]?.stringValue ?? "Garment",
+                owner: p["owner"]?.stringValue, washBin: p["wash_bin"]?.stringValue ?? "",
+                dryType: p["dry_type"]?.stringValue ?? "", notes: p["notes"]?.stringValue ?? "",
+                created: HADate.string(clock())
+            )
+            if let location, !location.isEmpty {
+                garment.state = Station.closets.contains(location) ? "put_away" : location
+                garment.location = Station.closets.contains(location) ? location : Station.laundry
+            }
+            garment.needsReview = meta.wardrobe.enabled
+            garment = bump(garment)
+            garments[garment.id] = garment
+            if unknownTags.removeValue(forKey: uid) != nil { tombstone(uid, .unknownTag) }
+            broadcastChanged()
+            return try JSONValue.from(view(garment))
+
+        case "garment/update":
+            var garment = try writableGarment(p, user)
+            for key in ["owner", "wash_bin", "dry_type", "add_uid", "remove_uid"] where p[key] != nil {
+                try requireAdmin(user)
+            }
+            if let name = p["name"]?.stringValue {
+                guard !name.trimmingCharacters(in: .whitespaces).isEmpty else {
+                    throw Failure(code: "invalid_name", message: "Name can't be empty")
+                }
+                garment.name = name
+            }
+            if p["notes"] != nil { garment.notes = p["notes"]?.stringValue ?? "" }
+            if p["owner"] != nil { garment.owner = p["owner"]?.stringValue }
+            if let bin = p["wash_bin"]?.stringValue { garment.washBin = bin }
+            if let dry = p["dry_type"]?.stringValue { garment.dryType = dry }
+            if let uid = p["add_uid"]?.stringValue, !garment.uids.contains(uid) { garment.uids.append(uid) }
+            if let uid = p["remove_uid"]?.stringValue {
+                guard garment.uids.count > 1 else { throw Failure(code: "last_tag", message: "Tag \(uid) is the garment's only tag") }
+                garment.uids.removeAll { $0 == uid }
+            }
+            return try save(garment)
+
+        case "garment/delete":
+            try requireAdmin(user)
+            let garment = try writableGarment(p, user)
+            garments[garment.id] = nil
+            tombstone(garment.id, .garment)
+            broadcastChanged()
+            return ["garment_id": .string(garment.id)]
+
+        case "garment/set_location":
+            try requireAdmin(user)
+            var garment = try writableGarment(p, user)
+            let location = p["location"]?.stringValue ?? ""
+            if Station.closets.contains(location) {
+                garment.state = "put_away"
+                garment.location = location
+            } else if location == "in_wash" || location == "drying" {
+                garment.state = location
+                garment.location = Station.laundry
+            } else {
+                throw Failure(code: "invalid_location", message: "Invalid location: \(location)")
+            }
+            garment.lastSeen = LastSeen(time: HADate.string(clock()), station: nil)
+            return try save(garment)
+
+        case "reassign":
+            try requireAdmin(user)
+            let field = p["field"]?.stringValue ?? ""
+            let to = p["to"]?.stringValue ?? ""
+            let ids = p["garment_ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            var moved = 0
+            for id in ids {
+                guard var garment = garments[id] else { continue }
+                if field == "wash_bin" { garment.washBin = to } else { garment.dryType = to }
+                garments[id] = bump(garment)
+                moved += 1
+            }
+            broadcastChanged()
+            return ["moved": .number(Double(moved))]
+
+        case "garment/wardrobe":
+            var garment = try writableGarment(p, user)
+            for key in ["brand", "purchase", "uniform"] where p[key] != nil { try requireAdmin(user) }
+            if p["brand"] != nil { garment.brand = p["brand"]?.stringValue }
+            if let size = p["size"] { garment.size = size.isNull ? nil : try size.decode(GarmentSize.self) }
+            if let purchase = p["purchase"] { garment.purchase = purchase.isNull ? nil : try purchase.decode(PurchaseInfo.self) }
+            if let wearFor = p["wear_for"]?.stringValue { garment.wearFor = wearFor }
+            if let uniform = p["uniform"]?.boolValue { garment.uniform = uniform }
+            return try save(garment)
+
+        case "garment/describe_fields":
+            var garment = try writableGarment(p, user)
+            var description = garment.description ?? GarmentDescription()
+            for (field, value) in p["fields"]?.objectValue ?? [:] {
+                description.set(field, value)
+                garment.descriptionProvenance[field] = "user"
+            }
+            garment.description = description
+            garment.needsReview = needsReview(garment)
+            return try save(garment)
+
+        case "garment/reset_field":
+            var garment = try writableGarment(p, user)
+            let field = p["field"]?.stringValue ?? ""
+            var description = garment.description ?? GarmentDescription()
+            description.set(field, garment.descriptionAI[field] ?? .null)
+            garment.description = description
+            garment.descriptionProvenance[field] = "ai"
+            return try save(garment)
+
+        case "garment/describe":
+            var garment = try writableGarment(p, user)
+            guard capabilities.contains(Capability.aiDescribe) else {
+                throw Failure(code: "ai_not_configured", message: "Choose an AI Task entity first")
+            }
+            guard !garment.photos.isEmpty else { throw Failure(code: "no_photos", message: "Add a photo first") }
+            var description = garment.description ?? GarmentDescription()
+            let ai: [String: JSONValue] = ["type": "top", "pattern": "solid", "formality": 2, "warmth": 3,
+                                           "summary": "A comfortable everyday piece."]
+            for (field, value) in ai where !garment.isLocked(field) {
+                description.set(field, value)
+                garment.descriptionProvenance[field] = "ai"
+                garment.descriptionConfidence[field] = 0.9
+            }
+            garment.descriptionAI.merge(ai) { _, new in new }
+            garment.description = description
+            garment.descriptionModel = "ai_task.demo"
+            garment.descriptionUpdated = HADate.string(clock())
+            garment.needsReview = needsReview(garment)
+            return try save(garment)
+
+        case "garment/set_field":
+            try requireAdmin(user)
+            let ids = p["garment_ids"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            let field = p["field"]?.stringValue ?? ""
+            let value = p["value"] ?? .null
+            var updated = 0
+            for id in ids {
+                guard var garment = garments[id] else { continue }
+                switch field {
+                case "owner": garment.owner = value.stringValue
+                case "wear_for": garment.wearFor = value.stringValue ?? "any"
+                case "uniform": garment.uniform = value.boolValue ?? false
+                default:
+                    var description = garment.description ?? GarmentDescription()
+                    description.set(field, value)
+                    garment.description = description
+                    garment.descriptionProvenance[field] = "user"
+                }
+                garments[id] = bump(garment)
+                updated += 1
+            }
+            broadcastChanged()
+            return ["updated": .number(Double(updated))]
+
+        case "photo/remove":
+            var garment = try writableGarment(p, user)
+            garment.photos.removeAll { $0 == p["photo"]?.stringValue }
+            return try save(garment)
+
+        case "photo/reorder":
+            var garment = try writableGarment(p, user)
+            let order = p["photos"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            guard Set(order) == Set(garment.photos) else { throw Failure(code: "invalid_photos", message: "Photos don't match") }
+            garment.photos = order
+            return try save(garment)
+
+        case "import_product_url":
+            try requireAdmin(user)
+            idCounter += 1
+            let preview = ImportPreview(
+                token: "imp\(idCounter)", name: "Merino crew sweater", brand: "Northfold",
+                size: GarmentSize(label: "M", system: "other"),
+                purchase: PurchaseInfo(store: "Northfold", price: 89, currency: "USD",
+                                       productURL: p["url"]?.stringValue, source: "url"),
+                colors: [NamedColor(name: "navy", hex: "#1E2A5A")], material: ["wool"],
+                productTitle: "Merino crew sweater", images: []
+            )
+            importPreviews[preview.token] = preview
+            return try JSONValue.from(preview)
+
+        case "import/apply":
+            var garment = try writableGarment(p, user)
+            guard let preview = importPreviews[p["token"]?.stringValue ?? ""] else {
+                throw Failure(code: "import_expired", message: "That preview expired. Import the link again.")
+            }
+            let fields = p["fields"]?.arrayValue?.compactMap(\.stringValue) ?? preview.availableFields
+            if fields.contains("name"), let name = preview.name { garment.name = name }
+            if fields.contains("brand") { garment.brand = preview.brand }
+            if fields.contains("size") { garment.size = preview.size }
+            if fields.contains("purchase") { garment.purchase = preview.purchase }
+            var description = garment.description ?? GarmentDescription()
+            if fields.contains("colors") { description.colors = preview.colors }
+            if fields.contains("material") { description.material = preview.material }
+            garment.description = description
+            return try save(garment)
+
+        case "unknown/dismiss":
+            try requireAdmin(user)
+            let uid = p["uid"]?.stringValue ?? ""
+            if unknownTags.removeValue(forKey: uid) != nil { tombstone(uid, .unknownTag) }
+            broadcastChanged()
+            return .null
+
+        case "zone/flash":
+            try requireAdmin(user)
+            return ["flashed": .bool(zones[p["zone_id"]?.stringValue ?? ""]?.lightEntity != nil)]
+
+        case "owner/update":
+            try requireAdmin(user)
+            let settings = OwnerSettings(workLabel: p["work_label"]?.stringValue ?? "Work")
+            meta.owners[p["owner"]?.stringValue ?? ""] = settings
+            broadcastChanged()
+            return try JSONValue.from(settings)
+
+        case "purchases/suggest":
+            try requireAdmin(user)
+            return ["cards": try JSONValue.from(cards.values.filter(\.isWaiting).sorted { $0.id < $1.id })]
+
+        case "purchases/match":
+            try requireAdmin(user)
+            guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
+            var garment = try writableGarment(p, user)
+            garment.brand = garment.brand ?? card.brand
+            garment.purchase = PurchaseInfo(store: card.store, purchasedOn: card.orderDate, price: card.unitPrice,
+                                            currency: card.currency, productURL: card.productURL,
+                                            orderRef: card.orderRef, source: "email")
+            card.status = "matched"
+            card.garmentID = garment.id
+            card.statusChanged = HADate.string(clock())
+            cards[card.id] = bump(card)
+            return try save(garment)
+
+        case "purchases/dismiss":
+            try requireAdmin(user)
+            guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
+            card.status = p["not_clothing"]?.boolValue == true ? "not_clothing" : "dismissed"
+            card.statusChanged = HADate.string(clock())
+            card = bump(card)
+            cards[card.id] = card
+            broadcastChanged()
+            return try JSONValue.from(card)
+
+        case "purchases/restore":
+            try requireAdmin(user)
+            guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
+            card.status = "new"
+            card.statusChanged = HADate.string(clock())
+            card = bump(card)
+            cards[card.id] = card
+            broadcastChanged()
+            return try JSONValue.from(card)
+
+        case "purchases/uniform":
+            try requireAdmin(user)
+            let key = p["store_key"]?.stringValue ?? ""
+            var count = 0
+            if p["accept"]?.boolValue ?? true {
+                for card in cards.values where card.status == "matched" && card.storeKey == key {
+                    if var garment = card.garmentID.flatMap({ garments[$0] }), !garment.uniform {
+                        garment.uniform = true
+                        garment.wearFor = "work"
+                        garments[garment.id] = bump(garment)
+                        count += 1
+                    }
+                }
+            }
+            meta.purchases?.uniformOffers.removeAll { $0.storeKey == key }
+            broadcastChanged()
+            return ["updated": .number(Double(count))]
+
+        case "purchases/check":
+            try requireAdmin(user)
+            meta.purchases?.lastCheck = HADate.string(clock())
+            return ["new_cards": 0, "updated_cards": 0]
+
+        default:
+            throw Failure(code: "unknown_command", message: "Unknown command.")
+        }
+    }
+
+    // MARK: Helpers
+
+    private func requireAdmin(_ user: User) throws {
+        guard user.role == .admin else { throw Failure(code: "unauthorized", message: "Unauthorized") }
+    }
+
+    private func canSee(_ garment: Garment, _ user: User) -> Bool {
+        user.role == .admin || (user.owner != nil && garment.owner == user.owner)
+    }
+
+    private func visibleGarment(_ p: [String: JSONValue], _ user: User) throws -> Garment {
+        guard let id = p["garment_id"]?.stringValue,
+              let garment = garments[id] ?? garments.values.first(where: { $0.name == id })
+        else { throw Failure(code: "garment_not_found", message: "Garment not found") }
+        guard canSee(garment, user) else { throw Failure(code: "unauthorized", message: "Unauthorized") }
+        return garment
+    }
+
+    /// Visible, and `if_rev` (when sent) still matches.
+    private func writableGarment(_ p: [String: JSONValue], _ user: User) throws -> Garment {
+        let garment = try visibleGarment(p, user)
+        if let ifRev = p["if_rev"]?.intValue, ifRev != garment.rev {
+            throw Failure(code: "conflict", message: "\(garment.name) changed on Home Assistant",
+                          current: try JSONValue.from(view(garment)), kind: "garment", recordID: garment.id)
+        }
+        return garment
+    }
+
+    private func save(_ garment: Garment) throws -> JSONValue {
+        let saved = bump(garment)
+        garments[saved.id] = saved
+        broadcastChanged()
+        return try JSONValue.from(view(saved))
+    }
+
+    private func needsReview(_ garment: Garment) -> Bool {
+        guard let d = garment.description else { return true }
+        return d.type == nil || d.colors?.isEmpty != false
+    }
+
+    private func thumbName(_ name: String) -> String {
+        let stem = name.split(separator: ".").dropLast().joined(separator: ".")
+        return "\(stem).thumb.jpg"
+    }
+
+    private func signed(_ name: String) -> String { "/api/laundry_hub/photos/\(name)?authSig=fake" }
+
+    private func view(_ garment: Garment) -> Garment {
+        var copy = garment
+        copy.missing = isMissing(garment)
+        copy.photoURLs = garment.photos.map { PhotoURL(name: $0, full: signed($0), thumb: signed(thumbName($0))) }
+        return copy
+    }
+
+    private func signedCard(_ card: PurchaseCard) -> PurchaseCard {
+        var copy = card
+        copy.photoURLs = card.photos.map { PhotoURL(name: $0, full: signed($0), thumb: signed(thumbName($0))) }
+        return copy
+    }
+
+    func snapshotJSON(for user: User) throws -> JSONValue {
+        let visible = garments.values.filter { canSee($0, user) }.sorted { $0.id < $1.id }.map(view)
+        var meta = meta
+        if user.role == .admin, var purchases = meta.purchases {
+            purchases.cards = cards.values.filter(\.isWaiting).sorted { $0.id < $1.id }.map(signedCard)
+            purchases.archived = cards.values.filter(\.isArchived).sorted { $0.id < $1.id }.map(signedCard)
+            purchases.newCards = purchases.cards.count
+            meta.purchases = purchases
+        } else if user.role == .member {
+            let own = Set(visible.map(\.id))
+            meta.purchases = meta.purchases.map { status in
+                PurchasesInfo(connected: status.connected,
+                              mine: cards.values.filter { $0.status == "matched" && own.contains($0.garmentID ?? "") }
+                                  .sorted { $0.id < $1.id }.map(signedCard))
+            }
+            meta.owners = meta.owners.filter { $0.key == user.owner }
+            meta.lastUnknown = nil
+        }
+        meta.role = user.role
+        let snapshot = Snapshot(
+            rev: rev, garments: visible,
+            washBins: zones.values.filter { $0.type == ZoneType.washBin }.sorted { $0.order < $1.order },
+            dryTypes: zones.values.filter { $0.type == ZoneType.dryType }.sorted { $0.order < $1.order },
+            unknownTags: user.role == .admin ? unknownTags.values.sorted { ($0.lastSeen ?? "") > ($1.lastSeen ?? "") } : [],
+            meta: meta
+        )
+        return try JSONValue.from(snapshot)
+    }
+
+    func changesJSON(since: Int, for user: User) throws -> JSONValue {
+        if since < minimumRev || since > rev { return ["reset": true, "rev": .number(Double(rev))] }
+        let isAdmin = user.role == .admin
+        let changes = Changes(
+            rev: rev,
+            garments: garments.values.filter { ($0.rev ?? 0) > since && canSee($0, user) }.map(view),
+            zones: zones.values.filter { ($0.rev ?? 0) > since },
+            unknownTags: isAdmin ? unknownTags.values.filter { ($0.rev ?? 0) > since } : [],
+            purchaseCards: isAdmin ? cards.values.filter { ($0.rev ?? 0) > since }.map(signedCard) : [],
+            tombstones: tombstones.filter { $0.rev > since && (isAdmin || $0.kind != .unknownTag) }
+                + (isAdmin ? [] : garments.values.filter { ($0.rev ?? 0) > since && !canSee($0, user) }
+                    .map { Tombstone(id: $0.id, kind: .garment, rev: $0.rev ?? 0) })
+        )
+        return try JSONValue.from(changes)
+    }
+
+    private func availableActions(_ garment: Garment) -> [TapAction] {
+        var actions: [TapAction] = []
+        for closet in Station.closets where !(garment.state == "put_away" && garment.location == closet) {
+            actions.append(TapAction(id: "put_away:\(closet)"))
+        }
+        if garment.state != "in_wash" { actions.append(TapAction(id: "in_wash:\(garment.washBin)")) }
+        if garment.state != "drying" { actions.append(TapAction(id: "drying:\(garment.dryType)")) }
+        return actions
+    }
+
+    private func recordUnknown(uid: String, station: String) {
+        let now = HADate.string(clock())
+        var tag = unknownTags[uid] ?? UnknownTag(uid: uid, firstSeen: now, count: 0)
+        tag.lastSeen = now
+        tag.station = station
+        tag.count += 1
+        unknownTags[uid] = bump(tag)
+        meta.lastUnknown = ["uid": .string(uid), "station": .string(station), "time": .string(now)]
+        broadcast(["tap": ["event_type": "unknown", "uid": .string(uid), "station": .string(station),
+                           "time": .string(now)], "rev": .number(Double(rev))])
+        broadcastChanged()
+    }
+
+    @discardableResult
+    private func applyTapAction(_ garment: Garment, action: String, station: String) throws -> Garment {
+        var g = garment
+        let parts = action.split(separator: ":", maxSplits: 1).map(String.init)
+        let kind = parts.first ?? ""
+        let target = parts.count > 1 ? parts[1] : nil
+        let event: String
+        switch kind {
+        case "put_away":
+            guard let target, Station.closets.contains(target) else { throw Failure(code: "invalid_action", message: "Unknown closet") }
+            g.state = "put_away"
+            g.location = target
+            event = "put_away"
+        case "in_wash":
+            g.state = "in_wash"
+            g.location = Station.laundry
+            if let target, zones[target]?.type == ZoneType.washBin { g.washBin = target }
+            g.lastLaundryTap = HADate.string(clock())
+            event = "in_wash"
+        case "drying":
+            g.state = "drying"
+            g.location = Station.laundry
+            if let target, zones[target]?.type == ZoneType.dryType { g.dryType = target }
+            g.lastLaundryTap = HADate.string(clock())
+            event = "drying"
+        default:
+            throw Failure(code: "invalid_action", message: "Unknown action \(action)")
+        }
+        let now = HADate.string(clock())
+        let isRepeat = g.state == garment.state && g.location == garment.location
+        lastTapEvent = (event, isRepeat)
+        g.lastSeen = LastSeen(time: now, station: station)
+        g.recentTaps = Array((g.recentTaps + [RecentTap(time: now, station: station, event: event, mode: "auto")]).suffix(10))
+        g = bump(g)
+        garments[g.id] = g
+        let zoneName = kind == "in_wash" ? zones[g.washBin]?.name : kind == "drying" ? zones[g.dryType]?.name : nil
+        broadcast(["tap": ["event_type": .string(event), "garment_id": .string(g.id), "name": .string(g.name),
+                           "uid": JSONValue(g.uids.first), "station": .string(station), "zone": JSONValue(zoneName),
+                           "time": .string(now)], "rev": .number(Double(rev))], visibleTo: g.owner)
+        broadcastChanged()
+        return g
+    }
+
+    private func tap(_ p: [String: JSONValue], user: User) throws -> JSONValue {
+        guard capabilities.contains(Capability.phoneTap) else {
+            throw Failure(code: "unknown_command", message: "Unknown command.")
+        }
+        let uid = p["uid"]?.stringValue ?? ""
+        let device = p["device_name"]?.stringValue ?? "iPhone"
+        let station = "phone:\(device)"
+        guard let garment = garments.values.first(where: { $0.uids.contains(uid) }) else {
+            if p["action"] != nil { throw Failure(code: "tag_not_enrolled", message: "That tag isn't on a garment yet") }
+            recordUnknown(uid: uid, station: station)
+            return ["known": false, "uid": .string(uid), "rev": .number(Double(rev))]
+        }
+        guard canSee(garment, user) else { throw Failure(code: "unauthorized", message: "Unauthorized") }
+        if let action = p["action"]?.stringValue {
+            if let ifRev = p["if_rev"]?.intValue, ifRev != garment.rev {
+                throw Failure(code: "conflict", message: "\(garment.name) changed on Home Assistant",
+                              current: try JSONValue.from(view(garment)), kind: "garment", recordID: garment.id)
+            }
+            guard availableActions(garment).contains(where: { $0.id == action }) else {
+                throw Failure(code: "invalid_action", message: "\(action) isn't possible for this garment")
+            }
+            let updated = try applyTapAction(garment, action: action, station: station)
+            return ["uid": .string(uid), "known": true, "garment": try JSONValue.from(view(updated)),
+                    "available_actions": JSONValue(availableActions(updated).map(\.id)), "applied": .string(action),
+                    "event_type": JSONValue(lastTapEvent?.0), "repeat": .bool(lastTapEvent?.1 ?? false),
+                    "rev": .number(Double(rev))]
+        }
+        return ["uid": .string(uid), "known": true, "garment": try JSONValue.from(view(garment)),
+                "available_actions": JSONValue(availableActions(garment).map(\.id)), "rev": .number(Double(rev))]
+    }
+
+    // MARK: HTTP
+
+    func http(_ request: URLRequest) -> (Int, Data) {
+        guard let url = request.url else { return (400, Data()) }
+        let path = url.path
+        if path.hasSuffix("/auth/token") {
+            let form = Self.parseForm(request.httpBody ?? Data())
+            switch form["grant_type"] {
+            case "authorization_code":
+                guard let token = authCodes.removeValue(forKey: form["code"] ?? "") else {
+                    return (400, Data(#"{"error":"invalid_request","error_description":"Invalid code"}"#.utf8))
+                }
+                let refresh = "refresh-\(token)"
+                refreshTokens[refresh] = token
+                return (200, Data(#"{"access_token":"\#(token)","refresh_token":"\#(refresh)","expires_in":1800,"token_type":"Bearer"}"#.utf8))
+            case "refresh_token":
+                guard let token = refreshTokens[form["refresh_token"] ?? ""] else {
+                    return (400, Data(#"{"error":"invalid_grant"}"#.utf8))
+                }
+                return (200, Data(#"{"access_token":"\#(token)","expires_in":1800,"token_type":"Bearer"}"#.utf8))
+            default:
+                return (400, Data(#"{"error":"unsupported_grant_type"}"#.utf8))
+            }
+        }
+        if path.hasSuffix("/manifest.json") { return (200, Data("{}".utf8)) }
+        if path.hasSuffix("/api/laundry_hub/photos"), request.httpMethod == "POST" {
+            let token = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "") ?? ""
+            guard let user = users[token] else { return (401, Data(#"{"message":"Unauthorized"}"#.utf8)) }
+            let body = request.httpBody ?? Data()
+            guard let id = Self.multipartField("garment_id", in: body), var garment = garments[id] else {
+                return (400, Data(#"{"message":"Send garment_id and file"}"#.utf8))
+            }
+            guard canSee(garment, user) else { return (401, Data(#"{"message":"Unauthorized"}"#.utf8)) }
+            idCounter += 1
+            let name = "p\(idCounter).jpg"
+            photos[name] = body
+            photos[thumbName(name)] = body
+            garment.photos.append(name)
+            let saved = bump(garment)
+            garments[id] = saved
+            broadcastChanged()
+            let data = (try? JSONValue.from(view(saved)).data()) ?? Data()
+            return (200, data)
+        }
+        if path.contains("/api/laundry_hub/photos/") {
+            let name = url.lastPathComponent
+            if let data = photos[name] { return (200, data) }
+            return (404, Data())
+        }
+        return (404, Data())
+    }
+
+    static func parseForm(_ data: Data) -> [String: String] {
+        var out: [String: String] = [:]
+        for pair in String(decoding: data, as: UTF8.self).split(separator: "&") {
+            let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
+            guard parts.count == 2 else { continue }
+            out[parts[0]] = parts[1].removingPercentEncoding ?? parts[1]
+        }
+        return out
+    }
+
+    static func multipartField(_ name: String, in body: Data) -> String? {
+        let text = String(decoding: body.prefix(4096), as: UTF8.self)
+        guard let range = text.range(of: "name=\"\(name)\"\r\n\r\n") else { return nil }
+        return text[range.upperBound...].components(separatedBy: "\r\n").first
+    }
+}

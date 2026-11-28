@@ -1,0 +1,391 @@
+import Foundation
+import LaundryAPI
+import Observation
+import SwiftData
+
+/// A non-blocking message at the top of the app.
+public struct Banner: Identifiable, Sendable, Hashable {
+    public enum Kind: Sendable, Hashable {
+        /// "Changed on Home Assistant — your edit to X wasn't applied" (Re-apply / Dismiss).
+        case conflict(command: LaundryCommand, kind: OutboxKind)
+        case expiredTaps
+        case error
+        case info
+    }
+
+    public var id = UUID()
+    public var kind: Kind
+    public var message: String
+
+    public init(kind: Kind, message: String) {
+        self.kind = kind
+        self.message = message
+    }
+}
+
+/// The offline-first catalog every screen reads. Server truth lives in
+/// SwiftData (`CachedRecord`); pending outbox writes are replayed on top in
+/// memory, so dropping or losing one simply reverts to the server's version.
+@MainActor
+@Observable
+public final class LaundryStore {
+    public private(set) var state = CatalogState()
+    public private(set) var meta = SnapshotMeta()
+    public private(set) var rev: Int?
+    public private(set) var lastSync: Date?
+    public private(set) var apiInfo: APIInfo?
+    public private(set) var outboxCount = 0
+    public var banners: [Banner] = []
+    /// Live taps from `subscribe` (newest first), for Add and the scan sheet.
+    public private(set) var liveTaps: [LiveTap] = []
+
+    @ObservationIgnored let context: ModelContext
+    @ObservationIgnored private var server = CatalogState()
+    @ObservationIgnored public var photoURLForOutboxFile: (String) -> URL? = { _ in nil }
+    @ObservationIgnored public var onChange: (@MainActor (LaundryStore) -> Void)?
+
+    public init(container: ModelContainer) {
+        context = ModelContext(container)
+        context.autosaveEnabled = false
+        load()
+    }
+
+    // MARK: Derived
+
+    public var permissions: Permissions {
+        apiInfo.map(Permissions.init) ?? Permissions(role: meta.role ?? .admin, owner: nil, capabilities: [],
+                                                     wardrobeEnabled: meta.wardrobe.enabled)
+    }
+
+    public var hasData: Bool { rev != nil }
+    public var wardrobeEnabled: Bool { meta.wardrobe.enabled }
+    public var taxonomy: Taxonomy { meta.taxonomy ?? .standard }
+
+    /// Garments visible to this user (members: their owner's only).
+    public var garments: [Garment] {
+        let permissions = permissions
+        return state.garments.values.filter { permissions.canSee($0) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    public var activeGarments: [Garment] { garments.filter(\.isActive) }
+
+    public func garment(_ id: String) -> Garment? { state.garments[id] }
+    public func garment(uid: String) -> Garment? { state.garments.values.first { $0.uids.contains(uid) } }
+
+    public var washBins: [Zone] {
+        state.zones.values.filter { $0.type == ZoneType.washBin }.sorted { ($0.order, $0.name) < ($1.order, $1.name) }
+    }
+
+    public var dryTypes: [Zone] {
+        state.zones.values.filter { $0.type == ZoneType.dryType }.sorted { ($0.order, $0.name) < ($1.order, $1.name) }
+    }
+
+    public func zone(_ id: String) -> Zone? { state.zones[id] }
+    public func zoneName(_ id: String) -> String { state.zones[id]?.name ?? "—" }
+
+    public func personName(_ entityID: String?) -> String {
+        guard let entityID else { return "No owner" }
+        return meta.persons.first { $0.entityID == entityID }?.name
+            ?? entityID.replacingOccurrences(of: "person.", with: "").capitalized
+    }
+
+    public var unknownTags: [UnknownTag] {
+        state.unknownTags.values.sorted { ($0.lastSeen ?? "") > ($1.lastSeen ?? "") }
+    }
+
+    public var waitingCards: [PurchaseCard] {
+        state.cards.values.filter(\.isWaiting).sorted { ($0.orderDate ?? $0.created ?? "") > ($1.orderDate ?? $1.created ?? "") }
+    }
+
+    public var archivedCards: [PurchaseCard] {
+        state.cards.values.filter(\.isArchived).sorted { ($0.statusChanged ?? "") > ($1.statusChanged ?? "") }
+    }
+
+    public var query: ClosetQuery {
+        let zones = state.zones
+        let persons = meta.persons
+        return ClosetQuery(
+            garments: garments,
+            zoneName: { zones[$0]?.name ?? "" },
+            personName: { id in persons.first { $0.entityID == id }?.name ?? id ?? "" }
+        )
+    }
+
+    public func workLabel(for owner: String?) -> String {
+        owner.flatMap { meta.owners[$0]?.workLabel } ?? "Work"
+    }
+
+    // MARK: Loading
+
+    private func load() {
+        let records = (try? context.fetch(FetchDescriptor<CachedRecord>())) ?? []
+        var loaded = CatalogState()
+        for record in records {
+            switch RecordKind(rawValue: record.kind) {
+            case .garment: if let g = try? JSONDecoder.laundry.decode(Garment.self, from: record.json) { loaded.garments[g.id] = g }
+            case .zone: if let z = try? JSONDecoder.laundry.decode(Zone.self, from: record.json) { loaded.zones[z.id] = z }
+            case .unknownTag: if let t = try? JSONDecoder.laundry.decode(UnknownTag.self, from: record.json) { loaded.unknownTags[t.uid] = t }
+            case .purchaseCard: if let c = try? JSONDecoder.laundry.decode(PurchaseCard.self, from: record.json) { loaded.cards[c.id] = c }
+            case nil: break
+            }
+        }
+        server = loaded
+        if let row = metaRow(create: false) {
+            rev = row.rev
+            lastSync = row.lastSync
+            meta = row.meta.flatMap { try? JSONDecoder.laundry.decode(SnapshotMeta.self, from: $0) } ?? SnapshotMeta()
+            apiInfo = row.apiInfo.flatMap { try? JSONDecoder.laundry.decode(APIInfo.self, from: $0) }
+        }
+        recompute()
+    }
+
+    private func metaRow(create: Bool) -> SyncMetaRecord? {
+        if let row = try? context.fetch(FetchDescriptor<SyncMetaRecord>()).first { return row }
+        guard create else { return nil }
+        let row = SyncMetaRecord()
+        context.insert(row)
+        return row
+    }
+
+    // MARK: Server truth
+
+    public func setAPIInfo(_ info: APIInfo) {
+        apiInfo = info
+        metaRow(create: true)?.apiInfo = try? JSONEncoder.laundry.encode(info)
+        save()
+        recompute()
+    }
+
+    /// Replace everything with a full `data` snapshot.
+    public func replaceAll(with snapshot: Snapshot, now: Date = .now) {
+        try? context.delete(model: CachedRecord.self)
+        server = CatalogState()
+        for g in snapshot.garments { write(g) }
+        for z in snapshot.washBins + snapshot.dryTypes { write(z) }
+        for t in snapshot.unknownTags { write(t) }
+        var meta = snapshot.meta
+        if let purchases = meta.purchases {
+            for card in purchases.cards + purchases.archived + purchases.mine { write(card) }
+            meta.purchases?.cards = []
+            meta.purchases?.archived = []
+            meta.purchases?.mine = []
+        }
+        setMeta(meta, rev: snapshot.rev, now: now)
+        save()
+        recompute()
+    }
+
+    /// Apply a `changes` answer (records and tombstones).
+    public func apply(_ changes: Changes, now: Date = .now) {
+        for g in changes.garments { write(g) }
+        for z in changes.zones { write(z) }
+        for t in changes.unknownTags { write(t) }
+        for c in changes.purchaseCards { write(c) }
+        for stone in changes.tombstones { delete(stone.kind, stone.id) }
+        if let partial = changes.meta { meta.merge(partial) }
+        setMeta(meta, rev: max(changes.rev, rev ?? 0), now: now)
+        save()
+        recompute()
+    }
+
+    /// A single record the server returned for a write.
+    public func upsert(_ garment: Garment) {
+        write(garment)
+        save()
+        recompute()
+    }
+
+    public func upsert(_ card: PurchaseCard) {
+        write(card)
+        save()
+        recompute()
+    }
+
+    public func removeGarment(_ id: String) {
+        delete(.garment, id)
+        save()
+        recompute()
+    }
+
+    private func setMeta(_ meta: SnapshotMeta, rev: Int, now: Date) {
+        self.meta = meta
+        self.rev = rev
+        lastSync = now
+        let row = metaRow(create: true)
+        row?.rev = rev
+        row?.lastSync = now
+        row?.meta = try? JSONEncoder.laundry.encode(meta)
+    }
+
+    private func write(_ g: Garment) {
+        server.garments[g.id] = g
+        writeRecord(.garment, g.id, g.rev, g)
+    }
+
+    private func write(_ z: Zone) {
+        server.zones[z.id] = z
+        writeRecord(.zone, z.id, z.rev, z)
+    }
+
+    private func write(_ t: UnknownTag) {
+        server.unknownTags[t.uid] = t
+        writeRecord(.unknownTag, t.uid, t.rev, t)
+    }
+
+    private func write(_ c: PurchaseCard) {
+        server.cards[c.id] = c
+        writeRecord(.purchaseCard, c.id, c.rev, c)
+    }
+
+    private func writeRecord<T: Encodable>(_ kind: RecordKind, _ id: String, _ rev: Int?, _ value: T) {
+        guard let json = try? JSONEncoder.laundry.encode(value) else { return }
+        let key = CachedRecord.key(kind, id)
+        var descriptor = FetchDescriptor<CachedRecord>(predicate: #Predicate { $0.key == key })
+        descriptor.fetchLimit = 1
+        if let existing = try? context.fetch(descriptor).first {
+            existing.rev = rev ?? 0
+            existing.json = json
+        } else {
+            context.insert(CachedRecord(kind: kind, recordID: id, rev: rev ?? 0, json: json))
+        }
+    }
+
+    private func delete(_ kind: RecordKind, _ id: String) {
+        switch kind {
+        case .garment: server.garments[id] = nil
+        case .zone: server.zones[id] = nil
+        case .unknownTag: server.unknownTags[id] = nil
+        case .purchaseCard: server.cards[id] = nil
+        }
+        let key = CachedRecord.key(kind, id)
+        try? context.delete(model: CachedRecord.self, where: #Predicate { $0.key == key })
+    }
+
+    private func save() {
+        do { try context.save() } catch { banners.append(Banner(kind: .error, message: "Couldn't save the cache: \(error.localizedDescription)")) }
+    }
+
+    // MARK: Outbox
+
+    public var outbox: [OutboxEntry] {
+        (try? context.fetch(FetchDescriptor<OutboxEntry>(sortBy: [SortDescriptor(\.seq)]))) ?? []
+    }
+
+    /// Current server rev of a record the command targets (the `if_rev` base).
+    public func serverRev(for command: LaundryCommand) -> Int? {
+        if command.name == "tap", let uid = command.params["uid"]?.stringValue {
+            return server.garments.values.first { $0.uids.contains(uid) }?.rev
+        }
+        if let id = command.garmentID { return server.garments[id]?.rev }
+        if let card = command.cardID { return server.cards[card]?.rev }
+        if let uid = command.params["uid"]?.stringValue, command.name == "unknown/dismiss" {
+            return server.unknownTags[uid]?.rev
+        }
+        return nil
+    }
+
+    /// Queue a write and apply it locally right away.
+    @discardableResult
+    public func enqueue(_ command: LaundryCommand, label: String, kind: OutboxKind = .write,
+                        photoFile: String? = nil, now: Date = .now) -> OutboxEntry {
+        let seq = (outbox.last?.seq ?? 0) + 1
+        var ifRevs: [String: Int] = [:]
+        if command.isBulk {
+            for id in command.garmentIDs { if let rev = server.garments[id]?.rev { ifRevs[id] = rev } }
+        }
+        let entry = OutboxEntry(seq: seq, command: command, ifRev: command.isBulk ? nil : serverRev(for: command),
+                                ifRevs: ifRevs, kind: kind, label: label,
+                                garmentID: command.garmentID ?? command.params["local_id"]?.stringValue,
+                                photoFile: photoFile, createdAt: now)
+        context.insert(entry)
+        save()
+        recompute()
+        return entry
+    }
+
+    public func removeOutbox(_ entry: OutboxEntry) {
+        context.delete(entry)
+        save()
+        recompute()
+    }
+
+    public func saveOutbox() { save() }
+
+    /// After a write succeeds the record's rev moves on; later queued writes
+    /// that were based on our own previous version follow it (otherwise they
+    /// would conflict with ourselves).
+    public func rebase(garment id: String, from oldRev: Int?, to newRev: Int?) {
+        guard let newRev else { return }
+        for entry in outbox where entry.garmentID == id && entry.ifRev == oldRev {
+            entry.ifRev = newRev
+        }
+        for entry in outbox where entry.decodedIfRevs[id] == oldRev && oldRev != nil {
+            var revs = entry.decodedIfRevs
+            revs[id] = newRev
+            entry.ifRevs = try? JSONEncoder().encode(revs)
+        }
+        save()
+    }
+
+    /// A garment created offline got its real id: point queued writes at it.
+    public func remap(localID: String, to realID: String) {
+        for entry in outbox where entry.garmentID == localID {
+            guard var command = entry.decodedCommand else { continue }
+            command.params["garment_id"] = .string(realID)
+            entry.setCommand(command)
+            entry.garmentID = realID
+        }
+        save()
+        recompute()
+    }
+
+    // MARK: Live taps & banners
+
+    public func recordLiveTap(_ tap: LiveTap) {
+        liveTaps.insert(tap, at: 0)
+        if liveTaps.count > 30 { liveTaps.removeLast(liveTaps.count - 30) }
+    }
+
+    public func addBanner(_ banner: Banner) {
+        banners.removeAll { $0.message == banner.message }
+        banners.append(banner)
+    }
+
+    public func dismissBanner(_ id: UUID) { banners.removeAll { $0.id == id } }
+
+    // MARK: Recompute (server truth + pending writes)
+
+    public func recompute() {
+        var view = server
+        let entries = outbox
+        for entry in entries {
+            guard var command = entry.decodedCommand else { continue }
+            if entry.outboxKind == .photo, let file = entry.photoFile {
+                command = LaundryCommand("photo/upload_local", ["garment_id": JSONValue(entry.garmentID), "file": .string(file)])
+            }
+            LocalMutation.apply(command, to: &view, now: entry.createdAt, photoURL: photoURLForOutboxFile)
+        }
+        state = view
+        outboxCount = entries.count
+        onChange?(self)
+    }
+
+    // MARK: Sign-out
+
+    /// Delete everything on the device (cache, outbox, meta).
+    public func wipe() {
+        try? context.delete(model: CachedRecord.self)
+        try? context.delete(model: OutboxEntry.self)
+        try? context.delete(model: SyncMetaRecord.self)
+        try? context.save()
+        server = CatalogState()
+        meta = SnapshotMeta()
+        rev = nil
+        lastSync = nil
+        apiInfo = nil
+        banners = []
+        liveTaps = []
+        recompute()
+    }
+}
