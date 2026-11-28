@@ -34,7 +34,10 @@ screenshots:
 
 ## TestFlight. Needs Config/Local.xcconfig (DEVELOPMENT_TEAM) and Xcode signed in to the Apple account.
 ## The build number is a UTC timestamp, so every upload is unique without a commit.
-BUILD_NUMBER ?= $(shell date -u +%Y%m%d%H%M)
+# Evaluated once (:=), so archive and export agree even across a minute boundary.
+ifndef BUILD_NUMBER
+BUILD_NUMBER := $(shell date -u +%Y%m%d%H%M)
+endif
 ARCHIVE = build/LaundryHub-$(BUILD_NUMBER).xcarchive
 
 check-release:
