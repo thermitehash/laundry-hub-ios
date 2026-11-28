@@ -1,0 +1,54 @@
+# TestFlight checklist
+
+Uploading needs Heather's Apple Developer account, so the steps marked **(person)** can't be automated here.
+
+## One-time setup
+
+1. **Done:** App IDs `com.thermitehash.laundryhub` (NFC Tag Reading, App Groups) and
+   `com.thermitehash.laundryhub.widgets` (App Groups), plus App Group `group.com.thermitehash.laundryhub`.
+   Xcode registered them through automatic signing on the first signed build; check them under
+   [Identifiers](https://developer.apple.com/account/resources/identifiers/list).
+2. **(person, per Mac)** `Config/Local.xcconfig` (git-ignored) sets `DEVELOPMENT_TEAM`. Copy it from
+   `Local.xcconfig.example` on a new Mac. Xcode → Settings → Accounts must be signed in to the Apple account.
+3. **(person)** In [App Store Connect](https://appstoreconnect.apple.com) → Apps → **+** → New App: platform iOS, name
+   **"Laundry Hub for Home Assistant"** (done; "Laundry Hub" was taken. It's only the store name: the home screen
+   still shows "Laundry Hub"), bundle ID `com.thermitehash.laundryhub`, SKU
+   `laundryhub-ios`, primary language English, user access Full. Uploads fail until this record exists.
+4. **(person)** Turn on GitHub Pages for this repo (Settings → Pages → main, `/docs`) so the OAuth client page
+   `https://thermitehash.github.io/laundry-hub-ios/client/` is live. HA's web sign-in fails without it.
+
+## Each build
+
+1. `make test` passes (and `make screenshots` if the UI changed).
+2. `make testflight`: archives the Release build with automatic signing and uploads it. The build number is the UTC
+   time (`202611272315`), so there's nothing to bump; change `MARKETING_VERSION` in `Config/Base.xcconfig` only for
+   a new version. The first upload may ask macOS for keychain access to create the Apple Distribution certificate.
+   - The Xcode alternative also works: scheme **LaundryHub**, **Any iOS Device** → Product → Archive → Distribute App.
+3. Export compliance is answered in the app (`ITSAppUsesNonExemptEncryption = NO`, Apple TLS only), so builds
+   don't stop at "Missing Compliance".
+4. **(person)** App Store Connect → TestFlight → Internal Testing → add a group with the household's Apple IDs.
+   Internal builds need no review. External testers need a one-time Beta App Review; use the review notes below.
+
+## App Store Connect answers
+
+| Question | Answer |
+|---|---|
+| Category | Lifestyle |
+| Privacy: data collection | **Data Not Collected.** Everything stays on the phone or goes to the user's own Home Assistant. |
+| Tracking | No |
+| Age rating | 4+ |
+| Devices | iPhone only (phone NFC is the core feature) |
+| Sign-in for review | Not needed: **Explore with sample data** on the first screen shows every feature. Say so in the review notes. |
+| NFC | "Reads the UID of the NFC tags sewn into garments, like the user's Home Assistant tap stations. Never writes." |
+| Local network | "Finds the user's Home Assistant server on the home network." |
+
+## Hardware checks before a wider release
+
+- [ ] Real HA sign-in (OAuth) on the home network, then on cellular using the external URL.
+- [ ] Token refresh: leave the app for more than 30 minutes, reopen, and confirm it syncs without asking to sign in.
+- [ ] Read a real NTAG213 garment tag. The UID matches what the closet station reports (Settings → Laundry Hub → recent taps).
+- [ ] Unknown tag → Add opens with the UID filled in; the panel's Add page sees it too.
+- [ ] Continuous scan of a basket; it stops after 60 s idle.
+- [ ] Control Center control and the lock-screen widget start a scan.
+- [ ] Airplane mode: edit, tap, add; back online → everything arrives, and a conflicting panel edit shows the banner.
+- [ ] A member (household HA user) sees only their garments; admin actions are hidden.

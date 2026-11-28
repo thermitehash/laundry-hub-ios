@@ -1,0 +1,29 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Select Xcode
+        run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+      - name: Versions
+        run: xcodebuild -version && xcrun simctl list devices available | grep iPhone | head -5
+      - name: Package tests (macOS)
+        run: cd Packages/LaundryKit && swift test
+      - name: Unit tests and build (iOS Simulator, no signing)
+        run: |
+          SIM=$(xcrun simctl list devices available | grep -oE 'iPhone [0-9]+( Pro)? \(' | head -1 | sed 's/ ($//')
+          xcodebuild test -project LaundryHub.xcodeproj -scheme LaundryHub \
+            -destination "platform=iOS Simulator,name=$SIM" -skip-testing:LaundryHubUITests \
+            CODE_SIGNING_ALLOWED=NO -resultBundlePath build/unit.xcresult
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unit-results
+          path: build/unit.xcresult

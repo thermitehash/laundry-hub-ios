@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Laundry Hub for iOS</title>
+  <!-- Home Assistant's IndieAuth check: the app's client_id is this page's URL,
+       and HA only redirects to a URI declared here. -->
+  <link rel="redirect_uri" href="laundryhub://auth">
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 34rem; margin: 4rem auto; padding: 0 1.25rem;
+           color: #1c1b19; background: #f3f7f8; line-height: 1.5; }
+    h1 { color: #1f6f8b; }
+    code { background: #e2eff3; padding: .1em .35em; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h1>Laundry Hub for iOS</h1>
+  <p>This page identifies the Laundry Hub iPhone app when it signs in to your Home Assistant.
+     Home Assistant sends you back to the app at <code>laundryhub://auth</code> after you log in.</p>
+  <p>The app talks only to your own Home Assistant. No accounts, no analytics, no third-party servers.</p>
+  <p><a href="https://github.com/thermitehash/laundry-hub-ios">Source on GitHub</a></p>
+</body>
+</html>
