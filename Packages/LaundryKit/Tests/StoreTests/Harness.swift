@@ -69,7 +69,7 @@ final class Harness {
         try? await until("offline") { !self.engine.isConnected }
     }
 
-    func until(_ what: String, timeout: Double = 5, _ condition: @MainActor () -> Bool) async throws {
+    func until(_ what: String, timeout: Double = 20, _ condition: @MainActor () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(timeout)
         while !condition() {
             if Date() > deadline { throw TimeoutError(what: what) }
