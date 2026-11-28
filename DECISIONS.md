@@ -135,8 +135,10 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
     for every role. Member enrolment (v0.2.4 `member_enroll`) isn't built in the app yet.
 44. **Right swipe on a purchase reveals Match / New garment without a full-swipe action.** A full swipe fired the
     wrong action in testing. Left swipe offers Dismiss (full swipe) and Not clothing.
-45. **v0.2.6 features follow `docs/server-contract-v0.2.6.md`,** written from the brief because the server isn't
-    published. Purchase groups, assignment and `hello` each appear only when `api_info` lists their capability.
+45. **v0.2.6 features follow the released server** (`f5f2288`), as described in `docs/server-contract-v0.2.6.md`.
+    They were first built against assumed shapes, then aligned when 0.2.6 shipped: pairwise merge, split by
+    purchase line, `matches`/`remaining`, `units` on match, and card-rev `if_rev`. Purchase groups and assignment
+    each appear only when `api_info` lists their capability.
     Missing optional capabilities show "Needs Laundry Hub 0.2.6" notes. Missing required ones (`changes`, `if_rev`)
     show the HA-update screen.
 46. **The update screens block reads and writes but keep the cache.** The outbox waits. Retry reconnects and checks
@@ -146,3 +148,11 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
 48. **The app-icon badge (purchases to review) is opt-in.** Turning it on asks for badge permission only.
 49. **`engine.stop()` records the offline state itself.** Before, the state listener was cancelled first, so a
     stopped engine still reported "connected". This also cut the sync tests from about 80 s to 2 s.
+50. **`hello` runs whenever `api_info` has `min_client` or `api_versions_supported`.** v0.2.6 doesn't list `hello`
+    as a capability.
+51. **An unreadable build number skips the `min_client` check.** Test runners (and any non-integer
+    `CFBundleVersion`) would otherwise read as build 0 and be locked out by `min_client: 1`.
+52. **Matching a multi-unit card takes one unit per garment** (`units: 1`), and the last unit takes all remaining.
+    The server's default is all remaining units, which would make one garment swallow a pack of three.
+53. **Purchase commands carry the card's `if_rev`.** v0.2.6 compares `if_rev` with the card, so the outbox no longer
+    uses the garment's rev for `purchases/match`.

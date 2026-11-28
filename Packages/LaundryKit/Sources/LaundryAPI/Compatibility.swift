@@ -24,7 +24,9 @@ public enum Compatibility {
     }
 
     /// The decision, from `api_info` and (when the server has it) `hello`.
-    public static func evaluate(_ info: APIInfo, hello: HelloResult? = nil, clientBuild: Int,
+    /// `clientBuild` nil = unknown (not an integer): the `min_client` check is skipped
+    /// rather than locking the user out.
+    public static func evaluate(_ info: APIInfo, hello: HelloResult? = nil, clientBuild: Int?,
                                 supported: [Int] = supportedAPIVersions) -> Verdict {
         let appTooOld = Verdict.appTooOld(serverAPIVersion: info.apiVersion, serverVersion: info.integrationVersion,
                                           minClient: info.minClient ?? hello?.minClient)
@@ -37,7 +39,7 @@ public enum Compatibility {
             default: if !hello.compatible { return appTooOld }
             }
         } else {
-            if let minClient = info.minClient, clientBuild < minClient { return appTooOld }
+            if let minClient = info.minClient, let clientBuild, clientBuild < minClient { return appTooOld }
             if let versions = info.apiVersionsSupported, !versions.isEmpty, Set(versions).isDisjoint(with: supported) {
                 return (versions.max() ?? 0) > (supported.max() ?? 0) ? appTooOld : serverTooOld
             }
@@ -50,15 +52,16 @@ public enum Compatibility {
     }
 
     /// The app's own build number (CFBundleVersion, a UTC timestamp like 202611290115).
-    public static var clientBuild: Int {
-        Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") ?? 0
+    /// nil when it isn't a plain integer (test runners, odd builds).
+    public static var clientBuild: Int? {
+        Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "")
     }
 
     /// The Laundry Hub version that adds an optional capability, for "Needs Laundry Hub …" notes.
     public static func versionAdding(_ capability: String) -> String {
         switch capability {
         case Capability.memberEnroll: "0.2.4"
-        case Capability.purchaseGroups, Capability.purchaseAssign, Capability.hello: "0.2.6"
+        case Capability.purchaseGroups, Capability.purchaseAssign: "0.2.6"
         case Capability.outState, Capability.wearLog: "0.3"
         default: "a newer version"
         }
@@ -78,7 +81,7 @@ public enum Compatibility {
         "owner_not_allowed", "tag_not_yours", "tag_not_enrolled", "invalid_action", "unknown_photo",
         "invalid_owner", "photo_invalid", "photo_too_large", "photo_type", "failed", "not_found",
         "unknown_command", "unknown_error", "home_assistant_error", "timeout", "unavailable", "not_allowed",
-        "client_too_old", "server_too_old",
+        "client_too_old", "server_too_old", "quantity_too_low", "cannot_split", "cannot_merge",
     ]
 }
 

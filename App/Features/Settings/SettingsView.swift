@@ -96,8 +96,20 @@ struct SettingsView: View {
                         LabeledContent("Stores", value: "\(status?.stores ?? 0)")
                         LabeledContent("Last check", value: Format.ago(status?.lastCheck))
                         LabeledContent("Couldn't read", value: "\(status?.unreadable.count ?? 0) email\(status?.unreadable.count == 1 ? "" : "s")")
-                        ForEach((status?.cleanup ?? [:]).sorted { $0.key < $1.key }, id: \.key) { key, count in
-                            LabeledContent(key.replacingOccurrences(of: "_", with: " ").capitalized, value: "\(count)")
+                        if let cleanup = status?.cleanup, !cleanup.isEmpty {
+                            // v0.2.6's one-time cleanup: {removed, grouped} until seen.
+                            HStack {
+                                Text("Cleanup: \(cleanup["removed"] ?? 0) removed, \(cleanup["grouped"] ?? 0) grouped")
+                                Spacer()
+                                Button("Hide") {
+                                    Task {
+                                        _ = await model.call(.cleanupSeen)
+                                        await model.engine?.refresh(full: true)
+                                    }
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                            .font(.footnote)
                         }
                         if let error = status?.lastError { Text(error).font(.footnote).foregroundStyle(Hub.problem) }
                         if (status?.unreadable.isEmpty == false) {

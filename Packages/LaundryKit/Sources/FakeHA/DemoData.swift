@@ -174,8 +174,8 @@ public enum DemoData {
             PurchaseCard(id: "c2", store: "Old Navy", storeKey: "old_navy", orderRef: "ON-55102", orderDate: "2026-11-24",
                          currency: "USD", name: "Kids' fleece joggers", brand: "Old Navy", color: "Heather grey", size: "S (6-7)",
                          quantity: 2, unitPrice: 19.99, created: iso(now, hoursAgo: 60), suggestedOwner: "person.riley",
-                         history: [PurchaseEntry(date: "2026-11-24", store: "Old Navy", price: 19.99, currency: "USD", quantity: 1, orderRef: "ON-55102"),
-                                   PurchaseEntry(date: "2026-10-02", store: "Old Navy", price: 17.99, currency: "USD", quantity: 1, orderRef: "ON-51877")]),
+                         history: [PurchaseEntry(id: "p1", orderRef: "ON-51877", orderDate: "2026-10-02", store: "Old Navy", unitPrice: 17.99, currency: "USD", quantity: 1),
+                                   PurchaseEntry(id: "p2", orderRef: "ON-55102", orderDate: "2026-11-24", store: "Old Navy", unitPrice: 19.99, currency: "USD", quantity: 1)]),
             PurchaseCard(id: "c3", store: "Target", storeKey: "target", orderRef: "TGT-88213", orderDate: "2026-11-25",
                          currency: "USD", name: "Ribbed tank top", brand: "A New Day", color: "White", size: "S",
                          quantity: 1, unitPrice: 10, created: iso(now, hoursAgo: 30), cut: "slim", owner: "person.riley"),
@@ -193,6 +193,9 @@ public enum DemoData {
             cards: cards
         )
         // The demo shows everything the app can do, v0.2.6 features included.
+        await server.setIntegrationVersion("0.2.6")
+        await server.setMinClient(1)
+        await server.setAPIVersionsSupported([1])
         await server.setCapabilities([Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport,
                                       Capability.aiDescribe, Capability.purchases, Capability.memberEnroll,
                                       Capability.purchaseGroups, Capability.purchaseAssign])

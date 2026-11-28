@@ -1,91 +1,59 @@
-# What the app expects from Laundry Hub v0.2.6
+# How the app uses Laundry Hub v0.2.6
 
-Server v0.2.6 is still being built. The app's v0.2.6 features were written against the shapes below and a fake server
-(`Packages/LaundryKit/Sources/FakeHA`). Each feature appears only when `api_info.capabilities` lists it, so a v0.2.5
-server keeps working unchanged. If the real server ends up different, change the decoders in
-`Sources/LaundryAPI` and the commands in `Commands.swift`. Every decoder is lenient: missing fields get defaults and
-unknown fields are ignored.
+Source: `docs/app-api.md` and `purchases.py` in thermitehash/ha-laundry-hub at v0.2.6 (`f5f2288`). The app was first
+written against assumed shapes, then aligned to the released server. Each feature appears only when `api_info`
+lists its capability, so v0.2.3–v0.2.5 servers keep working.
 
-## Compatibility (capability `hello`)
+## Compatibility
 
-`api_info` gains:
+- **`api_info`** carries `api_versions_supported` (`[1]`) and `min_client` (starts at `1`). The app calls
+  `laundry_hub/hello {client_api_versions: [1], client_build}` when either field is present. `hello` isn't listed
+  in `capabilities`.
+- **`client_build`** is the app's `CFBundleVersion`, a UTC timestamp such as `202611281530`. To ever block old apps,
+  set **`min_client` in that numbering**. Any timestamp build is ≥ 1, so the default never blocks.
+- **Verdicts:**
+  - `client_too_old`, or a build below `min_client` → the "Update Laundry Hub" (app) screen.
+  - `server_too_old`, or a missing `changes`/`if_rev` → "Update Laundry Hub in Home Assistant".
+  - No `hello` (≤ v0.2.5) → compatible if `api_version == 1`.
+- **Unknown build:** if the app's build number can't be read, the `min_client` check is skipped rather than locking
+  anyone out.
+- **When it checks:** on every reconnect, and when a `subscribe` event carries an `integration_version` different
+  from the last `api_info`. *Server request:* send `integration_version` in an event after Laundry Hub reloads, so an
+  app that stays open notices an update.
+- **New error codes the app knows:** `quantity_too_low`, `cannot_split`, `cannot_merge`, `invalid_owner`. Any other
+  unknown code shows one "Some features need an app update" banner and nothing breaks.
 
-```json
-{"api_version": 1, "integration_version": "0.2.6", "min_client": 202611290000, "api_versions_supported": [1],
- "capabilities": ["hello", "...", "purchase_groups", "purchase_assign"]}
-```
+## Purchase cards are groups (`purchase_groups`)
 
-- `min_client` is the lowest app **build number** (`CFBundleVersion`, a UTC timestamp such as `202611290115`) the
-  server accepts. Use `null` or leave it out for no minimum.
-- `api_versions_supported` lists every app API version the server speaks.
+**Fields the app reads:**
 
-`laundry_hub/hello` (policy: read):
-
-```json
-→ {"client_api_versions": [1], "client_build": 202611290115}
-← {"compatible": true, "reason": null, "api_version": 1, "min_client": 202611290000, "min_server": null}
-```
-
-- `reason` is `"client_too_old"`, `"server_too_old"` or `null`.
-- `min_server` is optional. Set it when the server knows that this client needs a newer Laundry Hub.
-
-What the app does:
-
-| Situation | App |
+| Field | App |
 |---|---|
-| `hello.reason == "client_too_old"`, or `client_build < min_client`, or every `api_versions_supported` > 1 | "Update Laundry Hub" (app update) screen |
-| `hello.reason == "server_too_old"`, or `api_versions_supported` all < 1, or `changes`/`if_rev` missing | "Update Laundry Hub in Home Assistant" screen |
-| No `hello` and no `min_client` (≤ v0.2.5) | Compatible if `api_version == 1` |
-| Optional capability missing | The feature is hidden, with a "Needs Laundry Hub 0.2.6" note |
-| Unknown error code or response shape | Logged. One "Some features need an app update" banner; everything else keeps working |
+| `quantity`, `quantity_locked` | the ×N stepper (can't go below matched units); a lock icon; **Recount** sends `set_quantity {quantity: null}` |
+| `history[] {id, order_ref, order_date, store, unit_price, currency, quantity}` (oldest first) | "Purchase history", shown newest first; **Split** lists these lines |
+| `matches[] {garment_id, units}`, `remaining`, `dismissed_units` | "1 of 3 matched · 1 dismissed"; the card stays in the inbox until `remaining` is 0 |
+| `garment_id` | first match; cards from before v0.2.6 read as one match of all units |
+| `fit`, `size_cut`, `cut`, `brand` | detail line: brand · colour · size · size line · fit (or cut) |
 
-The app checks again on every reconnect, and when a `subscribe` event carries an `integration_version` different
-from the last `api_info`. **Please include `integration_version` in an event when Laundry Hub reloads after an
-update**, so an app that stays open notices.
+**Commands:**
 
-## Purchase groups (capability `purchase_groups`)
+- `purchases/match {card_id, garment_id, units}`: the app sends `units: 1` while more than one unit remains, so
+  each garment takes one unit. With one unit left it sends no `units` (all remaining).
+- `purchases/set_quantity {card_id, quantity | null}`
+- `purchases/split {card_id, purchase_id}` → `{card, new_card}`. Offered when the card has more than one purchase
+  line and no matches.
+- `purchases/merge {card_id, other_id}`: Select mode with exactly two cards.
+- `purchases/dismiss {card_id, not_clothing?}`: dismisses the remaining units.
+- `purchases/cleanup_seen`: the **Hide** button next to Settings → Purchase emails → "Cleanup: N removed, M
+  grouped".
 
-A card can stand for several units of one product. New fields on purchase cards:
+All of these send `if_rev` = **the card's** rev, even when a `garment_id` is present.
 
-```json
-{"id": "c2", "quantity": 3, "quantity_locked": false, "garment_ids": ["g4"],
- "history": [{"date": "2026-11-24", "store": "Old Navy", "price": 19.99, "currency": "USD", "quantity": 1, "order_ref": "ON-55102"}]}
-```
+## Assignment (`purchase_assign`)
 
-- `garment_ids` holds the garments matched so far, one per unit. `garment_id` stays as the first one, for older
-  clients.
-- `quantity_locked` is set once someone changes the quantity by hand. Later emails must not change it.
-- `history` lists every order line merged into the card, newest first.
-
-Commands (all admin):
-
-| Command | Params | Answer |
-|---|---|---|
-| `purchases/set_quantity` | `card_id`, `quantity` (≥ 1) | the card (`quantity_locked: true`) |
-| `purchases/split` | `card_id`, `quantity` (units to move, 1…units−1) | `{cards: [original, new]}` |
-| `purchases/merge` | `card_ids` (≥ 2; merged into the first) | the merged card; the others come back in `changes.deleted` |
-| `purchases/match` | `card_id`, `garment_id` | matches **one unit** per call; the card becomes `matched` when `garment_ids.count == quantity` |
-
-## Assignment (capability `purchase_assign`)
-
-New fields on purchase cards: `owner` (the person it's for, or `null`) and `suggested_owner` (a person or `null`).
-
-| Command | Policy | Params | Answer |
-|---|---|---|---|
-| `purchases/assign` | admin | `card_ids`, `owner` (person entity or `null`) | `{updated: n}` |
-| `purchases/match` | admin, or a member when `card.owner` is their person and the garment is theirs | as above | as above |
-
-For a member:
-
-- `data.purchases.assigned` holds the waiting cards assigned to them.
-- `changes.purchases` includes those cards, and cards that stop being theirs come back in `deleted`.
-- Errors use the existing codes (`unauthorized`, `not_found`).
-
-## Purchase email status
-
-The app shows these when they're present (all optional):
-
-- `data.purchases.unreadable` (v0.2.4): the app shows a count, and a retry button that calls
-  `purchases/retry_unreadable`.
-- `data.purchases.cleanup`: a `{name: count}` map. The app shows each name in words, for example
-  `"duplicates_merged": 3` appears as "Duplicates Merged · 3".
+- **Fields:** the owner chip shows `owner`; a "Suggested: name" chip shows `suggested_owner` and assigns on tap.
+- **Assigning:** `purchases/assign {card_ids, owner}` → `{cards}`, from the owner chip or Select → **Assign to…**.
+- **Filters:** All / Unassigned / each person.
+- **Members:** `data.purchases.cards` holds their assigned waiting cards, `archived` theirs, and `mine` the matched
+  ones. They can match a card to their own garments and dismiss it (the "purchase" policy). Everything else,
+  including "New garment from this", stays admin-only in the app; members enrol tags first (v0.2.4).

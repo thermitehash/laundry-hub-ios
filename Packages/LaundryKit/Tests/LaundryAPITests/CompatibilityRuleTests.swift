@@ -64,7 +64,7 @@ struct CompatibilityRuleTests {
     }
 
     @Test func apiInfoDecodesV026Fields() throws {
-        let json = #"{"api_version":1,"integration_version":"0.2.6","capabilities":["hello"],"min_client":202611290000,"api_versions_supported":[1,2]}"#
+        let json = #"{"api_version":1,"integration_version":"0.2.6","capabilities":[],"min_client":202611290000,"api_versions_supported":[1,2]}"#
         let decoded = try JSONDecoder.laundry.decode(APIInfo.self, from: Data(json.utf8))
         #expect(decoded.minClient == 202_611_290_000)
         #expect(decoded.apiVersionsSupported == [1, 2])
@@ -79,16 +79,38 @@ struct CompatibilityRuleTests {
         #expect(DecodeIssues.drain().0 == 1)
     }
 
-    @Test func purchaseCardDecodesV025AndV026Fields() throws {
-        let json = #"{"id":"c1","name":"Oxford shirt","cut":"slim","owner":"person.jenna","suggested_owner":"person.jenna","quantity":3,"quantity_locked":true,"garment_ids":["g1"],"history":[{"date":"2026-11-01","store":"Uniqlo","price":29.9,"quantity":1}]}"#
+    /// The v0.2.6 card view (purchases.py `view`).
+    @Test func purchaseCardDecodesV026View() throws {
+        let json = #"{"id":"c1","status":"new","name":"Oxford shirt","cut":"slim tall","fit":"slim","size_cut":"tall","owner":"person.jenna","suggested_owner":null,"quantity":3,"quantity_locked":true,"matches":[{"garment_id":"g1","units":1}],"remaining":2,"dismissed_units":0,"garment_id":"g1","history":[{"id":"01J","order_ref":"U-1","order_date":"2026-11-01","store":"Uniqlo","unit_price":29.9,"currency":"USD","quantity":3}]}"#
         let card = try JSONDecoder.laundry.decode(PurchaseCard.self, from: Data(json.utf8))
-        #expect(card.cut == "slim")
+        #expect(card.fit == "slim" && card.sizeCut == "tall")
         #expect(card.owner == "person.jenna")
-        #expect(card.units == 3 && card.unmatchedUnits == 2)
+        #expect(card.units == 3 && card.matchedUnits == 1 && card.unmatchedUnits == 2)
+        #expect(card.garmentIDs == ["g1"])
         #expect(card.quantityLocked)
-        #expect(card.history.first?.store == "Uniqlo")
-        // v0.2.5 single match still reads as one unit matched.
-        let old = try JSONDecoder.laundry.decode(PurchaseCard.self, from: Data(#"{"id":"c2","name":"x","garment_id":"g9"}"#.utf8))
-        #expect(old.garmentIDs == ["g9"])
+        #expect(card.history.first?.id == "01J")
+        #expect(card.history.first?.unitPrice == 29.9)
+        // A pre-0.2.6 matched card reads as one match of all its units.
+        let old = try JSONDecoder.laundry.decode(PurchaseCard.self, from: Data(#"{"id":"c2","name":"x","status":"matched","garment_id":"g9","quantity":2}"#.utf8))
+        #expect(old.garmentIDs == ["g9"] && old.matchedUnits == 2 && old.unmatchedUnits == 0)
+    }
+
+    @Test func v026ApiInfoTriggersHello() throws {
+        let json = #"{"api_version":1,"api_versions_supported":[1],"min_client":1,"integration_version":"0.2.6","capabilities":["changes","if_rev","purchase_groups","purchase_assign"]}"#
+        let decoded = try JSONDecoder.laundry.decode(APIInfo.self, from: Data(json.utf8))
+        #expect(decoded.hasHello)
+        #expect(Compatibility.evaluate(decoded, clientBuild: 202_611_281_200) == .compatible)
+        #expect(!info().hasHello, "v0.2.5 has no hello")
+    }
+
+    @Test func memberPurchasePolicy() {
+        let member = Permissions(role: .member, owner: "person.riley", capabilities: ["purchase_assign", "purchases"], wardrobeEnabled: true)
+        let mine = PurchaseCard(id: "c1", name: "x", owner: "person.riley")
+        let theirs = PurchaseCard(id: "c2", name: "y", owner: "person.alex")
+        #expect(member.allows(.matchPurchase(card: "c1", garment: "g"), card: mine))
+        #expect(member.allows(.dismissPurchase("c1", notClothing: true), card: mine))
+        #expect(!member.allows(.dismissPurchase("c2"), card: theirs))
+        #expect(!member.allows(.assignPurchases(["c1"], owner: nil), card: mine), "assigning is admin-only")
+        #expect(!member.allows(.setPurchaseQuantity("c1", 2), card: mine))
     }
 }

@@ -100,9 +100,14 @@ struct PurchaseGroupTests {
                                           purchases: PurchasesInfo(connected: true),
                                           persons: [Person(entityID: "person.alex", name: "Alex")]))
         await server.setCapabilities(["changes", "if_rev", "phone_tap", "purchases", "purchase_groups", "purchase_assign"])
+        await server.setIntegrationVersion("0.2.6")
+        await server.setMinClient(1)
+        await server.setAPIVersionsSupported([1])
         await server.seedCards([
-            PurchaseCard(id: "c1", store: "Uniqlo", orderDate: "2026-11-20", name: "Oxford shirt", quantity: 3, unitPrice: 29.9),
-            PurchaseCard(id: "c2", store: "Uniqlo", orderDate: "2026-11-25", name: "Oxford shirt", quantity: 1, unitPrice: 29.9),
+            PurchaseCard(id: "c1", store: "Uniqlo", orderDate: "2026-11-20", name: "Oxford shirt", quantity: 3, unitPrice: 29.9,
+                         history: [PurchaseEntry(id: "p1", orderDate: "2026-11-20", store: "Uniqlo", unitPrice: 29.9, quantity: 3)]),
+            PurchaseCard(id: "c2", store: "Uniqlo", orderDate: "2026-11-25", name: "Oxford shirt", quantity: 1, unitPrice: 29.9,
+                         history: [PurchaseEntry(id: "p2", orderDate: "2026-11-25", store: "Uniqlo", unitPrice: 29.9, quantity: 1)]),
         ])
         return server
     }
@@ -110,21 +115,27 @@ struct PurchaseGroupTests {
     @Test func quantitySplitMergeAndMultiMatch() async throws {
         let h = try await Harness(server: await Self.server())
         try await h.start()
+        #expect(await h.server.commandLog.contains { $0.name == "hello" }, "v0.2.6 api_info means hello")
         #expect(h.store.waitingCards.count == 2)
         _ = try await h.engine.call(.setPurchaseQuantity("c1", 4))
         try await h.until("quantity") { h.store.purchaseCard("c1")?.quantity == 4 && h.store.purchaseCard("c1")?.quantityLocked == true }
-        _ = try await h.engine.call(.mergePurchases(["c1", "c2"]))
-        try await h.until("merged") { h.store.purchaseCard("c2") == nil && h.store.purchaseCard("c1")?.units == 5 }
-        #expect(h.store.purchaseCard("c1")?.history.isEmpty == false)
-        _ = try await h.engine.call(.splitPurchase("c1", quantity: 2))
-        try await h.until("split") { h.store.waitingCards.count == 2 && h.store.purchaseCard("c1")?.units == 3 }
-        // Match units one at a time; the card leaves the inbox when all are matched.
-        _ = try await h.engine.call(.setPurchaseQuantity("c1", 2))
-        _ = try await h.engine.call(.matchPurchase(card: "c1", garment: "g1"))
-        try await h.until("one unit") { h.store.purchaseCard("c1")?.garmentIDs == ["g1"] }
-        #expect(h.store.purchaseCard("c1")?.isWaiting == true)
-        _ = try await h.engine.call(.matchPurchase(card: "c1", garment: "g2"))
-        try await h.until("matched") { h.store.purchaseCard("c1")?.isWaiting == false }
+        _ = try await h.engine.call(.setPurchaseQuantity("c1", nil))
+        try await h.until("unlocked") { h.store.purchaseCard("c1")?.quantityLocked == false && h.store.purchaseCard("c1")?.units == 3 }
+        _ = try await h.engine.call(.mergePurchases("c1", "c2"))
+        try await h.until("merged") { h.store.waitingCards.count == 1 && h.store.waitingCards.first?.units == 4 }
+        let merged = try #require(h.store.waitingCards.first)
+        #expect(merged.history.count == 2)
+        _ = try await h.engine.call(.splitPurchase(merged.id, purchaseID: "p2"))
+        try await h.until("split") { h.store.waitingCards.count == 2 }
+        let kept = try #require(h.store.waitingCards.first { $0.history.contains { $0.id == "p1" } })
+        // Match one unit at a time through the outbox (if_rev is the card's); waiting until none remain.
+        h.engine.perform(.matchPurchase(card: kept.id, garment: "g1", units: 1), label: "matching")
+        try await h.until("one unit") { h.store.purchaseCard(kept.id)?.matchedUnits == 1 && h.store.outboxCount == 0 }
+        #expect(h.store.purchaseCard(kept.id)?.isWaiting == true)
+        #expect(h.store.banners.isEmpty, "no conflict from the card's if_rev")
+        await #expect(throws: HAError.self) { try await h.engine.call(.setPurchaseQuantity(kept.id, 0)) }
+        h.engine.perform(.matchPurchase(card: kept.id, garment: "g2"), label: "matching the rest")
+        try await h.until("matched") { h.store.purchaseCard(kept.id)?.isWaiting == false }
         await h.stop()
     }
 
@@ -139,8 +150,10 @@ struct PurchaseGroupTests {
         try await member.start()
         #expect(member.store.waitingCards.map(\.id) == ["c1"])
         #expect(member.store.permissions.allows(.matchPurchase(card: "c1", garment: "g1"), card: member.store.purchaseCard("c1")))
-        _ = try await member.engine.call(.matchPurchase(card: "c1", garment: "g1"))
+        _ = try await member.engine.call(.matchPurchase(card: "c1", garment: "g1", units: 1))
         try await member.until("member matched") { member.store.purchaseCard("c1")?.garmentIDs == ["g1"] }
+        _ = try await member.engine.call(.dismissPurchase("c1", notClothing: false))
+        try await member.until("member dismissed") { member.store.purchaseCard("c1")?.isWaiting == false }
         // Not their card: refused by the server too.
         await #expect(throws: HAError.self) { try await member.engine.call(.matchPurchase(card: "c2", garment: "g1")) }
         await member.stop()

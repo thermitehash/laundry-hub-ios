@@ -16,7 +16,8 @@ public enum Capability {
     public static let purchaseGroups = "purchase_groups"
     /// v0.2.6: purchase cards assigned to household members.
     public static let purchaseAssign = "purchase_assign"
-    /// v0.2.6: `laundry_hub/hello` compatibility handshake.
+    /// Not a capability the server lists: v0.2.6 servers have `hello` whenever
+    /// `api_info` carries `min_client` / `api_versions_supported`.
     public static let hello = "hello"
     // v0.3 (UI hooks only)
     public static let outState = "out_state"
@@ -80,6 +81,8 @@ public struct APIInfo: Codable, Sendable, Hashable {
 
     public var isSupported: Bool { Compatibility.supportedAPIVersions.contains(apiVersion) }
     public func has(_ capability: String) -> Bool { capabilities.contains(capability) }
+    /// v0.2.6+: the server answers `laundry_hub/hello`.
+    public var hasHello: Bool { minClient != nil || apiVersionsSupported != nil || has(Capability.hello) }
 }
 
 /// `laundry_hub/data` (hub.snapshot + persons + v0.2.3 `rev`).

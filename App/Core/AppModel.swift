@@ -142,6 +142,7 @@ final class AppModel {
         if let index = arguments.firstIndex(of: "-demoAPIVersion"), arguments.indices.contains(index + 1),
            let version = Int(arguments[index + 1]) {
             await server.setAPIVersion(version)
+            await server.setAPIVersionsSupported([version])  // no longer serves 1
         }
         if arguments.contains("-demoServerTooOld") { await server.setCapabilities([Capability.phoneTap]) }
         demoServer = server

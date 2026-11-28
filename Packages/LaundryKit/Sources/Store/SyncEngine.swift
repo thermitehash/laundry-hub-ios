@@ -62,7 +62,7 @@ public final class SyncEngine {
     /// Called after the cache was wiped for another account (the app clears photo caches).
     @ObservationIgnored public var onWipe: (@MainActor () async -> Void)?
     /// This build's number, for `hello` and `min_client` (tests override it).
-    @ObservationIgnored public var clientBuild = Compatibility.clientBuild
+    @ObservationIgnored public var clientBuild: Int? = Compatibility.clientBuild
     @ObservationIgnored private var warnedAboutUpdate = false
     /// Shown as `phone:<deviceName>` in recent taps.
     public var deviceName = "iPhone"
@@ -168,7 +168,7 @@ public final class SyncEngine {
             }
         }
         var hello: HelloResult?
-        if info.has(Capability.hello) {
+        if info.hasHello {
             do {
                 hello = try await client.send(.hello(apiVersions: Compatibility.supportedAPIVersions, build: clientBuild),
                                               as: HelloResult.self)
@@ -177,7 +177,7 @@ public final class SyncEngine {
             }
         }
         let verdict = Compatibility.evaluate(info, hello: hello, clientBuild: clientBuild)
-        diag("compat", "server \(info.integrationVersion) api \(info.apiVersion) min_client \(info.minClient.map(String.init) ?? "-") build \(clientBuild): \(verdict)")
+        diag("compat", "server \(info.integrationVersion) api \(info.apiVersion) min_client \(info.minClient.map(String.init) ?? "-") build \(clientBuild.map(String.init) ?? "?"): \(verdict)")
         store.setAPIInfo(info)
         compatibility = verdict
         return (info, verdict)

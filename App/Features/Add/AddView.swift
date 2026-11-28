@@ -215,7 +215,8 @@ struct AddView: View {
         model.perform(command, label: "adding \(name)")
         if let card = fromCard {
             // Queued after the create; the outbox points it at the real id.
-            model.perform(.matchPurchase(card: card.id, garment: localID), label: "matching \(card.name)")
+            let units = model.permissions.hasPurchaseGroups && card.unmatchedUnits > 1 ? 1 : nil
+            model.perform(.matchPurchase(card: card.id, garment: localID, units: units), label: "matching \(card.name)")
             fromCard = nil
         }
         createdLocalID = localID

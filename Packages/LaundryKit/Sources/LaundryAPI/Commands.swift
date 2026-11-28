@@ -143,8 +143,11 @@ public extension LaundryCommand {
         return .init("purchases/suggest", params)
     }
 
-    static func matchPurchase(card: String, garment: String) -> LaundryCommand {
-        .init("purchases/match", ["card_id": .string(card), "garment_id": .string(garment)])
+    /// `units` (v0.2.6): how many of the card's units this garment takes; nil = all remaining.
+    static func matchPurchase(card: String, garment: String, units: Int? = nil) -> LaundryCommand {
+        var params: [String: JSONValue] = ["card_id": .string(card), "garment_id": .string(garment)]
+        if let units { params["units"] = .number(Double(units)) }
+        return .init("purchases/match", params)
     }
 
     static func dismissPurchase(_ card: String, notClothing: Bool = false) -> LaundryCommand {
@@ -160,20 +163,23 @@ public extension LaundryCommand {
     static let retryUnreadable = LaundryCommand("purchases/retry_unreadable")
 
     // Purchase groups (v0.2.6, capability purchase_groups)
-    /// Set a group's quantity by hand; the server locks it against later emails.
-    static func setPurchaseQuantity(_ card: String, _ quantity: Int) -> LaundryCommand {
-        .init("purchases/set_quantity", ["card_id": .string(card), "quantity": .number(Double(quantity))])
+    /// 1…999 sets and locks the quantity; nil unlocks it and recounts from the history.
+    static func setPurchaseQuantity(_ card: String, _ quantity: Int?) -> LaundryCommand {
+        .init("purchases/set_quantity", ["card_id": .string(card), "quantity": quantity.map { .number(Double($0)) } ?? .null])
     }
 
-    /// Move `quantity` units into a new card.
-    static func splitPurchase(_ card: String, quantity: Int) -> LaundryCommand {
-        .init("purchases/split", ["card_id": .string(card), "quantity": .number(Double(quantity))])
+    /// Move one purchase (a history line) to a new card. → `{card, new_card}`.
+    static func splitPurchase(_ card: String, purchaseID: String) -> LaundryCommand {
+        .init("purchases/split", ["card_id": .string(card), "purchase_id": .string(purchaseID)])
     }
 
-    /// Merge cards into the first one.
-    static func mergePurchases(_ cards: [String]) -> LaundryCommand {
-        .init("purchases/merge", ["card_ids": .array(cards.map { .string($0) })])
+    /// Merge two cards; the server keeps the fuller one.
+    static func mergePurchases(_ card: String, _ other: String) -> LaundryCommand {
+        .init("purchases/merge", ["card_id": .string(card), "other_id": .string(other)])
     }
+
+    /// Hide the one-time cleanup line.
+    static let cleanupSeen = LaundryCommand("purchases/cleanup_seen")
 
     // Purchase assignment (v0.2.6, capability purchase_assign)
     /// Assign cards to a household member (`nil` = unassigned).
@@ -182,9 +188,10 @@ public extension LaundryCommand {
     }
 
     // Compatibility (v0.2.6)
-    static func hello(apiVersions: [Int], build: Int) -> LaundryCommand {
-        .init("hello", ["client_api_versions": .array(apiVersions.map { .number(Double($0)) }),
-                        "client_build": .number(Double(build))])
+    static func hello(apiVersions: [Int], build: Int?) -> LaundryCommand {
+        var params: [String: JSONValue] = ["client_api_versions": .array(apiVersions.map { .number(Double($0)) })]
+        if let build { params["client_build"] = .number(Double(build)) }
+        return .init("hello", params)
     }
 }
 

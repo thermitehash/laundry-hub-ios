@@ -344,6 +344,8 @@ public final class LaundryStore {
         if command.name == "tap", let uid = command.params["uid"]?.stringValue {
             return server.garments.values.first { $0.uids.contains(uid) }?.rev
         }
+        // Purchase commands take the card's rev, even when they name a garment (v0.2.6).
+        if command.name.hasPrefix("purchases/"), let card = command.cardID { return server.cards[card]?.rev }
         if let id = command.garmentID { return server.garments[id]?.rev }
         if let card = command.cardID { return server.cards[card]?.rev }
         if let uid = command.params["uid"]?.stringValue, command.name == "unknown/dismiss" {

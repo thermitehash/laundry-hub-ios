@@ -20,8 +20,8 @@ public enum Policy: String, Sendable {
         // describe_fields / reset_field became admin-only in v0.2.4.
         case "garment/update", "garment/wardrobe",
              "photo/upload", "photo/delete", "photo/remove", "photo/reorder": .own
-        // v0.2.6 with purchase_assign: members act on cards assigned to them.
-        case "purchases/match": .assigned
+        // v0.2.6 "purchase" policy: members match and dismiss cards assigned to them.
+        case "purchases/match", "purchases/dismiss": .assigned
         default: .admin
         }
     }

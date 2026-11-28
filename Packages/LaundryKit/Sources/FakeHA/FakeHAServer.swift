@@ -236,7 +236,7 @@ public actor FakeHAServer {
                 }
             }
         }
-        if command.garmentID == nil, let cardID = command.cardID, let ifRev = command.ifRev,
+        if command.garmentID == nil || command.name.hasPrefix("purchases/"), let cardID = command.cardID, let ifRev = command.ifRev,
            let card = cards[cardID], card.rev != ifRev {
             throw Failure(code: "conflict", message: "That purchase changed on Home Assistant",
                           current: try JSONValue.from(signedCard(card)), kind: "purchase", recordID: cardID)
@@ -256,9 +256,9 @@ public actor FakeHAServer {
         case "hello":
             let clientVersions = Set((p["client_api_versions"]?.arrayValue ?? []).compactMap(\.intValue))
             let serverVersions = Set(apiVersionsSupported ?? [apiVersion])
-            let build = p["client_build"]?.intValue ?? 0
+            let build = p["client_build"]?.intValue
             var reason: String?
-            if let minClient, build < minClient {
+            if let minClient, let build, build < minClient {
                 reason = "client_too_old"
             } else if clientVersions.isDisjoint(with: serverVersions) {
                 reason = (serverVersions.max() ?? 0) > (clientVersions.max() ?? 0) ? "client_too_old" : "server_too_old"
@@ -299,7 +299,7 @@ public actor FakeHAServer {
         let target = command.garmentID.flatMap { garments[$0] }
         let allowed = Policy.of(command.name) == .assigned
             ? permissions.allows(command, card: command.cardID.flatMap { cards[$0] })
-                && (user.role == .admin || target.map { canSee($0, user) } ?? false)
+                && (user.role == .admin || command.garmentID == nil || target.map { canSee($0, user) } ?? false)
             : permissions.allows(command, garment: target)
         guard allowed else {
             throw Failure(code: "unauthorized", message: "Unauthorized")
@@ -535,40 +535,38 @@ public actor FakeHAServer {
 
         case "purchases/match":
             guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
-            var garment = try writableGarment(p, user)
-            if capabilities.contains(Capability.purchaseGroups) {
-                // One unit per call; the card is matched when every unit has a garment.
-                if !card.garmentIDs.contains(garment.id) { card.garmentIDs.append(garment.id) }
-                card.garmentID = card.garmentIDs.first
-                garment.purchase = PurchaseInfo(store: card.store, purchasedOn: card.orderDate, price: card.unitPrice,
-                                                currency: card.currency, productURL: card.productURL,
-                                                orderRef: card.orderRef, source: "email")
-                if card.garmentIDs.count >= card.units {
-                    card.status = "matched"
-                    card.statusChanged = HADate.string(clock())
-                }
-                cards[card.id] = bump(card)
-                return try save(garment)
+            var garment = try visibleGarment(p, user)  // `if_rev` is the card's (checked above)
+            // v0.2.6: `units` of the remaining ones (default all); waiting until none remain.
+            let remaining = card.unmatchedUnits
+            let units = min(max(1, p["units"]?.intValue ?? remaining), max(1, remaining))
+            if let index = card.matches.firstIndex(where: { $0.garmentID == garment.id }) {
+                card.matches[index].units += units
+            } else {
+                card.matches.append(PurchaseMatch(garmentID: garment.id, units: units))
             }
+            card.garmentID = card.matches.first?.garmentID
+            card.remaining = max(0, card.units - card.matchedUnits - card.dismissedUnits)
             garment.brand = garment.brand ?? card.brand
             garment.purchase = PurchaseInfo(store: card.store, purchasedOn: card.orderDate, price: card.unitPrice,
                                             currency: card.currency, productURL: card.productURL,
                                             orderRef: card.orderRef, source: "email")
-            card.status = "matched"
-            card.garmentID = garment.id
-            card.statusChanged = HADate.string(clock())
+            if card.remaining == 0 {
+                card.status = "matched"
+                card.statusChanged = HADate.string(clock())
+            }
             cards[card.id] = bump(card)
             return try save(garment)
 
         case "purchases/dismiss":
-            try requireAdmin(user)
             guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
+            card.dismissedUnits += card.unmatchedUnits
+            card.remaining = 0
             card.status = p["not_clothing"]?.boolValue == true ? "not_clothing" : "dismissed"
             card.statusChanged = HADate.string(clock())
             card = bump(card)
             cards[card.id] = card
             broadcastChanged()
-            return try JSONValue.from(card)
+            return try JSONValue.from(signedCard(card))
 
         case "purchases/restore":
             try requireAdmin(user)
@@ -600,10 +598,16 @@ public actor FakeHAServer {
 
         case "purchases/set_quantity":
             try requireAdmin(user)
-            guard capabilities.contains(Capability.purchaseGroups) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
             guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
-            card.quantity = max(1, p["quantity"]?.intValue ?? 1)
-            card.quantityLocked = true
+            if let quantity = p["quantity"]?.intValue {
+                guard quantity >= max(1, card.matchedUnits) else { throw Failure(code: "quantity_too_low", message: "Fewer than the matched units") }
+                card.quantity = min(999, quantity)
+                card.quantityLocked = true
+            } else {
+                card.quantityLocked = false
+                card.quantity = max(1, card.history.reduce(0) { $0 + ($1.quantity ?? 1) })
+            }
+            card.remaining = max(0, card.units - card.matchedUnits - card.dismissedUnits)
             card = bump(card)
             cards[card.id] = card
             broadcastChanged()
@@ -611,61 +615,76 @@ public actor FakeHAServer {
 
         case "purchases/split":
             try requireAdmin(user)
-            guard capabilities.contains(Capability.purchaseGroups) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
             guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
-            let moved = p["quantity"]?.intValue ?? 1
-            guard moved >= 1, moved < card.units else { throw Failure(code: "invalid_quantity", message: "Split needs fewer units than the card has") }
-            card.quantity = card.units - moved
-            card.quantityLocked = true
-            var copy = card
+            let purchaseID = p["purchase_id"]?.stringValue ?? ""
+            guard card.history.count > 1, card.matches.isEmpty,
+                  let line = card.history.first(where: { $0.id == purchaseID }) else {
+                throw Failure(code: "cannot_split", message: "That purchase can't be split off")
+            }
+            card.history.removeAll { $0.id == purchaseID }
+            card.quantity = max(1, card.units - (line.quantity ?? 1))
+            var twin = card
             idCounter += 1
-            copy.id = "\(card.id)-split\(idCounter)"
-            copy.quantity = moved
-            copy.garmentIDs = []
-            copy.garmentID = nil
+            twin.id = "\(card.id)-split\(idCounter)"
+            twin.history = [line]
+            twin.quantity = line.quantity ?? 1
+            twin.orderRef = line.orderRef
+            twin.orderDate = line.orderDate
+            twin.unitPrice = line.unitPrice ?? card.unitPrice
+            twin.quantityLocked = false
+            card.remaining = card.units
+            twin.remaining = twin.units
             card = bump(card)
-            copy = bump(copy)
+            twin = bump(twin)
             cards[card.id] = card
-            cards[copy.id] = copy
+            cards[twin.id] = twin
             broadcastChanged()
-            return ["cards": try JSONValue.from([signedCard(card), signedCard(copy)])]
+            return ["card": try JSONValue.from(signedCard(card)), "new_card": try JSONValue.from(signedCard(twin))]
 
         case "purchases/merge":
             try requireAdmin(user)
-            guard capabilities.contains(Capability.purchaseGroups) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
-            let ids = (p["card_ids"]?.arrayValue ?? []).compactMap(\.stringValue)
-            guard ids.count >= 2, var target = cards[ids[0]] else { throw Failure(code: "invalid_cards", message: "Pick at least two purchases") }
-            for id in ids.dropFirst() {
-                guard let other = cards[id] else { continue }
-                target.quantity = target.units + other.units
-                target.history += other.history.isEmpty
-                    ? [PurchaseEntry(date: other.orderDate, store: other.store, price: other.unitPrice,
-                                     currency: other.currency, quantity: other.units, orderRef: other.orderRef)]
-                    : other.history
-                target.garmentIDs += other.garmentIDs
-                cards[id] = nil
-                tombstone(id, .purchaseCard)
+            guard var first = cards[p["card_id"]?.stringValue ?? ""], var second = cards[p["other_id"]?.stringValue ?? ""],
+                  first.id != second.id else { throw Failure(code: "not_found", message: "That purchase is gone") }
+            guard first.status != "matched", second.status != "matched" else {
+                throw Failure(code: "cannot_merge", message: "Matched purchases can't be merged")
             }
-            target.quantityLocked = true
-            target = bump(target)
-            cards[target.id] = target
+            // The server keeps the fuller card.
+            if second.history.count > first.history.count { swap(&first, &second) }
+            first.history += second.history
+            first.quantity = first.units + second.units
+            first.matches += second.matches
+            first.remaining = max(0, first.units - first.matchedUnits - first.dismissedUnits)
+            cards[second.id] = nil
+            tombstone(second.id, .purchaseCard)
+            first = bump(first)
+            cards[first.id] = first
             broadcastChanged()
-            return try JSONValue.from(signedCard(target))
+            return try JSONValue.from(signedCard(first))
 
         case "purchases/assign":
             try requireAdmin(user)
-            guard capabilities.contains(Capability.purchaseAssign) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
-            let ids = (p["card_ids"]?.arrayValue ?? []).compactMap(\.stringValue)
+            var ids = (p["card_ids"]?.arrayValue ?? []).compactMap(\.stringValue)
+            if let one = p["card_id"]?.stringValue { ids.append(one) }
             let owner = p["owner"]?.stringValue
-            var count = 0
+            if let owner, !meta.persons.contains(where: { $0.entityID == owner }) {
+                throw Failure(code: "invalid_owner", message: "Unknown person")
+            }
+            var updated: [PurchaseCard] = []
             for id in ids {
                 guard var card = cards[id] else { continue }
                 card.owner = owner
-                cards[id] = bump(card)
-                count += 1
+                card = bump(card)
+                cards[id] = card
+                updated.append(signedCard(card))
             }
             broadcastChanged()
-            return ["updated": .number(Double(count))]
+            return ["cards": try JSONValue.from(updated)]
+
+        case "purchases/cleanup_seen":
+            try requireAdmin(user)
+            meta.purchases?.cleanup = [:]
+            broadcastChanged()
+            return .null
 
         case "purchases/check":
             try requireAdmin(user)
@@ -731,8 +750,18 @@ public actor FakeHAServer {
         return copy
     }
 
+    private func assignedTo(_ user: User) -> [PurchaseCard] {
+        guard capabilities.contains(Capability.purchaseAssign), let owner = user.owner else { return [] }
+        return cards.values.filter { $0.owner == owner }.sorted { $0.id < $1.id }.map(signedCard)
+    }
+
     private func signedCard(_ card: PurchaseCard) -> PurchaseCard {
         var copy = card
+        copy.remaining = max(0, card.units - card.matchedUnits - card.dismissedUnits)
+        if card.history.isEmpty {
+            copy.history = [PurchaseEntry(id: "h-\(card.id)", orderRef: card.orderRef, orderDate: card.orderDate, store: card.store,
+                                          unitPrice: card.unitPrice, currency: card.currency, quantity: card.units)]
+        }
         copy.photoURLs = card.photos.map { PhotoURL(name: $0, full: signed($0), thumb: signed(thumbName($0))) }
         return copy
     }
@@ -748,13 +777,13 @@ public actor FakeHAServer {
         } else if user.role == .member {
             let own = Set(visible.map(\.id))
             meta.purchases = meta.purchases.map { status in
+                // v0.2.6: `cards` are the waiting cards assigned to them, `archived` theirs, `mine` matched.
                 PurchasesInfo(connected: status.connected,
-                              mine: cards.values.filter { $0.status == "matched" && own.contains($0.garmentID ?? "") }
-                                  .sorted { $0.id < $1.id }.map(signedCard),
-                              assigned: capabilities.contains(Capability.purchaseAssign)
-                                  ? cards.values.filter { $0.isWaiting && $0.owner == user.owner && user.owner != nil }
-                                      .sorted { $0.id < $1.id }.map(signedCard)
-                                  : [])
+                              cards: assignedTo(user).filter(\.isWaiting),
+                              archived: assignedTo(user).filter(\.isArchived),
+                              mine: cards.values.filter { $0.status == "matched"
+                                  && (own.contains($0.garmentID ?? "") || ($0.owner != nil && $0.owner == user.owner)) }
+                                  .sorted { $0.id < $1.id }.map(signedCard))
             }
             meta.owners = meta.owners.filter { $0.key == user.owner }
             meta.lastUnknown = nil

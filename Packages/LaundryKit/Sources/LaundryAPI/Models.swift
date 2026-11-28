@@ -675,10 +675,16 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
     public var suggestedOwner: String?
     /// v0.2.6 purchase_groups: the quantity was set by hand, so new emails don't change it.
     public var quantityLocked: Bool
-    /// v0.2.6 purchase_groups: every order line merged into this card, newest first.
+    /// v0.2.6 purchase_groups: one line per purchase, oldest first.
     public var history: [PurchaseEntry]
-    /// v0.2.6 purchase_groups: garments matched so far (one per unit).
-    public var garmentIDs: [String]
+    /// v0.2.6: garments matched so far, each with the units it took.
+    public var matches: [PurchaseMatch]
+    /// v0.2.6: units neither matched nor dismissed (the card stays waiting until 0).
+    public var remaining: Int?
+    public var dismissedUnits: Int
+    /// v0.2.6: the cut mapped to a fit option, and the size line (tall, petite, plus, maternity).
+    public var fit: String?
+    public var sizeCut: String?
 
     public init(
         id: String, status: String = "new", store: String? = nil, storeKey: String? = nil,
@@ -688,14 +694,19 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         created: String? = nil, updated: String? = nil, statusChanged: String? = nil,
         uniformSupplier: Bool = false, photoURLs: [PhotoURL]? = nil, rev: Int? = nil, cut: String? = nil,
         owner: String? = nil, suggestedOwner: String? = nil, quantityLocked: Bool = false,
-        history: [PurchaseEntry] = [], garmentIDs: [String] = []
+        history: [PurchaseEntry] = [], matches: [PurchaseMatch] = [], remaining: Int? = nil,
+        dismissedUnits: Int = 0, fit: String? = nil, sizeCut: String? = nil
     ) {
         self.cut = cut
         self.owner = owner
         self.suggestedOwner = suggestedOwner
         self.quantityLocked = quantityLocked
         self.history = history
-        self.garmentIDs = garmentIDs
+        self.matches = matches
+        self.remaining = remaining
+        self.dismissedUnits = dismissedUnits
+        self.fit = fit
+        self.sizeCut = sizeCut
         self.id = id
         self.status = status
         self.store = store
@@ -726,7 +737,8 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         case productURL = "product_url", photos, garmentID = "garment_id", created, updated
         case statusChanged = "status_changed", uniformSupplier = "uniform_supplier"
         case photoURLs = "photo_urls", rev, cut, owner, suggestedOwner = "suggested_owner"
-        case quantityLocked = "quantity_locked", history, garmentIDs = "garment_ids"
+        case quantityLocked = "quantity_locked", history, matches, remaining
+        case dismissedUnits = "dismissed_units", fit, sizeCut = "size_cut"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -758,49 +770,82 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         suggestedOwner = c.optional(.suggestedOwner)
         quantityLocked = c.lenient(.quantityLocked, false)
         history = c.lossy(.history)
-        garmentIDs = c.lenient(.garmentIDs, [])
-        if garmentIDs.isEmpty, let garmentID { garmentIDs = [garmentID] }
+        matches = c.lossy(.matches)
+        remaining = c.optional(.remaining)
+        dismissedUnits = c.lenient(.dismissedUnits, 0)
+        fit = c.optional(.fit)
+        sizeCut = c.optional(.sizeCut)
+        // Before v0.2.6 a matched card was one match of all its units.
+        if matches.isEmpty, status == "matched", let garmentID { matches = [PurchaseMatch(garmentID: garmentID, units: units)] }
     }
 
     /// Units in this card (1 unless the order said otherwise).
     public var units: Int { max(1, quantity ?? 1) }
-    /// Units still waiting for a garment.
-    public var unmatchedUnits: Int { max(0, units - garmentIDs.count) }
+    /// Garments matched so far.
+    public var garmentIDs: [String] { matches.map(\.garmentID) }
+    public var matchedUnits: Int { matches.reduce(0) { $0 + $1.units } }
+    /// Units still waiting for a garment (the server's `remaining` when it sends it).
+    public var unmatchedUnits: Int { remaining ?? max(0, units - matchedUnits - dismissedUnits) }
 
     /// Waiting in the inbox (not matched, dismissed or archived).
     public var isWaiting: Bool { status == "new" || status == "updated" }
     public var isArchived: Bool { status == "dismissed" || status == "archived" || status == "not_clothing" }
 }
 
-/// One order line in a purchase group's history (v0.2.6).
-public struct PurchaseEntry: Codable, Sendable, Hashable {
-    public var date: String?
+/// One purchase in a card's history (v0.2.6): `{id, order_ref, order_date, store, unit_price, currency, quantity}`.
+public struct PurchaseEntry: Codable, Sendable, Hashable, Identifiable {
+    /// The purchase id `purchases/split` takes.
+    public var id: String
+    public var orderRef: String?
+    public var orderDate: String?
     public var store: String?
-    public var price: Double?
+    public var unitPrice: Double?
     public var currency: String?
     public var quantity: Int?
-    public var orderRef: String?
 
-    public init(date: String? = nil, store: String? = nil, price: Double? = nil, currency: String? = nil,
-                quantity: Int? = nil, orderRef: String? = nil) {
-        self.date = date
+    public init(id: String = UUID().uuidString, orderRef: String? = nil, orderDate: String? = nil, store: String? = nil,
+                unitPrice: Double? = nil, currency: String? = nil, quantity: Int? = nil) {
+        self.id = id
+        self.orderRef = orderRef
+        self.orderDate = orderDate
         self.store = store
-        self.price = price
+        self.unitPrice = unitPrice
         self.currency = currency
         self.quantity = quantity
-        self.orderRef = orderRef
     }
 
-    enum CodingKeys: String, CodingKey { case date, store, price, currency, quantity, orderRef = "order_ref" }
+    enum CodingKeys: String, CodingKey {
+        case id, orderRef = "order_ref", orderDate = "order_date", store, unitPrice = "unit_price", currency, quantity
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        date = c.optional(.date)
+        orderRef = c.optional(.orderRef)
+        orderDate = c.optional(.orderDate)
         store = c.optional(.store)
-        price = c.optional(.price)
+        unitPrice = c.optional(.unitPrice)
         currency = c.optional(.currency)
         quantity = c.optional(.quantity)
-        orderRef = c.optional(.orderRef)
+        id = c.optional(.id) ?? [orderRef, orderDate].compactMap { $0 }.joined(separator: "-")
+    }
+}
+
+/// A garment matched to some of a card's units (v0.2.6).
+public struct PurchaseMatch: Codable, Sendable, Hashable {
+    public var garmentID: String
+    public var units: Int
+
+    public init(garmentID: String, units: Int) {
+        self.garmentID = garmentID
+        self.units = units
+    }
+
+    enum CodingKeys: String, CodingKey { case garmentID = "garment_id", units }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        garmentID = try c.decode(String.self, forKey: .garmentID)
+        units = c.lenient(.units, 1)
     }
 }
 
@@ -861,7 +906,7 @@ public struct PurchasesInfo: Codable, Sendable, Hashable {
     public var assigned: [PurchaseCard]
     /// v0.2.4: emails skipped after 3 failed reads.
     public var unreadable: [UnreadableEmail]
-    /// v0.2.6: cleanup counts the server reports ("duplicates_merged": 3, …).
+    /// v0.2.6: the one-time cleanup result `{removed, grouped}` until it's been seen.
     public var cleanup: [String: Int]
 
     public init(connected: Bool = false, provider: String? = nil, stores: Int = 0, lastCheck: String? = nil,

@@ -87,7 +87,9 @@ struct PurchasesView: View {
         return Section {
             Picker("View", selection: $archived) {
                 Text("To review · \(store.purchasesToReview(for: model.permissions).count)").tag(false)
-                if model.permissions.isAdmin { Text("Archived · \(store.archivedCards.count)").tag(true) }
+                if model.permissions.isAdmin || model.permissions.hasPurchaseAssign {
+                    Text("Archived · \(store.archivedCards.count)").tag(true)
+                }
             }
             .pickerStyle(.segmented)
             .listRowBackground(Color.clear)
@@ -196,7 +198,7 @@ struct PurchasesView: View {
                     Label("Restore", systemImage: "arrow.uturn.backward")
                 }
                 .tint(Hub.accent)
-            } else if permissions.isAdmin {
+            } else if !archived, permissions.allows(.dismissPurchase(card.id), card: card) {
                 Button(role: .destructive) { model.perform(.dismissPurchase(card.id), label: "dismissing \(card.name)") } label: {
                     Label("Dismiss", systemImage: "xmark")
                 }
@@ -208,7 +210,9 @@ struct PurchasesView: View {
         }
         .accessibilityAction(named: "Match") { if canMatch { matching = card } }
         .accessibilityAction(named: "Dismiss") {
-            if permissions.isAdmin, !archived { model.perform(.dismissPurchase(card.id), label: "dismissing \(card.name)") }
+            if !archived, permissions.allows(.dismissPurchase(card.id), card: card) {
+                model.perform(.dismissPurchase(card.id), label: "dismissing \(card.name)")
+            }
         }
     }
 
@@ -245,12 +249,14 @@ struct PurchasesView: View {
             if model.permissions.canEditPurchaseGroups {
                 Button("Merge") {
                     let ordered = visibleCards.map(\.id).filter(selection.contains)
-                    model.perform(.mergePurchases(ordered), label: "merging \(ordered.count) purchases")
+                    guard ordered.count == 2 else { return }
+                    model.perform(.mergePurchases(ordered[0], ordered[1]), label: "merging two purchases")
                     selection.removeAll()
                     selecting = false
                 }
                 .buttonStyle(.bordered)
-                .disabled(selection.count < 2)
+                .disabled(selection.count != 2)
+                .accessibilityHint("Select exactly two purchases of the same item")
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -295,7 +301,9 @@ struct InboxCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(card.name).font(.headline).foregroundStyle(Hub.ink)
-                    let details = [card.brand, card.color, card.size, card.cut].compactMap { $0?.isEmpty == false ? $0 : nil }
+                    let fitLine = card.fit.map { $0.capitalized } ?? card.cut
+                    let details = [card.brand, card.color, card.size, card.sizeCut?.capitalized, fitLine]
+                        .compactMap { $0?.isEmpty == false ? $0 : nil }
                     if !details.isEmpty {
                         Text(details.joined(separator: " · ")).font(.subheadline).foregroundStyle(Hub.muted)
                     }
@@ -327,10 +335,10 @@ struct InboxCard: View {
             .presentationDetents([.large])
             .scanButton()
         }
-        .confirmationDialog("Split \(card.name)", isPresented: $splitting, titleVisibility: .visible) {
-            ForEach(1..<max(2, card.units), id: \.self) { count in
-                Button("Move \(count) to a new card") {
-                    model.perform(.splitPurchase(card.id, quantity: count), label: "splitting \(card.name)")
+        .confirmationDialog("Move a purchase to its own card", isPresented: $splitting, titleVisibility: .visible) {
+            ForEach(card.history) { line in
+                Button([line.orderDate.map(Format.day), line.store, line.quantity.map { "×\($0)" }].compactMap { $0 }.joined(separator: " · ")) {
+                    model.perform(.splitPurchase(card.id, purchaseID: line.id), label: "splitting \(card.name)")
                 }
             }
         }
@@ -376,9 +384,10 @@ struct InboxCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 if editable {
+                    // Can't go below the units already matched (server: quantity_too_low).
                     Stepper(value: Binding(get: { card.units }, set: { new in
-                        model.perform(.setPurchaseQuantity(card.id, max(1, new)), label: "the quantity of \(card.name)")
-                    }), in: 1...99) {
+                        model.perform(.setPurchaseQuantity(card.id, max(max(1, card.matchedUnits), new)), label: "the quantity of \(card.name)")
+                    }), in: max(1, card.matchedUnits)...999) {
                         quantityLabel
                     }
                     .fixedSize()
@@ -386,20 +395,27 @@ struct InboxCard: View {
                     quantityLabel
                 }
                 Spacer(minLength: 0)
-                if editable, card.units > 1 {
+                if editable, card.quantityLocked {
+                    Button("Recount") { model.perform(.setPurchaseQuantity(card.id, nil), label: "recounting \(card.name)") }
+                        .buttonStyle(.bordered).controlSize(.small)
+                        .accessibilityHint("Unlocks the quantity and counts it from the order emails again")
+                }
+                if editable, card.history.count > 1, card.matches.isEmpty {
                     Button("Split") { splitting = true }.buttonStyle(.bordered).controlSize(.small)
                 }
             }
-            if card.units > 1 {
-                Text("\(card.garmentIDs.count) of \(card.units) matched").font(.footnote).foregroundStyle(Hub.muted)
+            if card.units > 1 || card.matchedUnits > 0 {
+                Text("\(card.matchedUnits) of \(card.units) matched\(card.dismissedUnits > 0 ? " · \(card.dismissedUnits) dismissed" : "")")
+                    .font(.footnote).foregroundStyle(Hub.muted)
             }
             if !card.history.isEmpty {
                 DisclosureGroup(isExpanded: $showHistory) {
-                    ForEach(Array(card.history.enumerated()), id: \.offset) { _, entry in
+                    // The server lists history oldest first; newest first reads better.
+                    ForEach(card.history.reversed()) { entry in
                         HStack {
-                            Text(entry.date.map(Format.day) ?? "—")
+                            Text(entry.orderDate.map(Format.day) ?? "—")
                             Spacer()
-                            Text([entry.store, entry.quantity.map { "×\($0)" }, Format.money(entry.price, entry.currency)]
+                            Text([entry.store, entry.quantity.map { "×\($0)" }, Format.money(entry.unitPrice, entry.currency)]
                                 .compactMap { $0 }.joined(separator: " · "))
                                 .foregroundStyle(Hub.muted)
                         }
@@ -469,7 +485,7 @@ struct PurchaseReview: View {
         let permissions = model.permissions
         VStack(spacing: 10) {
             if permissions.allows(.matchPurchase(card: card.id, garment: ""), card: card) {
-                bigButton(card.units > 1 ? "Match \(card.garmentIDs.count + 1) of \(card.units)" : "Match to a garment",
+                bigButton(card.unmatchedUnits > 1 ? "Match one (\(card.unmatchedUnits) left)" : "Match to a garment",
                           symbol: "link", prominent: true) { matching = card }
             }
             if permissions.canCreateGarments {
@@ -478,7 +494,7 @@ struct PurchaseReview: View {
                     model.router.add(fromCard: card)
                 }
             }
-            if permissions.isAdmin {
+            if permissions.allows(.dismissPurchase(card.id), card: card) {
                 bigButton("Not clothing", symbol: "tshirt") {
                     model.perform(.dismissPurchase(card.id, notClothing: true), label: "\(card.name) (not clothing)")
                     next()
@@ -577,7 +593,9 @@ struct MatchPicker: View {
             }
             ForEach(garments.prefix(60)) { garment in
                 Button {
-                    model.perform(.matchPurchase(card: live.id, garment: garment.id), label: "matching \(live.name)")
+                    // Groups: one unit per garment; a single unit (or older servers) takes all.
+                    let units = model.permissions.hasPurchaseGroups && live.unmatchedUnits > 1 ? 1 : nil
+                    model.perform(.matchPurchase(card: live.id, garment: garment.id, units: units), label: "matching \(live.name)")
                     dismiss()
                     matched?()
                 } label: {
@@ -592,7 +610,7 @@ struct MatchPicker: View {
             }
         }
         .searchable(text: $search, prompt: "Search garments")
-        .navigationTitle(live.units > 1 ? "Match \(live.garmentIDs.count + 1) of \(live.units)" : "Match “\(live.name)”")
+        .navigationTitle(live.unmatchedUnits > 1 ? "Match one of \(live.unmatchedUnits)" : "Match “\(live.name)”")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
     }

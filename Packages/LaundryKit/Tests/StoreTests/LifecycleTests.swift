@@ -60,8 +60,8 @@ struct LifecycleTests {
         let socket = FakeWebSocket(server: server, latency: .milliseconds(200))
         let connection = HAConnection(transport: socket, token: { "admin-token" })
         try await connection.connect()
-        async let first = Result { try await connection.send(.data) }
-        async let second = Result { try await connection.send(.apiInfo) }
+        async let first = capture { try await connection.send(.data) }
+        async let second = capture { try await connection.send(.apiInfo) }
         try await Task.sleep(for: .milliseconds(20))
         socket.simulateDrop()
         let results = await [first, second]
@@ -123,4 +123,9 @@ final class SilentTransport: WebSocketTransport, @unchecked Sendable {
         throw HAError.disconnected
     }
     func close() { continuation.finish() }
+}
+
+/// `Result { try await … }` isn't available on every toolchain CI uses.
+func capture<T: Sendable>(_ body: () async throws -> T) async -> Result<T, any Error> {
+    do { return .success(try await body()) } catch { return .failure(error) }
 }
