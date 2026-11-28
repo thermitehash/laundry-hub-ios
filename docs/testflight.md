@@ -21,9 +21,8 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 ## Each build
 
 1. `make test` passes (and `make screenshots` if the UI changed).
-2. `make testflight`: archives the Release build with automatic signing and uploads it. The build number is the UTC
-   time (`202611272315`), so there's nothing to bump; change `MARKETING_VERSION` in `Config/Base.xcconfig` only for
-   a new version. The first upload may ask macOS for keychain access to create the Apple Distribution certificate.
+2. `make bump` (next build number), then `make testflight`: archives the Release build with automatic signing and
+   uploads it. Builds count up from 1 per `MARKETING_VERSION` in `Config/Base.xcconfig`; commit the bump. The first upload may ask macOS for keychain access to create the Apple Distribution certificate.
    - The Xcode alternative also works: scheme **LaundryHub**, **Any iOS Device** → Product → Archive → Distribute App.
 3. Export compliance is answered in the app (`ITSAppUsesNonExemptEncryption = NO`, Apple TLS only), so builds
    don't stop at "Missing Compliance".

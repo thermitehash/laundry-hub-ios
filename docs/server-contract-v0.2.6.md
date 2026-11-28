@@ -1,4 +1,4 @@
-# How the app uses Laundry Hub v0.2.6
+# How the app uses Laundry Hub v0.2.6–v0.2.8
 
 Source: `docs/app-api.md` and `purchases.py` in thermitehash/ha-laundry-hub at v0.2.6 (`f5f2288`). The app was first
 written against assumed shapes, then aligned to the released server. Each feature appears only when `api_info`
@@ -9,8 +9,8 @@ lists its capability, so v0.2.3–v0.2.5 servers keep working.
 - **`api_info`** carries `api_versions_supported` (`[1]`) and `min_client` (starts at `1`). The app calls
   `laundry_hub/hello {client_api_versions: [1], client_build}` when either field is present. `hello` isn't listed
   in `capabilities`.
-- **`client_build`** is the app's `CFBundleVersion`, a UTC timestamp such as `202611281530`. To ever block old apps,
-  set **`min_client` in that numbering**. Any timestamp build is ≥ 1, so the default never blocks.
+- **`client_build`** is the app's `CFBundleVersion`, a build number that counts up from 1 with version 1.1 (version
+  1.0's builds were timestamps). `min_client` uses the same numbers.
 - **Verdicts:**
   - `client_too_old`, or a build below `min_client` → the "Update Laundry Hub" (app) screen.
   - `server_too_old`, or a missing `changes`/`if_rev` → "Update Laundry Hub in Home Assistant".
@@ -57,3 +57,25 @@ All of these send `if_rev` = **the card's** rev, even when a `garment_id` is pre
 - **Members:** `data.purchases.cards` holds their assigned waiting cards, `archived` theirs, and `mine` the matched
   ones. They can match a card to their own garments and dismiss it (the "purchase" policy). Everything else,
   including "New garment from this", stays admin-only in the app; members enrol tags first (v0.2.4).
+
+## v0.2.7
+
+`data.purchases.cleanup` became `{not_clothing, health, grouped}`, or `{skipped: true}`. The app shows whatever
+counts arrive, plus a **Hide** button that calls `purchases/cleanup_seen`. `purchases/reclassify` isn't used yet.
+
+## Garments without a tag (`untagged_garments`, v0.2.8, PR #11)
+
+| Server | App |
+|---|---|
+| `uids` may be empty; `tagged`, `state_source`, `state_updated`, `state_confidence` | "No tag" badge and card icon; "Clean" for put away with no location; "set by hand … may have changed" when confidence < 0.6 |
+| `garment/create` without `uid` (members: for themselves) | Add → "No tag (wardrobe only)"; members always; "New garment from this" defaults to it |
+| `garment/manual_state {action: to_laundry \| put_away}` | To laundry / Clean quick actions (and the Move Siri intent) |
+| `garment/attach_tag {uid?, replace?, move?}` | Attach tag / Replace tag (wait for the next tap, 2:00 countdown, Cancel → `attach_cancel`); Move tag here (`move: true` after a confirm); typed tag ID (advanced) |
+| `garment/remove_tag {uid?}` | the − next to a tag, or Remove tag(s) |
+| `unknown/link_candidates {uid}` → `{garments}` | the unknown-scan sheet's "Link to an untagged garment" list |
+| `tap` → `{known: true, linked: true, garment}` | "Tag attached to …" |
+
+## Wears (`wear_log`, v0.2.8)
+
+`garment/wear` → `{wear: {id, at, source}, garment}`, and `garment/wear_undo {wear_id}`. "Wore it" is on every
+garment, with a 10 s Undo. The garment screen shows `wear_count` and `last_worn`.

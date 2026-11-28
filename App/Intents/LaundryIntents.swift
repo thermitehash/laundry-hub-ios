@@ -127,6 +127,13 @@ struct MoveGarmentIntent: AppIntent {
         let model = AppModel.shared
         guard let g = store.garment(garment.id), let engine = model.engine else { throw IntentError.notFound }
         let permissions = store.permissions
+        // v0.2.8: an untagged garment has no tag or location: wash → To laundry, anything else → Clean.
+        if !g.isTagged {
+            guard permissions.canManageTags(g) else { throw IntentError.notAllowed }
+            engine.perform(.manualState(g.id, target == .wash ? "to_laundry" : "put_away"), label: "updating \(g.name)")
+            await engine.flushOutbox()
+            return .result(dialog: target == .wash ? "Marked \(g.name) as in the laundry." : "Marked \(g.name) as clean.")
+        }
         guard permissions.canMove(g) else { throw IntentError.notAllowed }
         if permissions.canSetLocation(g), let location = LocationKey(rawValue: target.rawValue) {
             engine.perform(.setLocation(g.id, location), label: "moving \(g.name)")

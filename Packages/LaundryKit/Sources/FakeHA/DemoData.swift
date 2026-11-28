@@ -52,7 +52,7 @@ public enum DemoData {
         var needsReview = false
     }
 
-    public static var garmentCount: Int { items.count }
+    public static var garmentCount: Int { items.count + 1 }  // + the untagged scarf
 
     static let items: [Item] = [
         Item(name: "Navy cardigan", owner: "person.alex", bin: "bin_darks", dry: "dry_flat", state: "put_away", location: "closet_1",
@@ -186,6 +186,11 @@ public enum DemoData {
                          orderDate: "2026-09-14", currency: "USD", name: "Uniform polo", brand: "Blauer", size: "L",
                          quantity: 1, unitPrice: 42, garmentID: "g9", uniformSupplier: true),
         ]
+        // v0.2.8: a wardrobe-only garment (no tag), clean, worn twice.
+        garments.append(Garment(id: "g17", uids: [], name: "Silk scarf", owner: "person.alex", washBin: "bin_delicates",
+                                dryType: "dry_flat", state: GarmentState.putAway.rawValue, created: iso(now, hoursAgo: 48),
+                                stateSource: "manual", stateUpdated: iso(now, hoursAgo: 30), stateConfidence: 1,
+                                wearCount: 2, lastWorn: iso(now, hoursAgo: 26)))
         await server.seed(
             zones: zones, garments: garments,
             unknownTags: [UnknownTag(uid: "04C7D2E91A5B80", firstSeen: iso(now, hoursAgo: 5), lastSeen: iso(now, hoursAgo: 5),
@@ -193,12 +198,13 @@ public enum DemoData {
             cards: cards
         )
         // The demo shows everything the app can do, v0.2.6 features included.
-        await server.setIntegrationVersion("0.2.6")
+        await server.setIntegrationVersion("0.2.8")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities([Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport,
                                       Capability.aiDescribe, Capability.purchases, Capability.memberEnroll,
-                                      Capability.purchaseGroups, Capability.purchaseAssign])
+                                      Capability.purchaseGroups, Capability.purchaseAssign,
+                                      Capability.untaggedGarments, Capability.wearLog])
         return server
     }
 

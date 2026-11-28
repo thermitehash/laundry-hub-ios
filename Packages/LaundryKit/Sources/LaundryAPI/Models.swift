@@ -80,6 +80,8 @@ public enum Station {
 /// Location keys used by the Closet filter and `garment/set_location`.
 public enum LocationKey: String, Sendable, CaseIterable, Identifiable {
     case closet1 = "closet_1", closet2 = "closet_2", inWash = "in_wash", drying, new, missing
+    /// v0.2.8: an untagged garment that's clean (put away, no station has seen it).
+    case clean
     public var id: String { rawValue }
 
     public var label: String {
@@ -90,6 +92,7 @@ public enum LocationKey: String, Sendable, CaseIterable, Identifiable {
         case .drying: "Drying"
         case .new: "Not placed"
         case .missing: "Missing"
+        case .clean: "Clean"
         }
     }
 
@@ -375,6 +378,14 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
     public var updatedAt: String?
     // v0.3 hooks (shown only when the server sends them)
     public var outSince: String?
+    /// v0.2.8: `tap` or `manual`, when, and how far to trust the state (0…1).
+    public var stateSource: String?
+    public var stateUpdated: String?
+    public var stateConfidence: Double?
+    /// v0.2.8 wear log: entries counted, the latest, and set until the laundry state next changes.
+    public var wearCount: Int
+    public var lastWorn: String?
+    public var wornSince: String?
 
     public init(
         id: String, uids: [String], name: String, owner: String? = nil, washBin: String, dryType: String,
@@ -386,7 +397,9 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
         descriptionProvenance: [String: String] = [:], descriptionConfidence: [String: Double] = [:],
         descriptionAI: [String: JSONValue] = [:], descriptionModel: String? = nil,
         descriptionUpdated: String? = nil, wearFor: String = "any", uniform: Bool = false,
-        needsReview: Bool = false, rev: Int? = nil, updatedAt: String? = nil, outSince: String? = nil
+        needsReview: Bool = false, rev: Int? = nil, updatedAt: String? = nil, outSince: String? = nil,
+        stateSource: String? = nil, stateUpdated: String? = nil, stateConfidence: Double? = nil,
+        wearCount: Int = 0, lastWorn: String? = nil, wornSince: String? = nil
     ) {
         self.id = id
         self.uids = uids
@@ -420,6 +433,12 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
         self.rev = rev
         self.updatedAt = updatedAt
         self.outSince = outSince
+        self.stateSource = stateSource
+        self.stateUpdated = stateUpdated
+        self.stateConfidence = stateConfidence
+        self.wearCount = wearCount
+        self.lastWorn = lastWorn
+        self.wornSince = wornSince
     }
 
     enum CodingKeys: String, CodingKey {
@@ -431,12 +450,20 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
         case descriptionModel = "description_model", descriptionUpdated = "description_updated"
         case wearFor = "wear_for", uniform, needsReview = "needs_review", rev, updatedAt = "updated_at"
         case outSince = "out_since"
+        case stateSource = "state_source", stateUpdated = "state_updated"
+        case stateConfidence = "state_confidence", wearCount = "wear_count", lastWorn = "last_worn", wornSince = "worn_since"
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        uids = c.lenient(.uids, [])
+        // v0.2.8: `uids` may be empty (an untagged garment); a null or missing list is
+        // the same. A lone `uid` (null allowed) is accepted too. The identity is always `id`.
+        uids = c.lenient(.uids, [String]())
+        if uids.isEmpty, let extra = try? decoder.container(keyedBy: ExtraKeys.self),
+           let single: String = extra.optional(.uid), !single.isEmpty {
+            uids = [single]
+        }
         name = c.lenient(.name, "")
         owner = c.optional(.owner)
         washBin = c.lenient(.washBin, "")
@@ -467,15 +494,26 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
         rev = c.optional(.rev)
         updatedAt = c.optional(.updatedAt)
         outSince = c.optional(.outSince)
+        stateSource = c.optional(.stateSource)
+        stateUpdated = c.optional(.stateUpdated)
+        stateConfidence = c.optional(.stateConfidence)
+        wearCount = c.lenient(.wearCount, 0)
+        lastWorn = c.optional(.lastWorn)
+        wornSince = c.optional(.wornSince)
     }
 
     public var isActive: Bool { lifecycle == "active" }
+    /// v0.2.8: a garment without an NFC tag (wardrobe only).
+    public var isTagged: Bool { !uids.isEmpty }
+
+    /// Decode-only keys (not stored): a lone `uid`, possibly null.
+    enum ExtraKeys: String, CodingKey { case uid }
     public var garmentState: GarmentState { GarmentState(rawValue: state) ?? .new }
 
     /// closet.js `locKey`.
     public var locationKey: LocationKey {
         switch garmentState {
-        case .putAway: LocationKey(rawValue: location ?? "") ?? .new
+        case .putAway: LocationKey(rawValue: location ?? "") ?? (isTagged ? .new : .clean)
         case .inWash: .inWash
         case .drying: .drying
         case .new: .new

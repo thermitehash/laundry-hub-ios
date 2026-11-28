@@ -68,6 +68,8 @@ public actor LaundryClient {
     /// The connect in progress, shared so the reconnect loop and a background
     /// refresh never open two sockets at once.
     private var opening: Task<Void, any Error>?
+    /// Bumped by `stop()`: a connect that started before it must not take over.
+    private var generation = 0
 
     public init(tokens: TokenProvider, transportFactory: @escaping TransportFactory = URLSessionWebSocketTransport.factory,
                 http: any HTTPTransport = URLSessionHTTP(), selector: EndpointSelector = EndpointSelector()) {
@@ -117,6 +119,7 @@ public actor LaundryClient {
     }
 
     public func stop() {
+        generation += 1
         runTask?.cancel()
         runTask = nil
         opening?.cancel()
@@ -154,6 +157,7 @@ public actor LaundryClient {
                 setState(.connecting)
                 do {
                     try await open()
+                    if Task.isCancelled { return }
                     attempt = 0
                 } catch let error as HAError where error.isUnauthorized {
                     setState(.signedOut(error.localizedDescription))
@@ -194,13 +198,14 @@ public actor LaundryClient {
     /// One connect at a time; concurrent callers wait for the same attempt.
     private func open() async throws {
         if let opening { return try await opening.value }
-        let task = Task { try await self.openConnection() }
+        let started = generation
+        let task = Task { try await self.openConnection(generation: started) }
         opening = task
         defer { if opening == task { opening = nil } }
         try await task.value
     }
 
-    private func openConnection() async throws {
+    private func openConnection(generation started: Int) async throws {
         let account = await tokens.current
         let chosen: URL?
         if account.isDemo {
@@ -223,6 +228,11 @@ public actor LaundryClient {
             try await tokens.invalidate(base: base)
             connection = makeConnection()
             try await connection.connect()
+        }
+        // A stop() (or reconnect) happened while connecting: this socket is stale.
+        guard started == generation, !Task.isCancelled else {
+            await connection.close()
+            throw CancellationError()
         }
         self.connection = connection
         self.base = base

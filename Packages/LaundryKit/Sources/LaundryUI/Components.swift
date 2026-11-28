@@ -53,7 +53,7 @@ public struct StateChip: View {
     var label: String {
         if garment.missing { return "Missing" }
         switch garment.garmentState {
-        case .putAway: return Station.label(garment.location)
+        case .putAway: return garment.location == nil && !garment.isTagged ? "Clean" : Station.label(garment.location)
         case .inWash: return zoneName.map { "In wash · \($0)" } ?? "In wash"
         case .drying: return zoneName.map { "Drying · \($0)" } ?? "Drying"
         case .new: return "Not placed"
@@ -63,7 +63,7 @@ public struct StateChip: View {
     var symbol: String {
         if garment.missing { return "exclamationmark.triangle.fill" }
         switch garment.garmentState {
-        case .putAway: return "cabinet"
+        case .putAway: return garment.location == nil && !garment.isTagged ? "sparkles" : "cabinet"
         case .inWash: return "washer"
         case .drying: return "wind"
         case .new: return "tag"

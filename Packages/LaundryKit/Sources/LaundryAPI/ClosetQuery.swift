@@ -10,6 +10,8 @@ public struct ClosetFilters: Sendable, Hashable, Codable {
     public var needsReview = false
     public var archived = false
     public var purchases = false
+    /// v0.2.8: true = tagged only, false = no tag only, nil = both.
+    public var tagged: Bool?
     /// Taxonomy facets: field → wanted values. Scale fields hold "lo-hi".
     public var tax: [String: [String]] = [:]
 
@@ -123,6 +125,7 @@ public struct ClosetQuery: Sendable {
         if skip != "bin", !f.bins.isEmpty, !f.bins.contains(g.washBin) { return false }
         if f.needsPhoto, !g.photos.isEmpty { return false }
         if f.needsReview, !g.needsReview { return false }
+        if let tagged = f.tagged, g.isTagged != tagged { return false }
         for (field, wanted) in f.tax where field != skip && !wanted.isEmpty {
             if Taxonomy.scaleFields.contains(field) {
                 guard let range = f.range(field), let value = g.description?.scale(field),

@@ -16,12 +16,15 @@ public enum Capability {
     public static let purchaseGroups = "purchase_groups"
     /// v0.2.6: purchase cards assigned to household members.
     public static let purchaseAssign = "purchase_assign"
+    /// v0.2.8: garments without an NFC tag, tag attach/move/replace/remove.
+    public static let untaggedGarments = "untagged_garments"
     /// Not a capability the server lists: v0.2.6 servers have `hello` whenever
     /// `api_info` carries `min_client` / `api_versions_supported`.
     public static let hello = "hello"
+    /// v0.2.8: "Wore it" and the wear fields (station wears arrive in v0.3).
+    public static let wearLog = "wear_log"
     // v0.3 (UI hooks only)
     public static let outState = "out_state"
-    public static let wearLog = "wear_log"
 }
 
 public enum Role: String, Codable, Sendable {
@@ -145,6 +148,8 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     public var persons: [Person]
     /// v0.2.3: the caller's role, as `api_info` reports it.
     public var role: Role?
+    /// v0.2.8: an "Attach tag" waiting for the next unknown tap.
+    public var link: TagLinkWait?
 
     public init(
         stations: [String] = Station.all, lastUnknown: JSONValue? = nil, missingAfterDays: Int = 14,
@@ -168,7 +173,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     enum CodingKeys: String, CodingKey {
         case stations, lastUnknown = "last_unknown", missingAfterDays = "missing_after_days"
         case entryID = "entry_id", version, stationHealth = "station_health", owners, wardrobe, taxonomy
-        case purchases, persons, role
+        case purchases, persons, role, link
     }
 
     public init(from decoder: any Decoder) throws {
@@ -185,6 +190,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         taxonomy = c.optional(.taxonomy)
         purchases = c.optional(.purchases)
         persons = c.lenient(.persons, [])
+        link = c.optional(.link)
     }
 
     /// Merge the non-nil parts of a partial meta (from `changes`).
@@ -214,6 +220,28 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
             case missingAfterDays = "missing_after_days", stationHealth = "station_health", owners
             case wardrobe, taxonomy, persons, version, purchases
         }
+    }
+}
+
+/// `data.link` (v0.2.8): `{garment_id, replace, expires}` while a garment waits for a tap.
+public struct TagLinkWait: Codable, Sendable, Hashable {
+    public var garmentID: String
+    public var replace: Bool
+    public var expires: String?
+
+    public init(garmentID: String, replace: Bool = false, expires: String? = nil) {
+        self.garmentID = garmentID
+        self.replace = replace
+        self.expires = expires
+    }
+
+    enum CodingKeys: String, CodingKey { case garmentID = "garment_id", replace, expires }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        garmentID = try c.decode(String.self, forKey: .garmentID)
+        replace = c.lenient(.replace, false)
+        expires = c.optional(.expires)
     }
 }
 
@@ -376,9 +404,16 @@ public struct TapResult: Codable, Sendable, Hashable {
     public var eventType: String?
     public var `repeat`: Bool
     public var rev: Int?
+    /// v0.2.8: this tap completed a pending "Attach tag" (`garment/attach_tag` without uid).
+    public var linked: Bool
+    /// v0.2.4: a member may enrol this unknown tag.
+    public var canEnroll: Bool
 
     public init(uid: String, known: Bool, garment: Garment? = nil, availableActions: [TapAction] = [],
-                applied: String? = nil, eventType: String? = nil, repeat: Bool = false, rev: Int? = nil) {
+                applied: String? = nil, eventType: String? = nil, repeat: Bool = false, rev: Int? = nil,
+                linked: Bool = false, canEnroll: Bool = false) {
+        self.linked = linked
+        self.canEnroll = canEnroll
         self.eventType = eventType
         self.repeat = `repeat`
         self.uid = uid
@@ -391,7 +426,7 @@ public struct TapResult: Codable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case uid, known, garment, availableActions = "available_actions", applied, action, rev
-        case eventType = "event_type", `repeat`
+        case eventType = "event_type", `repeat`, linked, canEnroll = "can_enroll"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -404,6 +439,8 @@ public struct TapResult: Codable, Sendable, Hashable {
         eventType = c.optional(.eventType)
         `repeat` = c.lenient(.repeat, false)
         rev = c.optional(.rev)
+        linked = c.lenient(.linked, false)
+        canEnroll = c.lenient(.canEnroll, false)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -416,6 +453,8 @@ public struct TapResult: Codable, Sendable, Hashable {
         try c.encodeIfPresent(eventType, forKey: .eventType)
         try c.encode(`repeat`, forKey: .repeat)
         try c.encodeIfPresent(rev, forKey: .rev)
+        try c.encode(linked, forKey: .linked)
+        try c.encode(canEnroll, forKey: .canEnroll)
     }
 }
 

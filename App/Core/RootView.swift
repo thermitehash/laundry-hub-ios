@@ -57,6 +57,11 @@ struct MainTabs: View {
         }
         .scanButton(reserveSpace: false)
         .safeAreaInset(edge: .top, spacing: 0) { BannerStack() }
+        .sheet(item: Binding(get: { scannerRef.unknownTag.map(UnknownTagID.init) }, set: { scannerRef.unknownTag = $0?.uid })) { item in
+            NavigationStack { UnknownTagSheet(uid: item.uid) }
+                .presentationDetents([.large])
+                .scanButton()
+        }
         .sheet(item: $scanner.outcome) { outcome in
             ScanResultSheet(outcome: outcome)
                 .presentationDetents([.large])
@@ -67,6 +72,31 @@ struct MainTabs: View {
         } message: {
             Text(scanner.message ?? "")
         }
+    }
+}
+
+struct UnknownTagID: Identifiable { var uid: String; var id: String { uid } }
+
+/// "Wore Navy cardigan · Undo" for 10 seconds.
+struct UndoToastView: View {
+    @Environment(AppModel.self) private var model
+    let toast: AppModel.UndoToast
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(Hub.ok)
+            Text(toast.message).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
+            Button("Undo") { model.undoLast() }
+                .font(.subheadline.weight(.semibold))
+                .accessibilityIdentifier("undo")
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Hub.radiusControl))
+        .overlay(RoundedRectangle(cornerRadius: Hub.radiusControl).strokeBorder(Hub.border))
+        .padding(.horizontal, 12)
+        .transition(.move(edge: .top).combined(with: .opacity))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("undo-toast")
     }
 }
 
@@ -90,6 +120,7 @@ struct BannerStack: View {
             if model.engine?.isConnected == false, model.phase == .signedIn {
                 OfflineBar()
             }
+            if let toast = model.undoToast { UndoToastView(toast: toast) }
             ForEach(model.store.banners.suffix(3)) { banner in
                 BannerView(banner: banner)
             }

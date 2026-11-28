@@ -5,7 +5,7 @@ PROJECT = LaundryHub.xcodeproj
 SCHEME = LaundryHub
 DD = build/DerivedData
 
-.PHONY: test package-test ui-test build screenshots project icon clean archive testflight check-release
+.PHONY: test package-test ui-test build screenshots project icon clean archive testflight check-release bump
 
 ## make test: unit + integration tests (package, on the simulator) and the app build
 test: package-test build
@@ -33,12 +33,10 @@ screenshots:
 	scripts/export_screenshots.sh build docs/screenshots
 
 ## TestFlight. Needs Config/Local.xcconfig (DEVELOPMENT_TEAM) and Xcode signed in to the Apple account.
-## The build number is a UTC timestamp, so every upload is unique without a commit.
-# Evaluated once (:=), so archive and export agree even across a minute boundary.
-ifndef BUILD_NUMBER
-BUILD_NUMBER := $(shell date -u +%Y%m%d%H%M)
-endif
-ARCHIVE = build/LaundryHub-$(BUILD_NUMBER).xcarchive
+## The build number is CURRENT_PROJECT_VERSION in Config/Base.xcconfig: `make bump` before each upload.
+BUILD_NUMBER := $(shell sed -n 's/^CURRENT_PROJECT_VERSION *= *//p' Config/Base.xcconfig)
+VERSION := $(shell sed -n 's/^MARKETING_VERSION *= *//p' Config/Base.xcconfig)
+ARCHIVE = build/LaundryHub-$(VERSION)-$(BUILD_NUMBER).xcarchive
 
 check-release:
 	@test -f Config/Local.xcconfig || { echo "Copy Config/Local.xcconfig.example to Config/Local.xcconfig and set DEVELOPMENT_TEAM"; exit 1; }
@@ -48,13 +46,18 @@ check-release:
 archive: check-release
 	xcodebuild archive -project $(PROJECT) -scheme $(SCHEME) -configuration Release \
 	  -destination 'generic/platform=iOS' -archivePath $(ARCHIVE) -derivedDataPath build/Release \
-	  -allowProvisioningUpdates CURRENT_PROJECT_VERSION=$(BUILD_NUMBER)
+	  -allowProvisioningUpdates
 
 ## make testflight: archive, then upload to App Store Connect
 testflight: archive
 	xcodebuild -exportArchive -archivePath $(ARCHIVE) -exportOptionsPlist Config/ExportOptions.plist \
 	  -exportPath build/export -allowProvisioningUpdates
-	@echo "Uploaded build $(BUILD_NUMBER). It appears in App Store Connect → TestFlight after processing (5–30 min)."
+	@echo "Uploaded $(VERSION) ($(BUILD_NUMBER)). It appears in App Store Connect → TestFlight after processing (5–30 min)."
+
+## make bump: next build number (commit the change with the release)
+bump:
+	python3 scripts/bump_build.py
+
 
 project:
 	python3 scripts/gen_xcodeproj.py

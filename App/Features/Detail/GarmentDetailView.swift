@@ -27,11 +27,12 @@ struct GarmentDetailView: View {
             VStack(alignment: .leading, spacing: Hub.Space.s4) {
                 carousel(g)
                 header(g)
+                GarmentQuickActions(garment: g)
                 actions(g)
                 if model.store.wardrobeEnabled { description(g) }
                 details(g)
                 if model.store.wardrobeEnabled { purchase(g) }
-                tags(g)
+                GarmentTagSection(garment: g)
                 recentTaps(g)
             }
             .padding(Hub.Space.s4)
@@ -132,7 +133,10 @@ struct GarmentDetailView: View {
 
     private func header(_ g: Garment) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(g.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            HStack(spacing: 8) {
+                Text(g.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                if !g.isTagged, model.permissions.hasUntagged { NoTagBadge() }
+            }
             let zone = g.garmentState == .inWash ? model.store.zoneName(g.washBin) : g.garmentState == .drying ? model.store.zoneName(g.dryType) : nil
             StateChip(g, zoneName: zone)
             HStack(spacing: 16) {
@@ -151,7 +155,8 @@ struct GarmentDetailView: View {
 
     @ViewBuilder private func actions(_ g: Garment) -> some View {
         let p = model.permissions
-        if p.canMove(g) {
+        // Untagged garments use To laundry / Clean instead (no station sees them).
+        if p.canMove(g), g.isTagged {
             HubCard {
                 VStack(alignment: .leading, spacing: 10) {
                     SectionLabel("Move")
@@ -293,27 +298,6 @@ struct GarmentDetailView: View {
                         if let link = purchase.productURL, let url = URL(string: link) { Link("Product page", destination: url).font(.subheadline) }
                     } else {
                         Text("No purchase details").font(.subheadline).foregroundStyle(Hub.muted)
-                    }
-                }
-            }
-        }
-    }
-
-    private func tags(_ g: Garment) -> some View {
-        HubCard {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel("Tags")
-                ForEach(g.uids, id: \.self) { uid in
-                    HStack {
-                        Image(systemName: "tag").foregroundStyle(Hub.accent)
-                        Text(uid).font(.body.monospaced())
-                        Spacer()
-                        if g.uids.count > 1, model.permissions.isAdmin {
-                            Button(role: .destructive) {
-                                model.perform(.updateGarment(g.id, ["remove_uid": .string(uid)]), label: "removing a tag from \(g.name)")
-                            } label: { Image(systemName: "minus.circle") }
-                            .accessibilityLabel("Remove tag \(uid)")
-                        }
                     }
                 }
             }

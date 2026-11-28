@@ -117,6 +117,16 @@ struct ClosetView: View {
                     countedChip("bin", bin.id, label: bin.name, dot: bin.color, f)
                 }
                 if store.wardrobeEnabled {
+                    if model.permissions.hasUntagged {
+                        Chip(label: "No tag", count: store.garments.filter { $0.isActive && !$0.isTagged }.count, isOn: f.tagged == false) {
+                            model.router.closetFilters.tagged = f.tagged == false ? nil : false
+                        }
+                        .accessibilityIdentifier("chip-no-tag")
+                        Chip(label: "Tagged", isOn: f.tagged == true) {
+                            model.router.closetFilters.tagged = f.tagged == true ? nil : true
+                        }
+                        .accessibilityIdentifier("chip-tagged")
+                    }
                     Chip(label: "Needs photo", isOn: f.needsPhoto) { model.router.closetFilters.needsPhoto.toggle() }
                     Chip(label: "Needs review", isOn: f.needsReview) { model.router.closetFilters.needsReview.toggle() }
                     Button { sheet = .filters } label: {

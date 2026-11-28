@@ -121,6 +121,12 @@ public final class LaundryStore {
     public var activeGarments: [Garment] { garments.filter(\.isActive) }
 
     public func garment(_ id: String) -> Garment? { state.garments[id] }
+    /// Local ids (`local-…`) that the server answered with a real id.
+    public private(set) var remappedIDs: [String: String] = [:]
+    /// A garment by id, following an offline-created garment to its real id. Never by tag.
+    public func garment(resolving id: String) -> Garment? {
+        state.garments[id] ?? remappedIDs[id].flatMap { state.garments[$0] }
+    }
     public func garment(uid: String) -> Garment? { state.garments.values.first { $0.uids.contains(uid) } }
 
     public var washBins: [Zone] {
@@ -269,6 +275,14 @@ public final class LaundryStore {
         recompute()
     }
 
+    /// A tag that just got attached is no longer unknown.
+    public func forgetUnknownTag(_ uid: String) {
+        guard server.unknownTags[uid] != nil else { return }
+        delete(.unknownTag, uid)
+        save()
+        recompute()
+    }
+
     public func removeGarment(_ id: String) {
         delete(.garment, id)
         save()
@@ -399,6 +413,7 @@ public final class LaundryStore {
 
     /// A garment created offline got its real id: point queued writes at it.
     public func remap(localID: String, to realID: String) {
+        remappedIDs[localID] = realID
         for entry in outbox where entry.garmentID == localID {
             guard var command = entry.decodedCommand else { continue }
             command.params["garment_id"] = .string(realID)

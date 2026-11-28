@@ -15,6 +15,8 @@ final class ScanController {
     var message: String?
     /// Garments tapped in this continuous session (shown in the sheet).
     var sessionCount = 0
+    /// v0.2.8: an unknown tag to add or link to an untagged garment.
+    var unknownTag: String?
 
     @ObservationIgnored weak var model: AppModel?
     @ObservationIgnored private var reader: (any TagReading)? = ScanController.makeReader()
@@ -72,9 +74,19 @@ final class ScanController {
         guard let model, let engine = model.engine, let uid = Optional(TagUID.normalize(raw) ?? raw) else { return false }
         reader?.setMessage("Looking up…")
         let result = await engine.tap(uid: uid)
+        // v0.2.8: this tap completed an "Attach tag" waiting on a garment.
+        if result.linked, let garment = result.garment {
+            reader?.finish(message: "Tag attached to \(garment.name)")
+            model.store.addBanner(Banner(kind: .info, message: "Tag attached to \(garment.name)"))
+            return false
+        }
         guard let garment = result.garment else {
-            reader?.finish(message: "New tag — add it in Laundry Hub.")
-            if model.permissions.canCreateGarments { model.router.add(uid: uid) } else {
+            reader?.finish(message: "New tag")
+            if model.permissions.hasUntagged && !result.offline {
+                unknownTag = uid  // New garment, or link to an untagged one
+            } else if model.permissions.canCreateGarments {
+                model.router.add(uid: uid)
+            } else {
                 message = "That tag isn't on one of your garments."
             }
             return false

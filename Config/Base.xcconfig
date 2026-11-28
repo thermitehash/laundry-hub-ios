@@ -2,7 +2,9 @@
 // go in Config/Local.xcconfig, which is git-ignored. See Local.xcconfig.example.
 LH_BUNDLE_ID = com.thermitehash.laundryhub
 DEVELOPMENT_TEAM =
-MARKETING_VERSION = 1.0
+// Build numbers count up from 1 (`make bump`); the server's min_client uses the same numbers.
+// Version 1.0 used timestamp builds, so the sequence restarts at 1.1 (1).
+MARKETING_VERSION = 1.1
 CURRENT_PROJECT_VERSION = 1
 
 #include? "Local.xcconfig"

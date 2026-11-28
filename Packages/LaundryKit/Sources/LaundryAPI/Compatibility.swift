@@ -62,7 +62,8 @@ public enum Compatibility {
         switch capability {
         case Capability.memberEnroll: "0.2.4"
         case Capability.purchaseGroups, Capability.purchaseAssign: "0.2.6"
-        case Capability.outState, Capability.wearLog: "0.3"
+        case Capability.untaggedGarments, Capability.wearLog: "0.2.8"
+        case Capability.outState: "0.3"
         default: "a newer version"
         }
     }
@@ -82,6 +83,7 @@ public enum Compatibility {
         "invalid_owner", "photo_invalid", "photo_too_large", "photo_type", "failed", "not_found",
         "unknown_command", "unknown_error", "home_assistant_error", "timeout", "unavailable", "not_allowed",
         "client_too_old", "server_too_old", "quantity_too_low", "cannot_split", "cannot_merge",
+        "untagged_location", "garment_has_tag", "tag_in_use", "unknown_wear", "tag_not_yours", "no_owner_mapping",
     ]
 }
 
