@@ -13,6 +13,43 @@ extension KeyedDecodingContainer {
     func optional<T: Decodable>(_ key: Key) -> T? {
         (try? decodeIfPresent(T.self, forKey: key)) ?? nil
     }
+
+    /// A list where one malformed record is skipped instead of emptying the
+    /// whole list (a newer server may send a shape this build doesn't know).
+    func lossy<T: Decodable>(_ key: Key) -> [T] {
+        guard let items = try? decodeIfPresent([Lossy<T>].self, forKey: key) else { return [] }
+        let values = items.compactMap(\.value)
+        if values.count < items.count { DecodeIssues.record(dropped: items.count - values.count, of: String(describing: T.self)) }
+        return values
+    }
+}
+
+/// Decodes one element, or nil when it doesn't fit.
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: any Decoder) throws { value = try? T(from: decoder) }
+}
+
+/// Records skipped by lossy decoding, so the app can log them and offer an update.
+public enum DecodeIssues {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var count = 0
+    nonisolated(unsafe) private static var lastKind: String?
+
+    static func record(dropped: Int, of kind: String) {
+        lock.withLock {
+            count += dropped
+            lastKind = kind
+        }
+    }
+
+    /// Takes and resets the tally: (records dropped, last record type).
+    public static func drain() -> (Int, String?) {
+        lock.withLock {
+            defer { count = 0; lastKind = nil }
+            return (count, lastKind)
+        }
+    }
 }
 
 // MARK: - Constants (const.py)
@@ -630,6 +667,18 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
     public var uniformSupplier: Bool
     public var photoURLs: [PhotoURL]?
     public var rev: Int?
+    /// v0.2.5: the fit or cut from the order email ("slim", "tall").
+    public var cut: String?
+    /// v0.2.6 purchase_assign: the household member this card is for (a person entity).
+    public var owner: String?
+    /// v0.2.6 purchase_assign: who the server thinks it's for.
+    public var suggestedOwner: String?
+    /// v0.2.6 purchase_groups: the quantity was set by hand, so new emails don't change it.
+    public var quantityLocked: Bool
+    /// v0.2.6 purchase_groups: every order line merged into this card, newest first.
+    public var history: [PurchaseEntry]
+    /// v0.2.6 purchase_groups: garments matched so far (one per unit).
+    public var garmentIDs: [String]
 
     public init(
         id: String, status: String = "new", store: String? = nil, storeKey: String? = nil,
@@ -637,8 +686,16 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         brand: String? = nil, color: String? = nil, size: String? = nil, quantity: Int? = nil,
         unitPrice: Double? = nil, productURL: String? = nil, photos: [String] = [], garmentID: String? = nil,
         created: String? = nil, updated: String? = nil, statusChanged: String? = nil,
-        uniformSupplier: Bool = false, photoURLs: [PhotoURL]? = nil, rev: Int? = nil
+        uniformSupplier: Bool = false, photoURLs: [PhotoURL]? = nil, rev: Int? = nil, cut: String? = nil,
+        owner: String? = nil, suggestedOwner: String? = nil, quantityLocked: Bool = false,
+        history: [PurchaseEntry] = [], garmentIDs: [String] = []
     ) {
+        self.cut = cut
+        self.owner = owner
+        self.suggestedOwner = suggestedOwner
+        self.quantityLocked = quantityLocked
+        self.history = history
+        self.garmentIDs = garmentIDs
         self.id = id
         self.status = status
         self.store = store
@@ -668,7 +725,8 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         case currency, name, brand, color, size, quantity, unitPrice = "unit_price"
         case productURL = "product_url", photos, garmentID = "garment_id", created, updated
         case statusChanged = "status_changed", uniformSupplier = "uniform_supplier"
-        case photoURLs = "photo_urls", rev
+        case photoURLs = "photo_urls", rev, cut, owner, suggestedOwner = "suggested_owner"
+        case quantityLocked = "quantity_locked", history, garmentIDs = "garment_ids"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -695,11 +753,80 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         uniformSupplier = c.lenient(.uniformSupplier, false)
         photoURLs = c.optional(.photoURLs)
         rev = c.optional(.rev)
+        cut = c.optional(.cut)
+        owner = c.optional(.owner)
+        suggestedOwner = c.optional(.suggestedOwner)
+        quantityLocked = c.lenient(.quantityLocked, false)
+        history = c.lossy(.history)
+        garmentIDs = c.lenient(.garmentIDs, [])
+        if garmentIDs.isEmpty, let garmentID { garmentIDs = [garmentID] }
     }
+
+    /// Units in this card (1 unless the order said otherwise).
+    public var units: Int { max(1, quantity ?? 1) }
+    /// Units still waiting for a garment.
+    public var unmatchedUnits: Int { max(0, units - garmentIDs.count) }
 
     /// Waiting in the inbox (not matched, dismissed or archived).
     public var isWaiting: Bool { status == "new" || status == "updated" }
     public var isArchived: Bool { status == "dismissed" || status == "archived" || status == "not_clothing" }
+}
+
+/// One order line in a purchase group's history (v0.2.6).
+public struct PurchaseEntry: Codable, Sendable, Hashable {
+    public var date: String?
+    public var store: String?
+    public var price: Double?
+    public var currency: String?
+    public var quantity: Int?
+    public var orderRef: String?
+
+    public init(date: String? = nil, store: String? = nil, price: Double? = nil, currency: String? = nil,
+                quantity: Int? = nil, orderRef: String? = nil) {
+        self.date = date
+        self.store = store
+        self.price = price
+        self.currency = currency
+        self.quantity = quantity
+        self.orderRef = orderRef
+    }
+
+    enum CodingKeys: String, CodingKey { case date, store, price, currency, quantity, orderRef = "order_ref" }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = c.optional(.date)
+        store = c.optional(.store)
+        price = c.optional(.price)
+        currency = c.optional(.currency)
+        quantity = c.optional(.quantity)
+        orderRef = c.optional(.orderRef)
+    }
+}
+
+/// An order email that couldn't be read after 3 attempts (v0.2.4).
+public struct UnreadableEmail: Codable, Sendable, Hashable {
+    public var store: String?
+    public var date: String?
+    public var senderDomain: String?
+    public var error: String?
+
+    public init(store: String? = nil, date: String? = nil, senderDomain: String? = nil, error: String? = nil) {
+        self.store = store
+        self.date = date
+        self.senderDomain = senderDomain
+        self.error = error
+    }
+
+    enum CodingKeys: String, CodingKey { case store, date, senderDomain = "sender_domain", error }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        store = c.optional(.store)
+        date = c.optional(.date)
+        senderDomain = c.optional(.senderDomain)
+        error = c.optional(.error)
+    }
 }
 
 public struct UniformOffer: Codable, Sendable, Hashable, Identifiable {
@@ -730,11 +857,21 @@ public struct PurchasesInfo: Codable, Sendable, Hashable {
     public var uniformOffers: [UniformOffer]
     /// Members only: cards matched to their own garments.
     public var mine: [PurchaseCard]
+    /// Members, v0.2.6 purchase_assign: waiting cards assigned to them.
+    public var assigned: [PurchaseCard]
+    /// v0.2.4: emails skipped after 3 failed reads.
+    public var unreadable: [UnreadableEmail]
+    /// v0.2.6: cleanup counts the server reports ("duplicates_merged": 3, …).
+    public var cleanup: [String: Int]
 
     public init(connected: Bool = false, provider: String? = nil, stores: Int = 0, lastCheck: String? = nil,
                 lastError: String? = nil, newCards: Int = 0, cards: [PurchaseCard] = [],
-                archived: [PurchaseCard] = [], uniformOffers: [UniformOffer] = [], mine: [PurchaseCard] = []) {
+                archived: [PurchaseCard] = [], uniformOffers: [UniformOffer] = [], mine: [PurchaseCard] = [],
+                assigned: [PurchaseCard] = [], unreadable: [UnreadableEmail] = [], cleanup: [String: Int] = [:]) {
         self.mine = mine
+        self.assigned = assigned
+        self.unreadable = unreadable
+        self.cleanup = cleanup
         self.connected = connected
         self.provider = provider
         self.stores = stores
@@ -749,6 +886,7 @@ public struct PurchasesInfo: Codable, Sendable, Hashable {
     enum CodingKeys: String, CodingKey {
         case connected, provider, stores, lastCheck = "last_check", lastError = "last_error"
         case newCards = "new_cards", cards, archived, uniformOffers = "uniform_offers", mine
+        case assigned, unreadable, cleanup
     }
 
     public init(from decoder: any Decoder) throws {
@@ -759,9 +897,12 @@ public struct PurchasesInfo: Codable, Sendable, Hashable {
         lastCheck = c.optional(.lastCheck)
         lastError = c.optional(.lastError)
         newCards = c.lenient(.newCards, 0)
-        cards = c.lenient(.cards, [])
-        archived = c.lenient(.archived, [])
-        uniformOffers = c.lenient(.uniformOffers, [])
-        mine = c.lenient(.mine, [])
+        cards = c.lossy(.cards)
+        archived = c.lossy(.archived)
+        uniformOffers = c.lossy(.uniformOffers)
+        mine = c.lossy(.mine)
+        assigned = c.lossy(.assigned)
+        unreadable = c.lossy(.unreadable)
+        cleanup = c.lenient(.cleanup, [:])
     }
 }

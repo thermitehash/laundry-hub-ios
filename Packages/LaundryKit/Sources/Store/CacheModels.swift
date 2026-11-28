@@ -81,6 +81,12 @@ public final class SyncMetaRecord {
     public var lastSync: Date?
     public var meta: Data?
     public var apiInfo: Data?
+    /// Who this cache belongs to: "<server URL>|<HA user id>". Records from any
+    /// other account (or none, like 1.0's sample data) are wiped.
+    public var accountKey: String?
+    public var userName: String?
+    /// Cache layout version; below `CacheSchema.format` the cache is rebuilt.
+    public var format: Int?
 
     public init() {}
 }
@@ -90,6 +96,14 @@ public enum CacheSchema {
 
     /// The SwiftData store, in the App Group container when available so the
     /// widget and intents can share it.
+    /// Bumped when the cache must be rebuilt on update. 2 = keyed by account (build after 1.0).
+    public static let format = 2
+
+    /// For SwiftUI previews and UI tests: memory only, never the device store or the App Group.
+    public static func previewContainer() throws -> ModelContainer {
+        try container(appGroup: nil, inMemory: true)
+    }
+
     public static func container(appGroup: String?, inMemory: Bool = false) throws -> ModelContainer {
         let schema = Schema(models)
         let configuration: ModelConfiguration

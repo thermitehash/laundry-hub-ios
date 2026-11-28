@@ -36,7 +36,6 @@ struct PermissionTests {
         let commands: [LaundryCommand] = [
             .updateGarment("g", ["name": "New"]), .updateGarment("g", ["notes": "x"]),
             .wardrobe("g", ["size": ["label": "M"]]), .wardrobe("g", ["wear_for": "work"]),
-            .describeFields("g", ["type": "top"]), .resetField("g", "type"),
             .removePhoto("g", "a.jpg"), .reorderPhotos("g", ["a.jpg"]),
         ]
         for command in commands {
@@ -69,7 +68,9 @@ struct PermissionTests {
         #expect(member.canSee(mine) && !member.canSee(theirs))
         #expect(member.canEditField("name", of: mine))
         #expect(member.canEditField("size", of: mine))
-        #expect(member.canEditField("description", of: mine))
+        #expect(!member.canEditField("description", of: mine), "describe_fields is admin-only since v0.2.4")
+        #expect(!member.allows(.describeFields("g", ["type": "top"]), garment: mine))
+        #expect(!member.allows(.resetField("g", "type"), garment: mine))
         #expect(member.canEditField("photos", of: mine))
         #expect(!member.canEditField("owner", of: mine))
         #expect(!member.canEditField("uniform", of: mine))

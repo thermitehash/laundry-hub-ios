@@ -11,10 +11,15 @@ public actor FakeHAServer {
         public var token: String
         public var role: Role
         public var owner: String?
-        public init(token: String, role: Role, owner: String? = nil) {
+        /// HA user id (`auth/current_user`).
+        public var id: String
+        public var name: String
+        public init(token: String, role: Role, owner: String? = nil, id: String? = nil, name: String? = nil) {
             self.token = token
             self.role = role
             self.owner = owner
+            self.id = id ?? "user-\(token)"
+            self.name = name ?? (role == .admin ? "Admin" : (owner?.replacingOccurrences(of: "person.", with: "").capitalized ?? "Member"))
         }
     }
 
@@ -29,6 +34,13 @@ public actor FakeHAServer {
     public var minimumRev = 0
     public var meta: SnapshotMeta
     public var apiVersion = 1
+    public var integrationVersion = "0.2.5"
+    /// v0.2.6 fields; nil = an older server that doesn't send them.
+    public var minClient: Int?
+    public var apiVersionsSupported: [Int]?
+    /// Commands that fail with this error code (unknown-code tests).
+    public var forcedErrors: [String: String] = [:]
+    private var sockets: [UUID: @Sendable () -> Void] = [:]
     public var integrationInstalled = true
     public var capabilities = [Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport,
                                Capability.aiDescribe, Capability.purchases]
@@ -61,6 +73,27 @@ public actor FakeHAServer {
     public func user(for token: String) -> User? { users[token] }
 
     public func setFailAll(_ value: Bool) { failAllCommands = value }
+    public func setIntegrationVersion(_ value: String) { integrationVersion = value }
+    public func setMinClient(_ value: Int?) { minClient = value }
+    public func setAPIVersionsSupported(_ value: [Int]?) { apiVersionsSupported = value }
+    public func forceError(_ command: String, code: String?) { forcedErrors[command] = code }
+
+    /// An HA update applied while the app is open: new version, announced to subscribers.
+    public func announceIntegrationVersion(_ value: String) {
+        integrationVersion = value
+        broadcast(["integration_version": .string(value), "rev": .number(Double(rev))])
+    }
+
+    /// Every open socket dies at once, as when iOS suspends the app and kills them.
+    public func dropAllConnections() {
+        let drops = Array(sockets.values)
+        sockets.removeAll()
+        for drop in drops { drop() }
+    }
+
+    public var openConnections: Int { sockets.count }
+    func registerSocket(_ id: UUID, drop: @escaping @Sendable () -> Void) { sockets[id] = drop }
+    func unregisterSocket(_ id: UUID) { sockets[id] = nil }
     public func setCapabilities(_ value: [String]) { capabilities = value }
     public func setAPIVersion(_ value: Int) { apiVersion = value }
     public func setInstalled(_ value: Bool) { integrationInstalled = value }
@@ -79,6 +112,10 @@ public actor FakeHAServer {
     }
 
     public func setPhoto(_ name: String, data: Data) { photos[name] = data }
+
+    public func seedCards(_ list: [PurchaseCard]) {
+        for card in list { cards[card.id] = bump(card) }
+    }
 
     // MARK: Server-side edits (simulate the panel or a station)
 
@@ -213,12 +250,26 @@ public actor FakeHAServer {
         guard integrationInstalled else {
             throw Failure(code: "unknown_command", message: "Unknown command.")
         }
+        if let code = forcedErrors[command.name] { throw Failure(code: code, message: "Forced error \(code)") }
         let p = command.params
         switch command.name {
+        case "hello":
+            let clientVersions = Set((p["client_api_versions"]?.arrayValue ?? []).compactMap(\.intValue))
+            let serverVersions = Set(apiVersionsSupported ?? [apiVersion])
+            let build = p["client_build"]?.intValue ?? 0
+            var reason: String?
+            if let minClient, build < minClient {
+                reason = "client_too_old"
+            } else if clientVersions.isDisjoint(with: serverVersions) {
+                reason = (serverVersions.max() ?? 0) > (clientVersions.max() ?? 0) ? "client_too_old" : "server_too_old"
+            }
+            return ["compatible": .bool(reason == nil), "reason": JSONValue(reason),
+                    "api_version": .number(Double(serverVersions.intersection(clientVersions).max() ?? apiVersion)),
+                    "min_client": JSONValue(minClient.map(Double.init))]
         case "api_info":
-            return [
+            var info: [String: JSONValue] = [
                 "api_version": .number(Double(apiVersion)),
-                "integration_version": "0.2.3",
+                "integration_version": .string(integrationVersion),
                 "wardrobe_enabled": .bool(meta.wardrobe.enabled),
                 "capabilities": JSONValue(capabilities),
                 "role": .string(user.role.rawValue),
@@ -226,6 +277,9 @@ public actor FakeHAServer {
                 "app_access": "household",
                 "rev": .number(Double(rev)),
             ]
+            if let minClient { info["min_client"] = .number(Double(minClient)) }
+            if let apiVersionsSupported { info["api_versions_supported"] = .array(apiVersionsSupported.map { .number(Double($0)) }) }
+            return .object(info)
         case "data": return try snapshotJSON(for: user)
         case "changes": return try changesJSON(since: p["since_rev"]?.intValue ?? 0, for: user)
         case "tap": return try tap(p, user: user)
@@ -243,7 +297,11 @@ public actor FakeHAServer {
         let permissions = Permissions(role: user.role, owner: user.owner, capabilities: capabilities,
                                       wardrobeEnabled: meta.wardrobe.enabled)
         let target = command.garmentID.flatMap { garments[$0] }
-        guard permissions.allows(command, garment: target) else {
+        let allowed = Policy.of(command.name) == .assigned
+            ? permissions.allows(command, card: command.cardID.flatMap { cards[$0] })
+                && (user.role == .admin || target.map { canSee($0, user) } ?? false)
+            : permissions.allows(command, garment: target)
+        guard allowed else {
             throw Failure(code: "unauthorized", message: "Unauthorized")
         }
         try checkIfRevs(command)
@@ -292,7 +350,7 @@ public actor FakeHAServer {
             if let dry = p["dry_type"]?.stringValue { garment.dryType = dry }
             if let uid = p["add_uid"]?.stringValue, !garment.uids.contains(uid) { garment.uids.append(uid) }
             if let uid = p["remove_uid"]?.stringValue {
-                guard garment.uids.count > 1 else { throw Failure(code: "last_tag", message: "Tag \(uid) is the garment's only tag") }
+                guard garment.uids.count > 1 else { throw Failure(code: "invalid_uid", message: "Tag \(uid) is the garment's only tag") }
                 garment.uids.removeAll { $0 == uid }
             }
             return try save(garment)
@@ -476,9 +534,22 @@ public actor FakeHAServer {
             return ["cards": try JSONValue.from(cards.values.filter(\.isWaiting).sorted { $0.id < $1.id })]
 
         case "purchases/match":
-            try requireAdmin(user)
             guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
             var garment = try writableGarment(p, user)
+            if capabilities.contains(Capability.purchaseGroups) {
+                // One unit per call; the card is matched when every unit has a garment.
+                if !card.garmentIDs.contains(garment.id) { card.garmentIDs.append(garment.id) }
+                card.garmentID = card.garmentIDs.first
+                garment.purchase = PurchaseInfo(store: card.store, purchasedOn: card.orderDate, price: card.unitPrice,
+                                                currency: card.currency, productURL: card.productURL,
+                                                orderRef: card.orderRef, source: "email")
+                if card.garmentIDs.count >= card.units {
+                    card.status = "matched"
+                    card.statusChanged = HADate.string(clock())
+                }
+                cards[card.id] = bump(card)
+                return try save(garment)
+            }
             garment.brand = garment.brand ?? card.brand
             garment.purchase = PurchaseInfo(store: card.store, purchasedOn: card.orderDate, price: card.unitPrice,
                                             currency: card.currency, productURL: card.productURL,
@@ -524,6 +595,75 @@ public actor FakeHAServer {
                 }
             }
             meta.purchases?.uniformOffers.removeAll { $0.storeKey == key }
+            broadcastChanged()
+            return ["updated": .number(Double(count))]
+
+        case "purchases/set_quantity":
+            try requireAdmin(user)
+            guard capabilities.contains(Capability.purchaseGroups) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
+            guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
+            card.quantity = max(1, p["quantity"]?.intValue ?? 1)
+            card.quantityLocked = true
+            card = bump(card)
+            cards[card.id] = card
+            broadcastChanged()
+            return try JSONValue.from(signedCard(card))
+
+        case "purchases/split":
+            try requireAdmin(user)
+            guard capabilities.contains(Capability.purchaseGroups) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
+            guard var card = cards[p["card_id"]?.stringValue ?? ""] else { throw Failure(code: "not_found", message: "That purchase is gone") }
+            let moved = p["quantity"]?.intValue ?? 1
+            guard moved >= 1, moved < card.units else { throw Failure(code: "invalid_quantity", message: "Split needs fewer units than the card has") }
+            card.quantity = card.units - moved
+            card.quantityLocked = true
+            var copy = card
+            idCounter += 1
+            copy.id = "\(card.id)-split\(idCounter)"
+            copy.quantity = moved
+            copy.garmentIDs = []
+            copy.garmentID = nil
+            card = bump(card)
+            copy = bump(copy)
+            cards[card.id] = card
+            cards[copy.id] = copy
+            broadcastChanged()
+            return ["cards": try JSONValue.from([signedCard(card), signedCard(copy)])]
+
+        case "purchases/merge":
+            try requireAdmin(user)
+            guard capabilities.contains(Capability.purchaseGroups) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
+            let ids = (p["card_ids"]?.arrayValue ?? []).compactMap(\.stringValue)
+            guard ids.count >= 2, var target = cards[ids[0]] else { throw Failure(code: "invalid_cards", message: "Pick at least two purchases") }
+            for id in ids.dropFirst() {
+                guard let other = cards[id] else { continue }
+                target.quantity = target.units + other.units
+                target.history += other.history.isEmpty
+                    ? [PurchaseEntry(date: other.orderDate, store: other.store, price: other.unitPrice,
+                                     currency: other.currency, quantity: other.units, orderRef: other.orderRef)]
+                    : other.history
+                target.garmentIDs += other.garmentIDs
+                cards[id] = nil
+                tombstone(id, .purchaseCard)
+            }
+            target.quantityLocked = true
+            target = bump(target)
+            cards[target.id] = target
+            broadcastChanged()
+            return try JSONValue.from(signedCard(target))
+
+        case "purchases/assign":
+            try requireAdmin(user)
+            guard capabilities.contains(Capability.purchaseAssign) else { throw Failure(code: "unknown_command", message: "Unknown command.") }
+            let ids = (p["card_ids"]?.arrayValue ?? []).compactMap(\.stringValue)
+            let owner = p["owner"]?.stringValue
+            var count = 0
+            for id in ids {
+                guard var card = cards[id] else { continue }
+                card.owner = owner
+                cards[id] = bump(card)
+                count += 1
+            }
             broadcastChanged()
             return ["updated": .number(Double(count))]
 
@@ -610,7 +750,11 @@ public actor FakeHAServer {
             meta.purchases = meta.purchases.map { status in
                 PurchasesInfo(connected: status.connected,
                               mine: cards.values.filter { $0.status == "matched" && own.contains($0.garmentID ?? "") }
-                                  .sorted { $0.id < $1.id }.map(signedCard))
+                                  .sorted { $0.id < $1.id }.map(signedCard),
+                              assigned: capabilities.contains(Capability.purchaseAssign)
+                                  ? cards.values.filter { $0.isWaiting && $0.owner == user.owner && user.owner != nil }
+                                      .sorted { $0.id < $1.id }.map(signedCard)
+                                  : [])
             }
             meta.owners = meta.owners.filter { $0.key == user.owner }
             meta.lastUnknown = nil
@@ -634,7 +778,9 @@ public actor FakeHAServer {
             garments: garments.values.filter { ($0.rev ?? 0) > since && canSee($0, user) }.map(view),
             zones: zones.values.filter { ($0.rev ?? 0) > since },
             unknownTags: isAdmin ? unknownTags.values.filter { ($0.rev ?? 0) > since } : [],
-            purchaseCards: isAdmin ? cards.values.filter { ($0.rev ?? 0) > since }.map(signedCard) : [],
+            purchaseCards: isAdmin ? cards.values.filter { ($0.rev ?? 0) > since }.map(signedCard)
+                : cards.values.filter { ($0.rev ?? 0) > since && capabilities.contains(Capability.purchaseAssign)
+                    && $0.owner == user.owner && user.owner != nil }.map(signedCard),
             tombstones: tombstones.filter { $0.rev > since && (isAdmin || $0.kind != .unknownTag) }
                 + (isAdmin ? [] : garments.values.filter { ($0.rev ?? 0) > since && !canSee($0, user) }
                     .map { Tombstone(id: $0.id, kind: .garment, rev: $0.rev ?? 0) })

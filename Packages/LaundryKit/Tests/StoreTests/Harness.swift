@@ -20,14 +20,18 @@ final class Harness {
         set { clockBox.now = newValue }
     }
 
-    init(token: String = "admin-token", server: FakeHAServer? = nil) async throws {
+    let container: ModelContainer
+
+    init(token: String = "admin-token", server: FakeHAServer? = nil, container: ModelContainer? = nil,
+         url: String = "http://fake.local:8123") async throws {
         let server = if let server { server } else { await Harness.smallServer() }
         self.server = server
-        let account = Account(server: ServerConfig(internalURL: URL(string: "http://fake.local:8123"), externalURL: nil),
+        let account = Account(server: ServerConfig(internalURL: URL(string: url), externalURL: nil),
                               credentials: .longLived(token))
         let tokens = TokenProvider(account: account, persist: { _ in })
         client = LaundryClient(tokens: tokens, transportFactory: FakeWebSocket.factory(server), http: FakeHTTP(server: server))
-        let container = try CacheSchema.container(appGroup: nil, inMemory: true)
+        let container = try container ?? CacheSchema.container(appGroup: nil, inMemory: true)
+        self.container = container
         store = LaundryStore(container: container)
         photos = OutboxPhotoStore(directory: FileManager.default.temporaryDirectory.appending(path: "outbox-\(UUID().uuidString)"))
         let box = clockBox

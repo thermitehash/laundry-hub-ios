@@ -1,7 +1,6 @@
 import Foundation
 
 /// The API version this app speaks (docs/app-api.md, Laundry Hub v0.2.3).
-public let supportedAPIVersions: ClosedRange<Int> = 1...1
 
 /// Known `capabilities` values. Unknown ones are kept as strings.
 public enum Capability {
@@ -11,6 +10,14 @@ public enum Capability {
     public static let urlImport = "url_import"
     public static let changes = "changes"
     public static let ifRev = "if_rev"
+    /// v0.2.4: members enrol their own tags.
+    public static let memberEnroll = "member_enroll"
+    /// v0.2.6: purchase groups (quantity, history, split/merge, multi-match).
+    public static let purchaseGroups = "purchase_groups"
+    /// v0.2.6: purchase cards assigned to household members.
+    public static let purchaseAssign = "purchase_assign"
+    /// v0.2.6: `laundry_hub/hello` compatibility handshake.
+    public static let hello = "hello"
     // v0.3 (UI hooks only)
     public static let outState = "out_state"
     public static let wearLog = "wear_log"
@@ -31,9 +38,16 @@ public struct APIInfo: Codable, Sendable, Hashable {
     /// "household" or "admins" (Configure → App access).
     public var appAccess: String?
     public var rev: Int?
+    /// v0.2.6: the lowest app build (CFBundleVersion) the server accepts.
+    public var minClient: Int?
+    /// v0.2.6: every app API version the server can speak.
+    public var apiVersionsSupported: [Int]?
 
     public init(apiVersion: Int, integrationVersion: String, wardrobeEnabled: Bool, capabilities: [String],
-                role: Role, owner: String?, appAccess: String? = nil, rev: Int? = nil) {
+                role: Role, owner: String?, appAccess: String? = nil, rev: Int? = nil,
+                minClient: Int? = nil, apiVersionsSupported: [Int]? = nil) {
+        self.minClient = minClient
+        self.apiVersionsSupported = apiVersionsSupported
         self.appAccess = appAccess
         self.rev = rev
         self.apiVersion = apiVersion
@@ -47,6 +61,7 @@ public struct APIInfo: Codable, Sendable, Hashable {
     enum CodingKeys: String, CodingKey {
         case apiVersion = "api_version", integrationVersion = "integration_version"
         case wardrobeEnabled = "wardrobe_enabled", capabilities, role, owner, appAccess = "app_access", rev
+        case minClient = "min_client", apiVersionsSupported = "api_versions_supported"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -59,9 +74,11 @@ public struct APIInfo: Codable, Sendable, Hashable {
         owner = c.optional(.owner)
         appAccess = c.optional(.appAccess)
         rev = c.optional(.rev)
+        minClient = c.optional(.minClient)
+        apiVersionsSupported = c.optional(.apiVersionsSupported)
     }
 
-    public var isSupported: Bool { supportedAPIVersions.contains(apiVersion) }
+    public var isSupported: Bool { Compatibility.supportedAPIVersions.contains(apiVersion) }
     public func has(_ capability: String) -> Bool { capabilities.contains(capability) }
 }
 
@@ -91,10 +108,10 @@ public struct Snapshot: Codable, Sendable, Hashable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         rev = c.lenient(.rev, 0)
-        garments = c.lenient(.garments, [])
-        washBins = c.lenient(.washBins, [])
-        dryTypes = c.lenient(.dryTypes, [])
-        unknownTags = c.lenient(.unknownTags, [])
+        garments = c.lossy(.garments)
+        washBins = c.lossy(.washBins)
+        dryTypes = c.lossy(.dryTypes)
+        unknownTags = c.lossy(.unknownTags)
         meta = try SnapshotMeta(from: decoder)
     }
 
@@ -266,11 +283,11 @@ public struct Changes: Codable, Sendable, Hashable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         reset = c.lenient(.reset, false)
         rev = c.lenient(.rev, 0)
-        garments = c.lenient(.garments, [])
+        garments = c.lossy(.garments)
         // Zones may come as one list or split like the snapshot.
-        zones = c.lenient(.zones, []) + c.lenient(.washBins, []) + c.lenient(.dryTypes, [])
-        unknownTags = c.lenient(.unknownTags, [])
-        purchaseCards = c.lenient(.purchaseCards, []) + c.lenient(.legacyCards, [])
+        zones = c.lossy(.zones) + c.lossy(.washBins) + c.lossy(.dryTypes)
+        unknownTags = c.lossy(.unknownTags)
+        purchaseCards = c.lossy(.purchaseCards) + c.lossy(.legacyCards)
         // Unknown kinds (added by a newer server) are skipped, not fatal.
         tombstones = (c.lenient(.tombstones, [JSONValue]()) + c.lenient(.legacyTombstones, [JSONValue]()))
             .compactMap { try? $0.decode(Tombstone.self) }

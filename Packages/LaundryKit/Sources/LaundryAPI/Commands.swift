@@ -22,7 +22,7 @@ public struct LaundryCommand: Codable, Sendable, Hashable {
     public var isMutating: Bool { !Self.readOnly.contains(name) }
 
     static let readOnly: Set<String> = [
-        "api_info", "data", "changes", "subscribe", "photo/url", "purchases/suggest", "import_product_url",
+        "api_info", "data", "changes", "subscribe", "photo/url", "purchases/suggest", "import_product_url", "hello",
     ]
 
     /// Copy with `if_rev` set.
@@ -157,6 +157,35 @@ public extension LaundryCommand {
     }
 
     static let checkPurchases = LaundryCommand("purchases/check")
+    static let retryUnreadable = LaundryCommand("purchases/retry_unreadable")
+
+    // Purchase groups (v0.2.6, capability purchase_groups)
+    /// Set a group's quantity by hand; the server locks it against later emails.
+    static func setPurchaseQuantity(_ card: String, _ quantity: Int) -> LaundryCommand {
+        .init("purchases/set_quantity", ["card_id": .string(card), "quantity": .number(Double(quantity))])
+    }
+
+    /// Move `quantity` units into a new card.
+    static func splitPurchase(_ card: String, quantity: Int) -> LaundryCommand {
+        .init("purchases/split", ["card_id": .string(card), "quantity": .number(Double(quantity))])
+    }
+
+    /// Merge cards into the first one.
+    static func mergePurchases(_ cards: [String]) -> LaundryCommand {
+        .init("purchases/merge", ["card_ids": .array(cards.map { .string($0) })])
+    }
+
+    // Purchase assignment (v0.2.6, capability purchase_assign)
+    /// Assign cards to a household member (`nil` = unassigned).
+    static func assignPurchases(_ cards: [String], owner: String?) -> LaundryCommand {
+        .init("purchases/assign", ["card_ids": .array(cards.map { .string($0) }), "owner": JSONValue(owner)])
+    }
+
+    // Compatibility (v0.2.6)
+    static func hello(apiVersions: [Int], build: Int) -> LaundryCommand {
+        .init("hello", ["client_api_versions": .array(apiVersions.map { .number(Double($0)) }),
+                        "client_build": .number(Double(build))])
+    }
 }
 
 public enum PhotoSize: String, Codable, Sendable { case thumb, full }

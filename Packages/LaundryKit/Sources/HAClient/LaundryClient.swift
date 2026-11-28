@@ -27,6 +27,29 @@ public enum ConnectionState: Sendable, Equatable {
     case connected(base: URL)
     /// Credentials were rejected: the user has to sign in again.
     case signedOut(String)
+
+    /// For the diagnostics log (no URLs or messages).
+    var label: String {
+        switch self {
+        case .offline: "offline"
+        case .connecting: "connecting"
+        case .connected: "connected"
+        case .signedOut: "signed out"
+        }
+    }
+}
+
+/// The Home Assistant user behind the token.
+public struct HAUser: Sendable, Hashable, Codable {
+    public var id: String
+    public var name: String
+    public var isAdmin: Bool
+
+    public init(id: String, name: String, isAdmin: Bool) {
+        self.id = id
+        self.name = name
+        self.isAdmin = isAdmin
+    }
 }
 
 /// The app's connection to Home Assistant: chooses the internal or external
@@ -41,7 +64,10 @@ public actor LaundryClient {
     private var runTask: Task<Void, Never>?
     private var stateContinuations: [UUID: AsyncStream<ConnectionState>.Continuation] = [:]
     public private(set) var state: ConnectionState = .offline
-    private var wake: CheckedContinuation<Void, Never>?
+    private var wake: (id: UUID, continuation: CheckedContinuation<Void, Never>)?
+    /// The connect in progress, shared so the reconnect loop and a background
+    /// refresh never open two sockets at once.
+    private var opening: Task<Void, any Error>?
 
     public init(tokens: TokenProvider, transportFactory: @escaping TransportFactory = URLSessionWebSocketTransport.factory,
                 http: any HTTPTransport = URLSessionHTTP(), selector: EndpointSelector = EndpointSelector()) {
@@ -67,6 +93,7 @@ public actor LaundryClient {
 
     private func setState(_ new: ConnectionState) {
         guard new != state else { return }
+        diag("connection", "\(state.label) → \(new.label)")
         state = new
         for continuation in stateContinuations.values { continuation.yield(new) }
     }
@@ -76,7 +103,7 @@ public actor LaundryClient {
         if connection != nil, case .connected = state { return }
         setState(.connecting)
         do {
-            try await openConnection()
+            try await open()
         } catch {
             setState((error as? HAError)?.isUnauthorized == true ? .signedOut(error.localizedDescription) : .offline)
             throw error
@@ -92,17 +119,32 @@ public actor LaundryClient {
     public func stop() {
         runTask?.cancel()
         runTask = nil
+        opening?.cancel()
+        opening = nil
         if let connection { Task { await connection.close() } }
         connection = nil
         setState(.offline)
-        wake?.resume()
-        wake = nil
+        retryNow()
+    }
+
+    /// Close the socket and open a fresh one now (foreground after sleep,
+    /// compatibility Retry). The system may have killed the old socket while
+    /// the app was suspended without telling us.
+    public func reconnect() {
+        stop()
+        start()
     }
 
     /// Skip the current backoff wait (app came to the foreground, network back).
     public func retryNow() {
-        wake?.resume()
-        wake = nil
+        guard let wake else { return }
+        self.wake = nil
+        wake.continuation.resume()
+    }
+
+    private func wakeUp(_ id: UUID) {
+        guard wake?.id == id else { return }  // a newer wait isn't cut short by an old timer
+        retryNow()
     }
 
     private func runLoop() async {
@@ -111,12 +153,13 @@ public actor LaundryClient {
             if connection == nil || state == .offline {
                 setState(.connecting)
                 do {
-                    try await openConnection()
+                    try await open()
                     attempt = 0
                 } catch let error as HAError where error.isUnauthorized {
                     setState(.signedOut(error.localizedDescription))
                     return
                 } catch {
+                    diag("connection", "connect failed: \(error.localizedDescription)", level: .warning)
                     setState(.offline)
                 }
             }
@@ -133,17 +176,28 @@ public actor LaundryClient {
 
     private func backoff(_ attempt: Int) async {
         let seconds = min(60.0, pow(2.0, Double(min(attempt, 6)))) * Double.random(in: 0.8...1.2)
+        let id = UUID()
         await withTaskCancellationHandler {
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-                wake = continuation
+                retryNow()  // never leave an older waiter hanging
+                wake = (id, continuation)
                 Task {
                     try? await Task.sleep(for: .seconds(seconds))
-                    self.retryNow()
+                    self.wakeUp(id)
                 }
             }
         } onCancel: {
-            Task { await self.retryNow() }
+            Task { await self.wakeUp(id) }
         }
+    }
+
+    /// One connect at a time; concurrent callers wait for the same attempt.
+    private func open() async throws {
+        if let opening { return try await opening.value }
+        let task = Task { try await self.openConnection() }
+        opening = task
+        defer { if opening == task { opening = nil } }
+        try await task.value
     }
 
     private func openConnection() async throws {
@@ -188,6 +242,14 @@ public actor LaundryClient {
         do { return try json.decode(T.self) } catch {
             throw HAError.badResponse("\(command.name): \(error)")
         }
+    }
+
+    /// HA's `auth/current_user`: who this token belongs to (the cache is keyed by it).
+    public func currentUser() async throws -> HAUser {
+        guard let connection else { throw HAError.notConnected }
+        let json = try await connection.send("auth/current_user")
+        guard let id = json["id"]?.stringValue else { throw HAError.badResponse("auth/current_user") }
+        return HAUser(id: id, name: json["name"]?.stringValue ?? "", isAdmin: json["is_admin"]?.boolValue ?? false)
     }
 
     public func subscribe() async throws -> AsyncStream<JSONValue> {

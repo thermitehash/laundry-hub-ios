@@ -30,6 +30,11 @@ actor FakeSession {
             return
         }
         guard let id = message["id"]?.intValue, let type = message["type"]?.stringValue else { return }
+        if type == "auth/current_user" {
+            emit(["id": .number(Double(id)), "type": "result", "success": true,
+                  "result": ["id": .string(user.id), "name": .string(user.name), "is_admin": .bool(user.role == .admin)]])
+            return
+        }
         guard type.hasPrefix("laundry_hub/") else {
             emitError(id, code: "unknown_command", message: "Unknown command.")
             return
@@ -87,6 +92,7 @@ public final class FakeWebSocket: WebSocketTransport, @unchecked Sendable {
     private var iterator: AsyncStream<String>.Iterator
     private var session: FakeSession?
     private var closed = false
+    private let socketID = UUID()
     private let outbox: AsyncStream<String>
     private let outboxContinuation: AsyncStream<String>.Continuation
     /// Artificial latency per message (demo mode feels more real with a little).
@@ -108,6 +114,7 @@ public final class FakeWebSocket: WebSocketTransport, @unchecked Sendable {
         let continuation = inboxContinuation
         let session = await server.attach { text in continuation.yield(text) }
         lock.withLock { self.session = session }
+        await server.registerSocket(socketID) { [weak self] in self?.close() }
         await session.start()
         // Client → server messages are handled one at a time, in order.
         let outbox = outbox
@@ -142,7 +149,12 @@ public final class FakeWebSocket: WebSocketTransport, @unchecked Sendable {
         }
         inboxContinuation.finish()
         outboxContinuation.finish()
-        if let session { Task { await session.close() } }
+        let server = server
+        let socketID = socketID
+        Task {
+            await server.unregisterSocket(socketID)
+            if let session { await session.close() }
+        }
     }
 
     /// Drop the connection as a network failure would.

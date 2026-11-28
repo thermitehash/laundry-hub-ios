@@ -36,7 +36,7 @@ struct SignInTests {
 
         let info = try await engine.checkServer()
         #expect(info.role == .admin)
-        #expect(info.integrationVersion == "0.2.3")
+        #expect(info.integrationVersion == "0.2.5")
 
         engine.start()
         try await wait("synced") { engine.store.hasData && engine.isListening && !engine.isSyncing }
@@ -61,7 +61,9 @@ struct SignInTests {
         let server = FakeHAServer()
         await server.setAPIVersion(2)
         let engine = try engine(server, credentials: .longLived("admin-token"))
-        await #expect(throws: ServerCheckError.unsupportedVersion(2)) { try await engine.checkServer() }
+        await #expect(throws: ServerCheckError.incompatible(.appTooOld(serverAPIVersion: 2, serverVersion: "0.2.5", minClient: nil))) {
+            try await engine.checkServer()
+        }
     }
 
     @Test func missingIntegrationIsRefused() async throws {
