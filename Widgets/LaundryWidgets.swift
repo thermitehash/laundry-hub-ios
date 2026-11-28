@@ -167,6 +167,6 @@ struct ScanControl: ControlWidget {
             }
         }
         .displayName("Scan Laundry Tag")
-        .description("Read a garment's tag with your iPhone.")
+        .description("Read a garment's tag with your phone.")
     }
 }

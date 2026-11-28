@@ -149,7 +149,7 @@ enum IntentError: Error, CustomLocalizedStringResourceConvertible {
     case notFound, notAllowed
     var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .notFound: "That garment isn't in Laundry Hub on this iPhone. Open the app to sync."
+        case .notFound: "That garment isn't in Laundry Hub on this phone. Open the app to sync."
         case .notAllowed: "You can only move your own garments."
         }
     }

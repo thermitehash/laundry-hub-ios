@@ -88,3 +88,5 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
     upload is unique and increasing without a version-bump commit; `Base.xcconfig` keeps `1` for local builds.
 29. **`ITSAppUsesNonExemptEncryption = NO`.** The only encryption is Apple's TLS, which is exempt, and declaring it
     in Info.plist skips the compliance question on every build.
+30. **No "iPhone" in App Intent text.** App Store Connect rejects intent titles and descriptions containing reserved
+    words such as iPhone, Siri or Apple (ITMS-90626, build 202611280511). Intent and widget strings say "phone".

@@ -6,7 +6,7 @@ import Foundation
 /// Action button, Siri, Shortcuts and Spotlight can all start it.
 struct ScanLaundryTagIntent: AppIntent {
     static let title: LocalizedStringResource = "Scan Laundry Tag"
-    static let description = IntentDescription("Read a garment's tag with your iPhone, like a closet reader.")
+    static let description = IntentDescription("Read a garment's tag with your phone, like a closet reader.")
     static let openAppWhenRun = true
 
     @MainActor
