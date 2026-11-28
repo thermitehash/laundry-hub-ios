@@ -15,12 +15,23 @@ struct AddView: View {
     @State private var location = ""
     @State private var createdLocalID: String?
     @State private var uidError: String?
+    /// "New garment from this": the purchase card to match when saved.
+    @State private var fromCard: PurchaseCard?
 
     enum Step: Int { case tag = 1, basics, wardrobe, saved }
 
     var body: some View {
+        if model.permissions.canCreateGarments {
+            flow
+        } else {
+            MemberAddInfo()
+        }
+    }
+
+    private var flow: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Hub.Space.s4) {
+                if let fromCard, step != .saved { FromCardBanner(card: fromCard) { self.fromCard = nil } }
                 StepHeader(step: step.rawValue, total: model.store.wardrobeEnabled ? 4 : 3)
                 switch step {
                 case .tag: tagStep
@@ -35,9 +46,15 @@ struct AddView: View {
         .navigationTitle("Add garment")
         .onAppear(perform: consumePrefill)
         .onChange(of: model.router.addUID) { consumePrefill() }
+        .onChange(of: model.router.addCard) { consumePrefill() }
     }
 
     private func consumePrefill() {
+        if let card = model.router.addCard {
+            model.router.addCard = nil
+            fromCard = card
+            if step != .tag { step = .tag }
+        }
         guard let prefill = model.router.addUID else { return }
         model.router.addUID = nil
         choose(prefill)
@@ -59,8 +76,8 @@ struct AddView: View {
     }
 
     private func resetBasics() {
-        name = ""
-        owner = nil
+        name = fromCard?.name ?? ""
+        owner = fromCard?.owner
         bin = model.store.washBins.first?.id ?? ""
         dry = model.store.dryTypes.first?.id ?? ""
         location = ""
@@ -90,12 +107,10 @@ struct AddView: View {
                     .buttonStyle(.borderedProminent)
                 }
                 if model.permissions.canPhoneTap {
-                    Button { model.scanner.start() } label: {
-                        Label("Scan with iPhone", systemImage: "wave.3.right.circle")
-                            .frame(maxWidth: .infinity, minHeight: Hub.touch)
-                    }
-                    .buttonStyle(.bordered)
-                    .accessibilityIdentifier("add-scan")
+                    // The Scan button at the bottom centre reads it with the iPhone.
+                    Label("Or press Scan below and hold the tag near the top of your iPhone.", systemImage: "arrow.down.circle")
+                        .font(.subheadline).foregroundStyle(Hub.muted)
+                        .accessibilityIdentifier("add-scan-hint")
                 }
             }
         }
@@ -198,6 +213,11 @@ struct AddView: View {
                                                    dryType: dry, owner: owner, notes: nil, location: location.isEmpty ? nil : location)
         command.params["local_id"] = .string(localID)
         model.perform(command, label: "adding \(name)")
+        if let card = fromCard {
+            // Queued after the create; the outbox points it at the real id.
+            model.perform(.matchPurchase(card: card.id, garment: localID), label: "matching \(card.name)")
+            fromCard = nil
+        }
         createdLocalID = localID
         step = model.store.wardrobeEnabled ? .wardrobe : .saved
     }
@@ -405,5 +425,52 @@ struct WardrobeStep: View {
                                           images: Array(preview.images.indices)))
         self.preview = nil
         link = ""
+    }
+}
+
+/// "From purchase: Oxford shirt · Uniqlo" at the top of Add.
+private struct FromCardBanner: View {
+    let card: PurchaseCard
+    var clear: () -> Void
+
+    var body: some View {
+        HubCard {
+            HStack(spacing: 12) {
+                CardPhoto(card: card).frame(width: 48, height: 48).clipShape(RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("New garment from a purchase").font(.caption).foregroundStyle(Hub.muted)
+                    Text(card.name).font(.headline).lineLimit(2)
+                    if let store = card.store { Text(store).font(.footnote).foregroundStyle(Hub.muted) }
+                }
+                Spacer(minLength: 0)
+                Button(action: clear) { Image(systemName: "xmark.circle.fill").foregroundStyle(Hub.muted) }
+                    .accessibilityLabel("Don't link the purchase")
+                    .frame(minWidth: Hub.touch, minHeight: Hub.touch)
+            }
+        }
+        .accessibilityIdentifier("add-from-card")
+    }
+}
+
+/// Members can't create garments (admin-only, or the server's member enrolment).
+private struct MemberAddInfo: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        ScrollView {
+            HubCard(padding: Hub.Space.s5) {
+                VStack(spacing: 12) {
+                    Image(systemName: "tag").font(.largeTitle).foregroundStyle(Hub.accent)
+                    Text("Adding garments").font(.title3.bold())
+                    Text("An admin adds new garments in Laundry Hub. Press Scan to look up a garment that's already yours.")
+                        .multilineTextAlignment(.center).foregroundStyle(Hub.muted)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(Hub.Space.s4)
+        }
+        .background(Hub.surface)
+        .navigationTitle("Add garment")
+        .accessibilityIdentifier("member-add-info")
     }
 }

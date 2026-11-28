@@ -58,6 +58,14 @@ final class ScanController {
         )
     }
 
+    /// App going to the background: iOS invalidates NFC sessions anyway; end ours
+    /// cleanly so nothing touches a dead session on wake.
+    func cancel() {
+        guard isScanning else { return }
+        reader?.finish(message: nil)
+        isScanning = false
+    }
+
     /// Process one UID (also used by "Enter tag ID" and tests).
     @discardableResult
     func handle(uid raw: String, continuous: Bool = false) async -> Bool {

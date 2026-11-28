@@ -50,7 +50,8 @@ struct GarmentDetailView: View {
         }
         .sheet(item: $editor) { editor in
             NavigationStack { DetailEditorView(garment: g, editor: editor) }
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
+                .scanButton()
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in _ = model.addPhoto(data, to: g) }.ignoresSafeArea()

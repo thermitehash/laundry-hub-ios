@@ -12,7 +12,11 @@ struct RootView: View {
         case .signedOut:
             SignInView()
         case .signedIn:
-            MainTabs()
+            if let verdict = model.engine?.compatibility, !verdict.isCompatible {
+                UpdateNeededView(verdict: verdict)
+            } else {
+                MainTabs()
+            }
         }
     }
 }
@@ -23,26 +27,40 @@ struct MainTabs: View {
     var body: some View {
         @Bindable var router = model.router
         @Bindable var scanner = model.scanner
-        TabView(selection: $router.tab) {
+        let routerRef = model.router
+        let scannerRef = model.scanner
+        // The centre slot starts a scan instead of selecting a tab.
+        let selection = Binding<AppTab>(
+            get: { routerRef.tab },
+            set: { tab in if tab == .scan { scannerRef.start() } else { routerRef.tab = tab } }
+        )
+        TabView(selection: selection) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
                 NavigationStack(path: $router.homePath) { HomeView().garmentDestinations() }
             }
             Tab("Closet", systemImage: "square.grid.2x2", value: AppTab.closet) {
                 NavigationStack(path: $router.closetPath) { ClosetView().garmentDestinations() }
             }
-            if model.permissions.canCreateGarments {
-                Tab("Add", systemImage: "plus.circle", value: AppTab.add) {
-                    NavigationStack { AddView() }
-                }
+            .badge(model.store.purchasesToReview(for: model.permissions).count)
+            // Under the raised Scan button; same layout for every role.
+            Tab(value: AppTab.scan) {
+                Color.clear
+            } label: {
+                Label("Scan", systemImage: "wave.3.right")
+            }
+            Tab("Add", systemImage: "plus.circle", value: AppTab.add) {
+                NavigationStack { AddView() }
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack(path: $router.settingsPath) { SettingsView().garmentDestinations() }
             }
         }
+        .scanButton(reserveSpace: false)
         .safeAreaInset(edge: .top, spacing: 0) { BannerStack() }
         .sheet(item: $scanner.outcome) { outcome in
             ScanResultSheet(outcome: outcome)
-                .presentationDetents([.medium, .large])
+                .presentationDetents([.large])
+                .scanButton()
         }
         .alert("iPhone scan", isPresented: Binding(get: { scanner.message != nil }, set: { if !$0 { scanner.message = nil } })) {
             Button("OK", role: .cancel) {}

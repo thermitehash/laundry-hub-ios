@@ -173,10 +173,12 @@ public enum DemoData {
                          quantity: 1, unitPrice: 89, created: iso(now, hoursAgo: 150)),
             PurchaseCard(id: "c2", store: "Old Navy", storeKey: "old_navy", orderRef: "ON-55102", orderDate: "2026-11-24",
                          currency: "USD", name: "Kids' fleece joggers", brand: "Old Navy", color: "Heather grey", size: "S (6-7)",
-                         quantity: 2, unitPrice: 19.99, created: iso(now, hoursAgo: 60)),
+                         quantity: 2, unitPrice: 19.99, created: iso(now, hoursAgo: 60), suggestedOwner: "person.riley",
+                         history: [PurchaseEntry(date: "2026-11-24", store: "Old Navy", price: 19.99, currency: "USD", quantity: 1, orderRef: "ON-55102"),
+                                   PurchaseEntry(date: "2026-10-02", store: "Old Navy", price: 17.99, currency: "USD", quantity: 1, orderRef: "ON-51877")]),
             PurchaseCard(id: "c3", store: "Target", storeKey: "target", orderRef: "TGT-88213", orderDate: "2026-11-25",
                          currency: "USD", name: "Ribbed tank top", brand: "A New Day", color: "White", size: "S",
-                         quantity: 1, unitPrice: 10, created: iso(now, hoursAgo: 30)),
+                         quantity: 1, unitPrice: 10, created: iso(now, hoursAgo: 30), cut: "slim", owner: "person.riley"),
             PurchaseCard(id: "c4", status: "dismissed", store: "Target", storeKey: "target", orderRef: "TGT-80110",
                          orderDate: "2026-10-30", currency: "USD", name: "Phone charger", quantity: 1, unitPrice: 15,
                          statusChanged: iso(now, hoursAgo: 400)),
@@ -190,6 +192,10 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
+        // The demo shows everything the app can do, v0.2.6 features included.
+        await server.setCapabilities([Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport,
+                                      Capability.aiDescribe, Capability.purchases, Capability.memberEnroll,
+                                      Capability.purchaseGroups, Capability.purchaseAssign])
         return server
     }
 

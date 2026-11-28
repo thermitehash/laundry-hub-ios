@@ -52,7 +52,6 @@ struct ClosetView: View {
         .navigationTitle("Closet")
         .searchable(text: $router.closetFilters.query, prompt: model.store.wardrobeEnabled ? "Search “navy long sleeve”" : "Search name, tag or notes")
         .toolbar {
-            ToolbarItem(placement: .topBarLeading) { ScanButton() }
             ToolbarItem(placement: .topBarTrailing) {
                 if model.permissions.canBulkEdit {
                     Button(router.closetSelecting ? "Done" : "Select") {
@@ -74,7 +73,8 @@ struct ClosetView: View {
                 case .setField: SetFieldSheet(ids: Array(selection))
                 }
             }
-            .presentationDetents([.medium, .large])
+            .presentationDetents([.large])
+            .scanButton()
         }
         .confirmationDialog("Delete \(selection.count) garment\(selection.count == 1 ? "" : "s")?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete", role: .destructive) { deleteSelected() }
@@ -100,8 +100,9 @@ struct ClosetView: View {
         let owners = Array(Set(store.garments.compactMap(\.owner))).sorted()
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                if model.permissions.canUsePurchases || !store.waitingCards.isEmpty, model.permissions.isAdmin, store.wardrobeEnabled {
-                    Chip(label: "Purchases", count: store.waitingCards.count) { model.router.showPurchases = true }
+                // First chip: the purchase inbox, with its count.
+                if model.permissions.canSeePurchaseInbox {
+                    Chip(label: "Purchases", count: store.purchasesToReview(for: model.permissions).count) { model.router.openPurchases() }
                         .accessibilityIdentifier("chip-purchases")
                 }
                 if model.permissions.isAdmin {
@@ -189,6 +190,7 @@ struct ClosetView: View {
             }
         }
         .padding(Hub.Space.s4)
+        .padding(.bottom, 20)  // clear of the raised Scan button
         .background(.regularMaterial)
         .disabled(selection.isEmpty)
     }

@@ -27,13 +27,21 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
 - **Offline-first:** every screen reads the on-device cache. Edits apply at once and are sent in order with
   `if_rev` when Home Assistant is reachable. If someone changed the same garment meanwhile, Home Assistant's version
   wins and a banner offers **Re-apply**.
+- **Purchase inbox:** "Purchases · N to review" on Home and first in Closet. Swipe right to match, left to dismiss,
+  or use **Review** to step through cards one at a time. Laundry Hub 0.2.6 adds quantities, purchase history,
+  split/merge and assigning cards to people; each appears only when the server has it.
+- **Compatibility:** if Home Assistant's Laundry Hub is newer than the app understands, or too old for it, a full
+  screen says which one to update (Retry checks again). Unknown responses never crash the app.
+- **Diagnostics:** Settings → Sync shows server, user, revisions, last sync and last error, with **Reset local
+  data** and **Share diagnostics** (no tokens).
 - **Members:** household members (non-admin HA users) see only their own garments and can edit and tap them.
   Admin-only actions are hidden, and the server enforces them anyway.
 
 ## Reading tags with the iPhone
 
-Press **Scan** (on Home, in Add, from the Control Center control, the lock-screen widget, the Action button, or by
-saying "Scan laundry tag with Laundry Hub"), then hold the tag near the top of the iPhone. Unknown tags go straight
+Press the round **Scan** button at the bottom centre of every screen (or use the Control Center control, the
+lock-screen widget, the Action button, or say "Scan laundry tag with Laundry Hub"), then hold the tag near the top of
+the iPhone. Unknown tags go straight
 to Add; known garments show their actions ("Put away in Closet 1", "Into Darks", "Hang rod"…). Turn on **Keep
 scanning after each tag** to sort a basket; it stops after a minute without a tap. A **default action** in Settings
 skips the sheet.
@@ -55,7 +63,8 @@ skips the sheet.
    which declares the redirect URI `laundryhub://auth`. The page must be live on GitHub Pages (main branch, `/docs`)
    before the web sign-in works.
 3. **Advanced → long-lived access token** for development or unusual setups.
-4. **Explore with sample data** runs the whole app against a built-in demo home.
+4. Debug builds only: **Explore with sample data** runs the app against an in-memory demo home (UI tests use it
+   too). Release builds never contain sample data.
 
 Tokens are kept in the Keychain and survive app updates; only **Sign out** removes them (deleting the app may too).
 Signing out also deletes the cache, queued changes and photos from the phone.

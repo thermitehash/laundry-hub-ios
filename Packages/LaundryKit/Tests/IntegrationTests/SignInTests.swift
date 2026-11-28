@@ -87,7 +87,9 @@ struct SignInTests {
         try await engine.fullRead()
         #expect(Set(engine.store.garments.compactMap(\.owner)) == ["person.riley"])
         #expect(engine.store.unknownTags.isEmpty)
-        #expect(engine.store.waitingCards.isEmpty)
+        // With purchase_assign, only cards assigned to them (the demo assigns one to Riley).
+        #expect(engine.store.waitingCards.map(\.id) == ["c3"])
+        #expect(engine.store.waitingCards.allSatisfy { $0.owner == "person.riley" })
         #expect(!engine.store.permissions.canDelete)
         // Members can't move other people's garments by tap.
         #expect(engine.store.garment("g1") == nil)

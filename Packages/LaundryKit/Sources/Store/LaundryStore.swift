@@ -150,6 +150,14 @@ public final class LaundryStore {
 
     public func purchaseCard(_ id: String) -> PurchaseCard? { state.cards[id] }
 
+    /// Cards waiting for this user: every waiting card for admins; for members,
+    /// the ones assigned to them (the server sends only those).
+    public func purchasesToReview(for permissions: Permissions) -> [PurchaseCard] {
+        guard permissions.canSeePurchaseInbox else { return [] }
+        let waiting = waitingCards
+        return permissions.isAdmin ? waiting : waiting.filter { $0.owner != nil && $0.owner == permissions.owner }
+    }
+
     public var archivedCards: [PurchaseCard] {
         state.cards.values.filter(\.isArchived).sorted { ($0.statusChanged ?? "") > ($1.statusChanged ?? "") }
     }

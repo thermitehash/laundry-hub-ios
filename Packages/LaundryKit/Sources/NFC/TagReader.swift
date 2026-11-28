@@ -42,6 +42,12 @@ public final class TagReader: NSObject, TagReading {
             onEnd(.failed("This iPhone can't read NFC tags."))
             return
         }
+        // Never reuse a session: a suspended app's session is invalid on wake.
+        if let old = session {
+            ended = true
+            old.invalidate()
+            self.session = nil
+        }
         self.continuous = continuous
         self.onTag = onTag
         self.onEnd = onEnd
@@ -82,11 +88,16 @@ public final class TagReader: NSObject, TagReading {
         onEnd?(reason)
     }
 
+    /// Only the live, un-ended session may be restarted or invalidated.
+    private func isCurrent(_ session: NFCTagReaderSession) -> Bool { !ended && self.session === session }
+
     fileprivate func handle(_ uid: String, session: NFCTagReaderSession) async {
         let keepGoing = await onTag?(uid) ?? false
+        guard isCurrent(session) else { return }  // invalidated meanwhile (app backgrounded)
         if keepGoing && continuous {
             armIdleTimer()
             try? await Task.sleep(for: .milliseconds(900))  // let the tag leave the field
+            guard isCurrent(session) else { return }
             session.restartPolling()
         } else {
             session.invalidate()
@@ -121,6 +132,7 @@ extension TagReader: NFCTagReaderSessionDelegate {
         nonisolated(unsafe) let session = session
         MainActor.assumeIsolated {
             guard let uid else {
+                guard self.isCurrent(session) else { return }
                 session.alertMessage = "That isn't a laundry tag. Try another."
                 session.restartPolling()
                 return
