@@ -188,7 +188,7 @@ struct PurchasesView: View {
             if !archived, canMatch {
                 Button { matching = card } label: { Label("Match", systemImage: "link") }.tint(Hub.accent)
             }
-            if !archived, permissions.canCreateGarments {
+            if !archived, permissions.canUseAddFlow {
                 Button { model.router.add(fromCard: card) } label: { Label("New garment", systemImage: "plus") }.tint(Hub.ok)
             }
         }
@@ -488,7 +488,7 @@ struct PurchaseReview: View {
                 bigButton(card.unmatchedUnits > 1 ? "Match one (\(card.unmatchedUnits) left)" : "Match to a garment",
                           symbol: "link", prominent: true) { matching = card }
             }
-            if permissions.canCreateGarments {
+            if permissions.canUseAddFlow {
                 bigButton("New garment from this", symbol: "plus") {
                     dismiss()
                     model.router.add(fromCard: card)
@@ -582,7 +582,7 @@ struct MatchPicker: View {
             return words.allSatisfy { text.contains($0) }
         }
         List {
-            if model.permissions.canCreateGarments {
+            if model.permissions.canUseAddFlow {
                 Button {
                     dismiss()
                     model.router.reviewingPurchases = false

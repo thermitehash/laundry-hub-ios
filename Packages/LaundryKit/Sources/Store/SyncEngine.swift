@@ -525,6 +525,11 @@ public final class SyncEngine {
         }
     }
 
+    /// A direct request whose failure is handled by the caller (no banner).
+    public func callQuietly(_ command: LaundryCommand) async -> JSONValue? {
+        try? await call(command)
+    }
+
     // MARK: Phone taps
 
     /// A tag read with the iPhone. Online: `tap {uid}` so the server records it

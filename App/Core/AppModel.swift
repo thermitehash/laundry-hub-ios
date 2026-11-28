@@ -261,6 +261,42 @@ final class AppModel {
         }
     }
 
+    // MARK: Wore it (10 s Undo)
+
+    struct UndoToast: Identifiable, Equatable {
+        let id = UUID()
+        var message: String
+        var expires: Date
+        static func == (a: UndoToast, b: UndoToast) -> Bool { a.id == b.id }
+    }
+
+    private(set) var undoToast: UndoToast?
+    @ObservationIgnored private var undoAction: (() -> Void)?
+
+    func wore(_ garment: Garment) {
+        guard let engine else { return }
+        Task {
+            let receipt = await engine.wear(garment.id)
+            showUndo("Wore \(garment.name)") { engine.undoWear(receipt) }
+        }
+    }
+
+    func showUndo(_ message: String, seconds: TimeInterval = 10, undo: @escaping () -> Void) {
+        let toast = UndoToast(message: message, expires: Date().addingTimeInterval(seconds))
+        undoToast = toast
+        undoAction = undo
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if undoToast?.id == toast.id { undoToast = nil; undoAction = nil }
+        }
+    }
+
+    func undoLast() {
+        undoAction?()
+        undoAction = nil
+        undoToast = nil
+    }
+
     // MARK: App icon badge
 
     @ObservationIgnored private var lastBadge = -1

@@ -17,12 +17,14 @@ struct AddView: View {
     @State private var uidError: String?
     /// "New garment from this": the purchase card to match when saved.
     @State private var fromCard: PurchaseCard?
+    /// v0.2.8: a wardrobe-only garment (no NFC tag). Members always add these.
+    @State private var noTag = false
 
     enum Step: Int { case tag = 1, basics, wardrobe, saved }
 
     var body: some View {
-        if model.permissions.canCreateGarments {
-            flow
+        if model.permissions.canUseAddFlow {
+            flow.onAppear { if !model.permissions.isAdmin { noTag = true } }
         } else {
             MemberAddInfo()
         }
@@ -36,7 +38,7 @@ struct AddView: View {
                 switch step {
                 case .tag: tagStep
                 case .basics: basicsStep
-                case .wardrobe: WardrobeStep(uid: uid, localID: createdLocalID ?? "") { step = .saved }
+                case .wardrobe: WardrobeStep(localID: createdLocalID ?? "") { step = .saved }
                 case .saved: savedStep
                 }
             }
@@ -53,6 +55,8 @@ struct AddView: View {
         if let card = model.router.addCard {
             model.router.addCard = nil
             fromCard = card
+            // A garment from a purchase usually has no tag yet.
+            noTag = model.permissions.hasUntagged
             if step != .tag { step = .tag }
         }
         guard let prefill = model.router.addUID else { return }
@@ -86,6 +90,39 @@ struct AddView: View {
     // MARK: 1 Tag
 
     @ViewBuilder private var tagStep: some View {
+        if model.permissions.hasUntagged, model.permissions.isAdmin {
+            Picker("Tag", selection: $noTag) {
+                Text("Tap a tag").tag(false)
+                Text("No tag (wardrobe only)").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier("add-tag-choice")
+        }
+        if noTag {
+            noTagStep
+        } else {
+            tapTagStep
+        }
+    }
+
+    @ViewBuilder private var noTagStep: some View {
+        HubCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("Wardrobe only", systemImage: "tag.slash").font(.headline)
+                Text("No station will see it, so you set To laundry and Clean by hand. You can attach a tag later from the garment's page.")
+                    .font(.subheadline).foregroundStyle(Hub.muted)
+                Button {
+                    uid = ""
+                    resetBasics()
+                    step = .basics
+                } label: { Text("Next").frame(maxWidth: .infinity, minHeight: Hub.touch) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("no-tag-next")
+            }
+        }
+    }
+
+    @ViewBuilder private var tapTagStep: some View {
         let liveUnknown = model.store.liveTaps.filter(\.isUnknown)
         HubCard {
             VStack(alignment: .leading, spacing: 12) {
@@ -165,20 +202,22 @@ struct AddView: View {
         HubCard {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Tag").font(.caption).foregroundStyle(Hub.muted)
-                Text(TagUID.display(uid)).font(.body.monospaced())
+                if noTag { NoTagBadge() } else { Text(TagUID.display(uid)).font(.body.monospaced()) }
             }
         }
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Name")
             TextField("Navy cardigan", text: $name).textFieldStyle(.roundedBorder).accessibilityIdentifier("add-name")
         }
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel("Owner")
-            Picker("Owner", selection: $owner) {
-                Text("No owner").tag(String?.none)
-                ForEach(model.store.meta.persons) { Text($0.name).tag(Optional($0.entityID)) }
+        if model.permissions.isAdmin {  // members add for themselves (the server forces it)
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel("Owner")
+                Picker("Owner", selection: $owner) {
+                    Text("No owner").tag(String?.none)
+                    ForEach(model.store.meta.persons) { Text($0.name).tag(Optional($0.entityID)) }
+                }
+                .pickerStyle(.menu)
             }
-            .pickerStyle(.menu)
         }
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Wash bin")
@@ -188,6 +227,7 @@ struct AddView: View {
             SectionLabel("Dry type")
             ZonePicker(zones: model.store.dryTypes, selection: $dry)
         }
+        if !noTag {  // an untagged garment has no location
         VStack(alignment: .leading, spacing: 8) {
             SectionLabel("Where is it now?")
             Picker("Location", selection: $location) {
@@ -196,6 +236,7 @@ struct AddView: View {
                 Text("Closet 2").tag(Station.closet2)
             }
             .pickerStyle(.segmented)
+        }
         }
         HStack {
             Button("Back") { step = .tag }.buttonStyle(.bordered)
@@ -209,8 +250,9 @@ struct AddView: View {
 
     private func create() {
         let localID = "local-\(UUID().uuidString)"
-        var command = LaundryCommand.createGarment(uid: uid, name: name.trimmingCharacters(in: .whitespaces), washBin: bin,
-                                                   dryType: dry, owner: owner, notes: nil, location: location.isEmpty ? nil : location)
+        var command = LaundryCommand.createGarment(uid: noTag ? nil : uid, name: name.trimmingCharacters(in: .whitespaces), washBin: bin,
+                                                   dryType: dry, owner: model.permissions.isAdmin ? owner : nil, notes: nil,
+                                                   location: noTag || location.isEmpty ? nil : location)
         command.params["local_id"] = .string(localID)
         model.perform(command, label: "adding \(name)")
         if let card = fromCard {
@@ -240,11 +282,12 @@ struct AddView: View {
             uid = ""
             typedUID = ""
             createdLocalID = nil
+            noTag = !model.permissions.isAdmin
             step = .tag
         } label: { Text("Add another").frame(maxWidth: .infinity, minHeight: Hub.touch) }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("add-another")
-        if let garment = model.store.garment(uid: uid) {
+        if let localID = createdLocalID, let garment = model.store.garment(resolving: localID) {
             Button { model.router.openGarment(garment.id) } label: {
                 Text("View \(garment.name)").frame(maxWidth: .infinity, minHeight: Hub.touch)
             }
@@ -271,7 +314,6 @@ struct StepHeader: View {
 /// 3 Wardrobe: photos, import from a link, purchase details, recent orders.
 struct WardrobeStep: View {
     @Environment(AppModel.self) private var model
-    let uid: String
     let localID: String
     var done: () -> Void
     @State private var photoItem: PhotosPickerItem?
@@ -283,7 +325,8 @@ struct WardrobeStep: View {
     @State private var store = ""
     @State private var price = ""
 
-    var garment: Garment? { model.store.garment(uid: uid) }
+    /// By id (local, then the server's), never by tag: untagged garments have none.
+    var garment: Garment? { model.store.garment(resolving: localID) }
     /// Server id (import/apply and purchase matching need it).
     var serverID: String? { garment.flatMap { $0.id.hasPrefix("local-") ? nil : $0.id } }
 

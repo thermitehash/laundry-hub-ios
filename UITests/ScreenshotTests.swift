@@ -138,8 +138,9 @@ final class ScreenshotTests: XCTestCase {
         let app = launch(member: true)
         waitForData(app)
         app.tabBars.buttons["Add"].tap()
-        XCTAssertTrue(app.otherElements["member-add-info"].waitForExistence(timeout: 5)
-                      || app.scrollViews["member-add-info"].exists, "members get an explanation, not the Add flow")
+        // v0.2.8: members add wardrobe-only garments for themselves; no tag choice, no owner.
+        XCTAssertTrue(app.buttons["no-tag-next"].waitForExistence(timeout: 5), "members add untagged garments")
+        XCTAssertFalse(app.segmentedControls["add-tag-choice"].exists)
         app.tabBars.buttons["Closet"].tap()
         XCTAssertFalse(app.buttons["select"].exists, "no bulk actions for members")
         app.tabBars.buttons["Settings"].tap()
@@ -246,6 +247,46 @@ extension ScreenshotTests {
         XCTAssertTrue(app.buttons["update-retry"].exists)
         XCTAssertFalse(app.tabBars.buttons["Home"].exists, "no reads or writes while it shows")
         snap(app, "17-update-app-light")
+    }
+
+    /// Item 6: a garment without a tag, Wore it with Undo, and adding one with no tag.
+    func testUntaggedGarment() {
+        let app = launch()
+        waitForData(app)
+        app.tabBars.buttons["Closet"].tap()
+        let noTag = app.buttons["chip-no-tag"]
+        for _ in 0..<3 where !noTag.isHittable { app.scrollViews.firstMatch.swipeLeft() }
+        XCTAssertTrue(noTag.waitForExistence(timeout: 5))
+        noTag.tap()
+        let scarf = app.buttons["Silk scarf, Clean, Alex, no tag"]
+        XCTAssertTrue(scarf.waitForExistence(timeout: 5))
+        snap(app, "19-closet-no-tag-light")
+        scarf.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["no-tag-badge"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mark-clean"].exists && app.buttons["to-laundry"].exists)
+        app.buttons["wore-it"].tap()
+        XCTAssertTrue(app.buttons["undo"].waitForExistence(timeout: 5), "Wore it offers Undo")
+        snap(app, "20-untagged-detail-wore-it-light")
+        app.buttons["undo"].tap()
+        XCTAssertFalse(app.buttons["undo"].waitForExistence(timeout: 1))
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["attach-tag"].exists && app.buttons["move-tag-here"].exists)
+        snap(app, "21-untagged-tags-light")
+
+        app.tabBars.buttons["Add"].tap()
+        let choice = app.segmentedControls["add-tag-choice"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.buttons["No tag (wardrobe only)"].tap()
+        app.buttons["no-tag-next"].tap()
+        let name = app.textFields["add-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Linen scarf")
+        snap(app, "22-add-no-tag-light")
+        app.buttons["add-save"].tap()
+        XCTAssertTrue(app.buttons["wardrobe-done"].waitForExistence(timeout: 5))
+        app.buttons["wardrobe-done"].tap()
+        XCTAssertTrue(app.buttons["add-another"].waitForExistence(timeout: 5))
     }
 
     func testServerUpdateNeeded() {

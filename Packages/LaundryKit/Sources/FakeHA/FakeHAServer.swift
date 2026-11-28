@@ -378,7 +378,7 @@ public actor FakeHAServer {
             idCounter += 1
             let entry = (id: "w\(idCounter)", at: HADate.string(clock()), source: "manual")
             wears[garment.id, default: []].append(entry)
-            garment.wearCount = wears[garment.id]?.count ?? 0
+            garment.wearCount += 1  // seeded garments may have older wears not in this log
             garment.lastWorn = entry.at
             garment.wornSince = entry.at
             let saved = try save(garment)
@@ -390,10 +390,11 @@ public actor FakeHAServer {
             guard let index = wears[garment.id]?.firstIndex(where: { $0.id == wearID && $0.source == "manual" }) else {
                 throw Failure(code: "unknown_wear", message: "That wear isn't in the log")
             }
+            let previousLastWorn = garment.lastWorn
             wears[garment.id]?.remove(at: index)
-            garment.wearCount = wears[garment.id]?.count ?? 0
-            garment.lastWorn = wears[garment.id]?.last?.at
-            if garment.lastWorn == nil { garment.wornSince = nil }
+            garment.wearCount = max(0, garment.wearCount - 1)
+            garment.lastWorn = wears[garment.id]?.last?.at ?? (garment.wearCount > 0 ? previousLastWorn : nil)
+            if garment.wearCount == 0 { garment.wornSince = nil }
             return try save(garment)
 
         case "garment/attach_tag":

@@ -9,6 +9,7 @@ struct GarmentCard: View {
 
     var whereText: String {
         if garment.missing { return "Missing" }
+        if garment.locationKey == .clean { return "Clean" }  // untagged, put away
         return garment.garmentState == .putAway ? Station.label(garment.location) : garment.locationKey.label
     }
 
@@ -33,6 +34,14 @@ struct GarmentCard: View {
                             .foregroundStyle(selected ? Hub.accent : .white)
                             .shadow(radius: 2)
                             .padding(8)
+                    } else if !garment.isTagged, model.permissions.hasUntagged {
+                        Image(systemName: "tag.slash.fill")
+                            .font(.caption.weight(.bold))
+                            .padding(6)
+                            .background(Hub.warnTint, in: Circle())
+                            .foregroundStyle(Hub.warn)
+                            .padding(8)
+                            .accessibilityHidden(true)
                     }
                 }
             VStack(alignment: .leading, spacing: 4) {
@@ -55,7 +64,7 @@ struct GarmentCard: View {
         .clipShape(RoundedRectangle(cornerRadius: Hub.radiusCard))
         .overlay(RoundedRectangle(cornerRadius: Hub.radiusCard).strokeBorder(selected ? Hub.accent : Hub.border, lineWidth: selected ? 2 : 1))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(garment.name), \(whereText)\(garment.owner != nil ? ", \(model.store.personName(garment.owner))" : "")")
+        .accessibilityLabel("\(garment.name), \(whereText)\(garment.owner != nil ? ", \(model.store.personName(garment.owner))" : "")\(garment.isTagged || !model.permissions.hasUntagged ? "" : ", no tag")")
         .accessibilityAddTraits(selecting && selected ? [.isSelected, .isButton] : .isButton)
     }
 }

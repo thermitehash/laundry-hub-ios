@@ -156,3 +156,31 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
     The server's default is all remaining units, which would make one garment swallow a pack of three.
 53. **Purchase commands carry the card's `if_rev`.** v0.2.6 compares `if_rev` with the card, so the outbox no longer
     uses the garment's rev for `purchases/match`.
+
+## Garments without a tag (server v0.2.8)
+
+54. **Garments are identified by `id` only.** `uids` may be empty or null, and a lone `uid` (null allowed) is
+    accepted too. The Add flow's wardrobe step used to find the new garment by its tag; it now follows the local id
+    to the server's id (`garment(resolving:)`). Tag lookups remain only where a tag is the input: taps, typed IDs,
+    and the "tag already on X" check.
+55. **Untagged garments that are put away show as "Clean"** (a new `LocationKey.clean`), matching the server's
+    "clean, somewhere". The quick actions To laundry / Clean replace the Move card for them, and the Move Siri
+    intent maps to the same two actions.
+56. **"Attach tag" never writes to a tag.** It asks the server to link the next unknown tap (at a station or from
+    the Scan button) for 2 minutes, with a countdown and Cancel. A phone tap answered with `linked: true` shows
+    "Tag attached to …".
+57. **"Move tag here" needs a pick and one confirm.** Pick the garment that has the tag by name, photo, owner and
+    type, choose which tag if it has several, then confirm. A tag already on another garment is never moved by a
+    tap or a typed ID alone: typing one that's in use says so and points to Move tag here.
+58. **An unknown phone scan asks "New garment" or "Link to an untagged garment…".** Candidates come from
+    `unknown/link_candidates` (likeliest first), or from the cache when offline. Without `untagged_garments` the old
+    behaviour stays (straight to Add).
+59. **Wore it works offline, and Undo always works.** Online, the server's wear id is kept for `wear_undo`.
+    Offline, the queued write is dropped. If it was sent within the 10 s, the id from its answer is used. The
+    toast sits with the banners at the top, clear of the Scan button.
+60. **Members can add wardrobe-only garments for themselves** (owner forced, no tag choice, no location), and
+    attach, move, replace and remove tags on their own garments, exactly as the server allows. "New garment from
+    this" on an assigned purchase card opens that flow.
+61. **Build numbers restart at 1 with version 1.1.** App Store Connect requires a new version for a lower build
+    number, because 1.0 used timestamps. `make bump` increments `CURRENT_PROJECT_VERSION` in `Config/Base.xcconfig`;
+    the server's `min_client` uses the same small numbers (it starts at 1). Decision 28 is superseded.

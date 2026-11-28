@@ -30,6 +30,9 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
 - **Purchase inbox:** "Purchases · N to review" on Home and first in Closet. Swipe right to match, left to dismiss,
   or use **Review** to step through cards one at a time. Laundry Hub 0.2.6 adds quantities, purchase history,
   split/merge and assigning cards to people; each appears only when the server has it.
+- **Garments without a tag** (Laundry Hub 0.2.8): add wardrobe-only garments, mark them To laundry or Clean, and
+  attach, move, replace or remove tags later. **Wore it** (with a 10-second Undo) works on every garment and counts
+  wears. An unknown scanned tag can be linked to an untagged garment.
 - **Compatibility:** if Home Assistant's Laundry Hub is newer than the app understands, or too old for it, a full
   screen says which one to update (Retry checks again). Unknown responses never crash the app.
 - **Diagnostics:** Settings → Sync shows server, user, revisions, last sync and last error, with **Reset local
@@ -78,6 +81,7 @@ make test          # package unit + integration tests on the simulator, then the
 make package-test-mac   # the same tests on the Mac, without a simulator (fastest)
 make ui-test       # UI tests (every tab, light/dark, largest text) on the demo home
 make screenshots   # UI tests on iPhone 17 and iPhone 18 Pro, exported to docs/screenshots/
+make bump          # next build number (Config/Base.xcconfig)
 make testflight    # signed Release archive + upload to App Store Connect (see docs/testflight.md)
 make project       # regenerate LaundryHub.xcodeproj (only when targets or settings change)
 ```
