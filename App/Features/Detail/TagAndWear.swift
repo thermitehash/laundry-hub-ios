@@ -78,8 +78,6 @@ struct GarmentQuickActions: View {
 struct GarmentTagSection: View {
     @Environment(AppModel.self) private var model
     let garment: Garment
-    @State private var waitingUntil: Date?
-    @State private var waitingReplace = false
     @State private var movingTag = false
     @State private var confirmRemove: String??
     @State private var typedUID = ""
@@ -116,8 +114,8 @@ struct GarmentTagSection: View {
                         .font(.footnote).foregroundStyle(Hub.muted)
                 }
                 if manage {
-                    if let waitingUntil, waitingUntil > .now {
-                        waitingCard(until: waitingUntil)
+                    if let session = model.attachSession(for: garment.id) {
+                        waitingCard(session)
                     } else {
                         tagButtons
                     }
@@ -137,7 +135,7 @@ struct GarmentTagSection: View {
                 }
             }
         }
-        .onChange(of: garment.uids) { waitingUntil = nil }
+        .onChange(of: garment.uids) { model.attachFinished(garment.id) }
         .sheet(isPresented: $movingTag) {
             NavigationStack { MoveTagPicker(target: garment) }
                 .presentationDetents([.large])
@@ -165,7 +163,7 @@ struct GarmentTagSection: View {
 
     @ViewBuilder private var tagButtons: some View {
         FlowLayout {
-            Button { startWaiting(replace: false) } label: {
+            Button { Task { await model.startAttach(garment, replace: false) } } label: {
                 Label(garment.isTagged ? "Add a tag" : "Attach tag", systemImage: "tag.badge.plus").frame(minHeight: Hub.touch)
             }
             .buttonStyle(.borderedProminent)
@@ -176,7 +174,7 @@ struct GarmentTagSection: View {
             .buttonStyle(.bordered)
             .accessibilityIdentifier("move-tag-here")
             if garment.isTagged {
-                Button { startWaiting(replace: true) } label: {
+                Button { Task { await model.startAttach(garment, replace: true) } } label: {
                     Label("Replace tag", systemImage: "arrow.triangle.2.circlepath").frame(minHeight: Hub.touch)
                 }
                 .buttonStyle(.bordered)
@@ -189,33 +187,23 @@ struct GarmentTagSection: View {
         }
     }
 
-    private func waitingCard(until: Date) -> some View {
+    /// Only an unknown tag links; tapping a known tag does its normal action.
+    private func waitingCard(_ session: AppModel.AttachSession) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let left = max(0, Int(until.timeIntervalSince(context.date)))
+            let left = max(0, Int(session.until.timeIntervalSince(context.date)))
             VStack(alignment: .leading, spacing: 8) {
-                Label(waitingReplace ? "Waiting for the new tag…" : "Waiting for the tag…", systemImage: "dot.radiowaves.left.and.right")
+                Label(session.replace ? "Waiting for the new tag…" : "Waiting for the tag…", systemImage: "dot.radiowaves.left.and.right")
                     .font(.headline).foregroundStyle(Hub.accent)
-                Text("Tap it at any station, or press Scan below and hold it near the top of your iPhone. \(left / 60):\(String(format: "%02d", left % 60)) left.")
+                Text("Tap a new tag at any station, or press Scan below and hold it near the top of your iPhone. \(left / 60):\(String(format: "%02d", left % 60)) left. A tag that's already on a garment won't be moved.")
                     .font(.subheadline).foregroundStyle(Hub.muted)
-                Button("Cancel") {
-                    waitingUntil = nil
-                    Task { _ = await model.call(.attachCancel(garment.id)) }
-                }
-                .buttonStyle(.bordered)
+                Button("Cancel") { model.cancelAttach(garment.id) }
+                    .buttonStyle(.bordered)
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Hub.accentTint, in: RoundedRectangle(cornerRadius: Hub.radiusControl))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("waiting-for-tag")
-        }
-    }
-
-    private func startWaiting(replace: Bool) {
-        Task {
-            guard let result = await model.call(.attachTag(garment.id, replace: replace)) else { return }
-            waitingReplace = replace
-            waitingUntil = HADate.parse(result["waiting_until"]?.stringValue) ?? Date().addingTimeInterval(120)
         }
     }
 

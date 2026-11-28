@@ -40,9 +40,10 @@ final class Harness {
         engine.deviceName = "Test"
     }
 
-    static func smallServer() async -> FakeHAServer {
+    static func smallServer(clock: @escaping @Sendable () -> Date = { .now }) async -> FakeHAServer {
         let server = FakeHAServer(meta: SnapshotMeta(wardrobe: WardrobeInfo(enabled: true), taxonomy: .standard,
-                                                     persons: [Person(entityID: "person.alex", name: "Alex")]))
+                                                     persons: [Person(entityID: "person.alex", name: "Alex")]),
+                                  clock: clock)
         await server.addUser(.init(token: "member-token", role: .member, owner: "person.alex"))
         await server.seed(
             zones: [Zone(id: "darks", type: ZoneType.washBin, name: "Darks", color: [40, 40, 160]),

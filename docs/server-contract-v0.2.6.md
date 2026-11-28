@@ -63,7 +63,16 @@ All of these send `if_rev` = **the card's** rev, even when a `garment_id` is pre
 `data.purchases.cleanup` became `{not_clothing, health, grouped}`, or `{skipped: true}`. The app shows whatever
 counts arrive, plus a **Hide** button that calls `purchases/cleanup_seen`. `purchases/reclassify` isn't used yet.
 
-## Garments without a tag (`untagged_garments`, v0.2.8, PR #11)
+## Garments without a tag (`untagged_garments`, v0.2.8, tag `v0.2.8` = `434bc91`)
+
+Checked against the released tag. Its `docs/app-api.md` and server code are identical to PR #11 at `a43e03f`, which
+the app was first built against.
+
+- **Attach sessions:** one at a time, and a new one replaces the old (`hub.start_link`); 2 minutes; only an
+  **unknown** tag links, and a known tag's tap does its normal action. The app tracks one session, restores it
+  from `data.link` after a full load, and the waiting card says a known tag won't move.
+- **Gating:** `untagged_garments` and `wear_log` gate separately. Wore it, `wear_count` and `last_worn` need
+  `wear_log`; No tag, To laundry / Clean and the tag tools need `untagged_garments`.
 
 | Server | App |
 |---|---|
@@ -77,5 +86,7 @@ counts arrive, plus a **Hide** button that calls `purchases/cleanup_seen`. `purc
 
 ## Wears (`wear_log`, v0.2.8)
 
-`garment/wear` → `{wear: {id, at, source}, garment}`, and `garment/wear_undo {wear_id}`. "Wore it" is on every
+`garment/wear` → `{wear: {id, at, source}, garment}`, and `garment/wear_undo {wear_id}`. Entries decode as
+`WearEntry {id, at?, source, station?}`. v0.3's `{source: "station", station}` and any unknown source or key are
+accepted, and only `manual` entries offer Undo. "Wore it" is on every
 garment, with a 10 s Undo. The garment screen shows `wear_count` and `last_worn`.
