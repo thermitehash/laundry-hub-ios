@@ -1,3 +1,4 @@
+import HAClient
 import SwiftUI
 
 struct SettingsView: View {
@@ -13,8 +14,17 @@ struct SettingsView: View {
         let info = store.apiInfo
         List {
             Section("Home Assistant") {
-                LabeledContent("Server", value: model.isDemo ? "Demo (sample data)" : (model.account?.server.name ?? model.account?.server.primary?.host() ?? "—"))
-                if let base = connectedBase { LabeledContent("Using", value: base.absoluteString) }
+                let route = model.serverRoute
+                LabeledContent("Home", value: ServerRoute.display(route?.home) ?? "Not set")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("server-home")
+                LabeledContent("Remote", value: ServerRoute.display(route?.remote) ?? "Not set")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("server-remote")
+                LabeledContent("Using") { UsingBadge(using: route?.using, connected: route?.active != nil) }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("server-using")
+                if model.isDemo { LabeledContent("Data", value: "Demo (sample data)") }
                 LabeledContent("Role", value: info?.role == .member ? "Member\(info?.owner.map { " · \(store.personName($0))" } ?? "")" : "Admin")
                     .accessibilityIdentifier("role")
                 LabeledContent("Laundry Hub", value: info.map { "\($0.integrationVersion) · API \($0.apiVersion)" } ?? "—")
@@ -26,7 +36,10 @@ struct SettingsView: View {
 
             Section {
                 LabeledContent("Status", value: statusText)
-                LabeledContent("Server", value: model.account?.server.primary?.absoluteString ?? "—")
+                // Same route as the Home Assistant section: the address in use right now.
+                LabeledContent("Server", value: syncServerText)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("sync-server")
                 LabeledContent("User", value: store.userName.map { $0.isEmpty ? "—" : $0 } ?? "—")
                     .accessibilityIdentifier("sync-user")
                 LabeledContent("Revision", value: "\(store.rev.map(String.init) ?? "—") on iPhone · \(store.serverRev.map(String.init) ?? "—") on server")
@@ -176,9 +189,9 @@ struct SettingsView: View {
         ("Wear log", Capability.wearLog),
     ]
 
-    private var connectedBase: URL? {
-        if case .connected(let base) = model.engine?.connection, !model.isDemo { return base }
-        return nil
+    private var syncServerText: String {
+        guard let route = model.serverRoute, let active = ServerRoute.display(route.active) else { return "Not connected" }
+        return route.using.map { "\(active) (\($0.rawValue))" } ?? active
     }
 
     private var statusText: String {
@@ -209,8 +222,30 @@ struct SettingsView: View {
         let path = "/config/integrations/integration/laundry_hub"
         if let app = URL(string: "homeassistant://navigate\(path)") {
             openURL(app) { accepted in
-                if !accepted, let base = model.account?.server.primary { openURL(base.appending(path: path)) }
+                // The address that works right now (remote on cellular), else the saved one.
+                let base = model.serverRoute?.active ?? model.account?.server.primary
+                if !accepted, let base { openURL(base.appending(path: path)) }
             }
         }
+    }
+}
+
+/// "Home" (green) or "Remote" (blue) in Settings → Home Assistant → Using.
+struct UsingBadge: View {
+    let using: ServerRoute.Using?
+    let connected: Bool
+
+    var body: some View {
+        let text = using?.rawValue ?? (connected ? "Connected" : "Not connected")
+        let tint: Color = switch using {
+        case .home: Hub.ok
+        case .remote: Hub.accent
+        case nil: Hub.muted
+        }
+        Text(text)
+            .font(.footnote.weight(.semibold))
+            .padding(.horizontal, 10).padding(.vertical, 3)
+            .foregroundStyle(tint)
+            .background(tint.opacity(0.15), in: Capsule())
     }
 }

@@ -1,10 +1,16 @@
+import LaundryAPI
 import NFC
 import PhotosUI
+import Store
 import SwiftUI
 
-/// Add (add.js): 1 Tag → 2 Basics → 3 Wardrobe → 4 Saved.
+/// Add (add.js), a sheet: 1 Tag → 2 Basics (and photos) → Save → 3 Wardrobe → 4 Saved.
+/// Nothing reaches Home Assistant until Save. Cancel (top left) or a swipe down
+/// closes at once when nothing was entered, otherwise asks "Discard this garment?".
 struct AddView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let request: AddRequest
     @State private var step: Step = .tag
     @State private var uid = ""
     @State private var typedUID = ""
@@ -13,8 +19,17 @@ struct AddView: View {
     @State private var bin = ""
     @State private var dry = ""
     @State private var location = ""
+    /// What the form held when it opened (defaults, or the purchase card's name
+    /// and owner); anything different counts as entered.
+    @State private var baseline: Draft?
+    /// Photos taken before Save: JPEG on the phone, uploaded after the create.
+    @State private var photos: [Data] = []
+    @State private var photoItem: PhotosPickerItem?
+    @State private var showCamera = false
     @State private var createdLocalID: String?
     @State private var uidError: String?
+    @State private var confirmDiscard = false
+    @State private var started = false
     /// "New garment from this": the purchase card to match when saved.
     @State private var fromCard: PurchaseCard?
     /// v0.2.8: a wardrobe-only garment (no NFC tag). Members always add these.
@@ -22,12 +37,57 @@ struct AddView: View {
 
     enum Step: Int { case tag = 1, basics, wardrobe, saved }
 
+    struct Draft: Equatable {
+        var name: String, owner: String?, bin: String, dry: String, location: String
+    }
+
+    private var draft: Draft { Draft(name: name, owner: owner, bin: bin, dry: dry, location: location) }
+
+    /// Saved already: the garment exists, so closing keeps it.
+    private var isSaved: Bool { step == .wardrobe || step == .saved }
+
+    /// A photo, a typed tag ID, or any field changed from how the form opened.
+    var hasEntries: Bool {
+        guard !isSaved else { return false }
+        if !photos.isEmpty || !typedUID.trimmingCharacters(in: .whitespaces).isEmpty { return true }
+        if let baseline, baseline != draft { return true }
+        return false
+    }
+
     var body: some View {
-        if model.permissions.canUseAddFlow {
-            flow.onAppear { if !model.permissions.isAdmin { noTag = true } }
-        } else {
-            MemberAddInfo()
+        Group {
+            if model.permissions.canUseAddFlow {
+                flow
+            } else {
+                MemberAddInfo()
+            }
         }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button(isSaved ? "Done" : "Cancel") { cancelTapped() }
+                    .accessibilityIdentifier("add-cancel")
+            }
+        }
+        .interactiveDismissDisabled(hasEntries)
+        .background(DismissAttemptDetector { if hasEntries { confirmDiscard = true } })
+        // An alert, not a confirmation dialog: iOS 26 hides a dialog's cancel button.
+        .alert("Discard this garment?", isPresented: $confirmDiscard) {
+            Button("Keep editing", role: .cancel) {}
+            Button("Discard", role: .destructive) { close() }
+        } message: {
+            Text("What you've entered isn't saved to Home Assistant.")
+        }
+    }
+
+    private func cancelTapped() {
+        if hasEntries { confirmDiscard = true } else { close() }
+    }
+
+    /// Nothing was sent before Save, so there's no draft to delete on the server;
+    /// the sheet's onDismiss stops a phone scan and any attach session.
+    private func close() {
+        photos = []
+        dismiss()
     }
 
     private var flow: some View {
@@ -46,21 +106,50 @@ struct AddView: View {
         }
         .background(Hub.surface)
         .navigationTitle("Add garment")
-        .onAppear(perform: consumePrefill)
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear(perform: start)
         .onChange(of: model.router.addUID) { consumePrefill() }
         .onChange(of: model.router.addCard) { consumePrefill() }
+        .onChange(of: step) { _, new in if new == .tag, !noTag { model.endAttachSessionForAdd() } }
+        .onChange(of: noTag) { _, new in if !new, step == .tag { model.endAttachSessionForAdd() } }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { data in addLocalPhoto(data) }.ignoresSafeArea()
+        }
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self) { addLocalPhoto(data) }
+                photoItem = nil
+            }
+        }
+    }
+
+    private func start() {
+        guard !started else { return }
+        started = true
+        if !model.permissions.isAdmin { noTag = true }
+        if let card = request.card { useCard(card) }
+        if let uid = request.uid { choose(uid) }
+        // Waiting for a tap: an open Attach tag session would take it, so it ends.
+        if step == .tag, !noTag { model.endAttachSessionForAdd() }
+    }
+
+    private func useCard(_ card: PurchaseCard) {
+        fromCard = card
+        // A garment from a purchase usually has no tag yet.
+        noTag = model.permissions.hasUntagged || !model.permissions.isAdmin
+        if step != .tag { step = .tag }
     }
 
     private func consumePrefill() {
         if let card = model.router.addCard {
             model.router.addCard = nil
-            fromCard = card
-            // A garment from a purchase usually has no tag yet.
-            noTag = model.permissions.hasUntagged
-            if step != .tag { step = .tag }
+            useCard(card)
         }
         guard let prefill = model.router.addUID else { return }
         model.router.addUID = nil
+        guard !isSaved else { return }
+        noTag = false
         choose(prefill)
     }
 
@@ -85,6 +174,15 @@ struct AddView: View {
         bin = model.store.washBins.first?.id ?? ""
         dry = model.store.dryTypes.first?.id ?? ""
         location = ""
+        baseline = draft
+    }
+
+    private func addLocalPhoto(_ data: Data) {
+        guard let jpeg = PhotoProcessor.jpeg(from: data) else {
+            model.store.addBanner(Banner(kind: .error, message: "That photo couldn't be read."))
+            return
+        }
+        photos.append(jpeg)
     }
 
     // MARK: 1 Tag
@@ -136,6 +234,8 @@ struct AddView: View {
                             .font(.subheadline).foregroundStyle(Hub.muted)
                     }
                 }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("add-waiting-for-tap")
                 if let tap = liveUnknown.first {
                     Button { choose(tap.uid) } label: {
                         Label("Use \(TagUID.display(tap.uid)) from \(Station.label(tap.station))", systemImage: "tag.fill")
@@ -144,8 +244,8 @@ struct AddView: View {
                     .buttonStyle(.borderedProminent)
                 }
                 if model.permissions.canPhoneTap {
-                    // The Scan button at the bottom centre reads it with the iPhone.
-                    Label("Or press Scan below and hold the tag near the top of your iPhone.", systemImage: "arrow.down.circle")
+                    // The Scan button at the bottom centre reads it with the phone.
+                    Label("Or press Scan below and hold the tag near the top of your phone.", systemImage: "arrow.down.circle")
                         .font(.subheadline).foregroundStyle(Hub.muted)
                         .accessibilityIdentifier("add-scan-hint")
                 }
@@ -228,16 +328,17 @@ struct AddView: View {
             ZonePicker(zones: model.store.dryTypes, selection: $dry)
         }
         if !noTag {  // an untagged garment has no location
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel("Where is it now?")
-            Picker("Location", selection: $location) {
-                Text("Not placed").tag("")
-                Text("Closet 1").tag(Station.closet1)
-                Text("Closet 2").tag(Station.closet2)
+            VStack(alignment: .leading, spacing: 8) {
+                SectionLabel("Where is it now?")
+                Picker("Location", selection: $location) {
+                    Text("Not placed").tag("")
+                    Text("Closet 1").tag(Station.closet1)
+                    Text("Closet 2").tag(Station.closet2)
+                }
+                .pickerStyle(.segmented)
             }
-            .pickerStyle(.segmented)
         }
-        }
+        photosCard
         HStack {
             Button("Back") { step = .tag }.buttonStyle(.bordered)
             Spacer()
@@ -248,15 +349,74 @@ struct AddView: View {
         }
     }
 
+    private var photosCard: some View {
+        HubCard {
+            VStack(alignment: .leading, spacing: 10) {
+                SectionLabel("Photos")
+                if !photos.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack {
+                            ForEach(photos.indices, id: \.self) { index in
+                                ZStack(alignment: .topTrailing) {
+                                    if let image = UIImage(data: photos[index]) {
+                                        Image(uiImage: image).resizable().scaledToFill()
+                                            .frame(width: 84, height: 84)
+                                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                                    }
+                                    Button { photos.remove(at: index) } label: {
+                                        Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette)
+                                            .foregroundStyle(.white, .black.opacity(0.6))
+                                    }
+                                    .accessibilityLabel("Remove photo \(index + 1)")
+                                    .padding(4)
+                                }
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("add-photos")
+                }
+                HStack {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button { showCamera = true } label: { Label("Camera", systemImage: "camera") }.buttonStyle(.bordered)
+                    }
+                    PhotosPicker(selection: $photoItem, matching: .images) { Label("Library", systemImage: "photo") }
+                        .buttonStyle(.bordered)
+                    #if DEBUG
+                    if ProcessInfo.processInfo.arguments.contains("-uiTestPhotos") {
+                        // UI tests can't drive the system photo picker.
+                        Button("Sample") { addLocalPhoto(Self.samplePhoto()) }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("add-sample-photo")
+                    }
+                    #endif
+                }
+                Text("Sent to Home Assistant when you press Save.").font(.footnote).foregroundStyle(Hub.muted)
+            }
+        }
+    }
+
+    #if DEBUG
+    static func samplePhoto() -> Data {
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 120)).image { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 120, height: 120))
+        }
+        return image.jpegData(compressionQuality: 0.8) ?? Data()
+    }
+    #endif
+
     private func create() {
         let localID = "local-\(UUID().uuidString)"
-        var command = LaundryCommand.createGarment(uid: noTag ? nil : uid, name: name.trimmingCharacters(in: .whitespaces), washBin: bin,
+        let cleanName = name.trimmingCharacters(in: .whitespaces)
+        var command = LaundryCommand.createGarment(uid: noTag ? nil : uid, name: cleanName, washBin: bin,
                                                    dryType: dry, owner: model.permissions.isAdmin ? owner : nil, notes: nil,
                                                    location: noTag || location.isEmpty ? nil : location)
         command.params["local_id"] = .string(localID)
-        model.perform(command, label: "adding \(name)")
+        model.perform(command, label: "adding \(cleanName)")
+        // Queued after the create; the outbox points them at the real id.
+        for photo in photos { _ = model.addPhoto(photo, garmentID: localID, name: cleanName) }
+        photos = []
         if let card = fromCard {
-            // Queued after the create; the outbox points it at the real id.
             let units = model.permissions.hasPurchaseGroups && card.unmatchedUnits > 1 ? 1 : nil
             model.perform(.matchPurchase(card: card.id, garment: localID, units: units), label: "matching \(card.name)")
             fromCard = nil
@@ -282,16 +442,88 @@ struct AddView: View {
             uid = ""
             typedUID = ""
             createdLocalID = nil
+            baseline = nil
             noTag = !model.permissions.isAdmin
             step = .tag
         } label: { Text("Add another").frame(maxWidth: .infinity, minHeight: Hub.touch) }
             .buttonStyle(.borderedProminent)
             .accessibilityIdentifier("add-another")
         if let localID = createdLocalID, let garment = model.store.garment(resolving: localID) {
-            Button { model.router.openGarment(garment.id) } label: {
+            Button {
+                dismiss()
+                model.router.openGarment(garment.id)
+            } label: {
                 Text("View \(garment.name)").frame(maxWidth: .infinity, minHeight: Hub.touch)
             }
             .buttonStyle(.bordered)
+        }
+    }
+}
+
+/// Swipe-down on a sheet with `interactiveDismissDisabled`: UIKit reports the
+/// attempt, SwiftUI doesn't. This joins the sheet's presentation delegate and
+/// forwards everything to SwiftUI's own.
+struct DismissAttemptDetector: UIViewControllerRepresentable {
+    var onAttempt: () -> Void
+
+    func makeUIViewController(context: Context) -> Controller { Controller(onAttempt: onAttempt) }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.onAttempt = onAttempt
+        DispatchQueue.main.async { controller.install() }
+    }
+
+    final class Controller: UIViewController, UIAdaptivePresentationControllerDelegate {
+        var onAttempt: () -> Void
+        private weak var original: (any UIAdaptivePresentationControllerDelegate)?
+
+        init(onAttempt: @escaping () -> Void) {
+            self.onAttempt = onAttempt
+            super.init(nibName: nil, bundle: nil)
+            view.isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            install()
+        }
+
+        /// The presented controller is the topmost ancestor below the window.
+        func install() {
+            var top: UIViewController = self
+            while let parent = top.parent { top = parent }
+            guard let presentation = top.presentationController, presentation.delegate !== self else { return }
+            original = presentation.delegate
+            presentation.delegate = self
+        }
+
+        func presentationControllerDidAttemptToDismiss(_ presentationController: UIPresentationController) {
+            onAttempt()
+            original?.presentationControllerDidAttemptToDismiss?(presentationController)
+        }
+
+        func presentationControllerShouldDismiss(_ presentationController: UIPresentationController) -> Bool {
+            original?.presentationControllerShouldDismiss?(presentationController) ?? true
+        }
+
+        func presentationControllerWillDismiss(_ presentationController: UIPresentationController) {
+            original?.presentationControllerWillDismiss?(presentationController)
+        }
+
+        func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+            original?.presentationControllerDidDismiss?(presentationController)
+        }
+
+        // Anything else SwiftUI's delegate answers (adaptive styles, etc.) goes to it.
+        override func responds(to selector: Selector!) -> Bool {
+            super.responds(to: selector) || (original?.responds(to: selector) ?? false)
+        }
+
+        override func forwardingTarget(for selector: Selector!) -> Any? {
+            if let original, original.responds(to: selector) { return original }
+            return super.forwardingTarget(for: selector)
         }
     }
 }
@@ -515,6 +747,7 @@ private struct MemberAddInfo: View {
         }
         .background(Hub.surface)
         .navigationTitle("Add garment")
+        .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("member-add-info")
     }
 }

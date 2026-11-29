@@ -2,10 +2,21 @@ import Foundation
 import LaundryAPI
 import Observation
 import SwiftUI
+import UIKit
 
 enum AppTab: String, Hashable, CaseIterable {
-    /// `scan` is the tab bar's centre slot under the Scan button; it's never selected.
+    /// `scan` is the tab bar's centre slot under the Scan button, and `add` opens
+    /// the Add sheet; neither is ever selected.
     case home, closet, scan, add, settings
+}
+
+/// One run of "Add a garment" (a sheet): from the Add tab, an unknown tag, or a
+/// purchase card ("New garment from this").
+struct AddRequest: Identifiable, Equatable {
+    let id = UUID()
+    var uid: String?
+    var card: PurchaseCard?
+    static func == (a: AddRequest, b: AddRequest) -> Bool { a.id == b.id }
 }
 
 /// Navigation state, so deep links, widgets and intents can drive the UI.
@@ -19,9 +30,11 @@ final class Router {
     var closetFilters = ClosetFilters()
     var closetSelecting = false
     var showPurchases = false
-    /// Add flow prefilled with a tag (unknown tap, deep link).
+    /// The Add sheet while it's open.
+    var addRequest: AddRequest?
+    /// A tag for the Add sheet that's already open (a Scan inside it).
     var addUID: String?
-    /// Add flow started from a purchase card ("New garment from this").
+    /// A purchase card for the Add sheet that's already open.
     var addCard: PurchaseCard?
     /// Purchase inbox review mode (one card at a time).
     var reviewingPurchases = false
@@ -32,6 +45,7 @@ final class Router {
         closetPath = NavigationPath()
         settingsPath = NavigationPath()
         closetFilters = ClosetFilters()
+        addRequest = nil
         addUID = nil
         addCard = nil
         showPurchases = false
@@ -52,15 +66,32 @@ final class Router {
     }
 
     func add(uid: String?) {
-        addUID = uid
-        tab = .add
+        if addRequest != nil {
+            if let uid { addUID = uid }
+        } else {
+            present(AddRequest(uid: uid))
+        }
     }
 
     /// "New garment from this": Add with the card's name and owner, matched when saved.
     func add(fromCard card: PurchaseCard) {
         reviewingPurchases = false
-        addCard = card
-        tab = .add
+        if addRequest != nil { addCard = card } else { present(AddRequest(card: card)) }
+    }
+
+    /// Opens the Add sheet once whatever is closing (review, unknown-tag sheet,
+    /// match picker) has gone: UIKit drops a sheet presented mid-dismissal.
+    private func present(_ request: AddRequest) {
+        Task { @MainActor in
+            for _ in 0..<25 where Self.isPresenting { try? await Task.sleep(for: .milliseconds(80)) }
+            addRequest = request
+        }
+    }
+
+    private static var isPresenting: Bool {
+        let root = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController
+        return root?.presentedViewController != nil
     }
 
     /// The purchase inbox (Home card, Closet chip, `laundryhub://purchases`).

@@ -71,12 +71,18 @@ public final class ServerBrowser: @unchecked Sendable {
 /// external one. SSID checks need the location permission and an extra
 /// entitlement, so reachability decides instead (DECISIONS.md).
 public struct EndpointSelector: Sendable {
+    /// Answers "does Home Assistant respond at this base URL within the timeout?"
+    public typealias Probe = @Sendable (_ base: URL, _ timeout: TimeInterval) async -> Bool
+
     public var session: URLSession
     public var internalTimeout: TimeInterval
+    private let probe: Probe?
 
-    public init(session: URLSession = .shared, internalTimeout: TimeInterval = 3) {
+    /// `probe` replaces the HTTP check (tests and the demo's simulated networks).
+    public init(session: URLSession = .shared, internalTimeout: TimeInterval = 3, probe: Probe? = nil) {
         self.session = session
         self.internalTimeout = internalTimeout
+        self.probe = probe
     }
 
     public func choose(_ server: ServerConfig) async -> URL? {
@@ -89,8 +95,16 @@ public struct EndpointSelector: Sendable {
         return nil
     }
 
+    /// After a network change: the home URL if it answers now, else the remote one
+    /// (not probed: the reconnect finds out). Nil when there's only one address.
+    public func preferred(_ server: ServerConfig) async -> URL? {
+        guard let home = server.internalURL, let remote = server.externalURL else { return nil }
+        return await reachable(home, timeout: internalTimeout) ? home : remote
+    }
+
     /// Any HTTP answer from `/manifest.json` (served without auth) counts.
     public func reachable(_ base: URL, timeout: TimeInterval) async -> Bool {
+        if let probe { return await probe(base, timeout) }
         var request = URLRequest(url: base.appending(path: "manifest.json"))
         request.timeoutInterval = timeout
         request.httpMethod = "GET"

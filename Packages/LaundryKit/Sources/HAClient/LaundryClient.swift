@@ -138,6 +138,29 @@ public actor LaundryClient {
         start()
     }
 
+    /// The phone's network changed (Wi-Fi ↔ cellular, joined or left home Wi-Fi).
+    /// Offline: try again now. Connected: switch when the other address is now
+    /// the right one (home answers, or home stopped answering), so Settings shows
+    /// the address actually in use without a relaunch.
+    public func networkChanged() async {
+        switch state {
+        case .offline, .connecting:
+            diag("connection", "network changed; retrying now")
+            retryNow()
+        case .connected(let current):
+            let server = await tokens.current.server
+            guard let preferred = await selector.preferred(server) else { return }
+            // Still connected to the same socket after the probe?
+            guard case .connected(let still) = state, still == current else { return }
+            if !ServerRoute.sameEndpoint(preferred, current) {
+                diag("connection", "network changed; switching to \(ServerRoute(server: server, connected: preferred).using?.rawValue ?? "server")")
+                reconnect()
+            }
+        case .signedOut:
+            break
+        }
+    }
+
     /// Skip the current backoff wait (app came to the foreground, network back).
     public func retryNow() {
         guard let wake else { return }
@@ -207,12 +230,8 @@ public actor LaundryClient {
 
     private func openConnection(generation started: Int) async throws {
         let account = await tokens.current
-        let chosen: URL?
-        if account.isDemo {
-            chosen = account.server.primary ?? URL(string: "http://demo.invalid")
-        } else {
-            chosen = await selector.choose(account.server)
-        }
+        // The demo has no network: its selector's probe simulates home or remote.
+        let chosen = await selector.choose(account.server) ?? (account.isDemo ? URL(string: "http://demo.invalid") : nil)
         guard let base = chosen else { throw HAError.noServerReachable }
         let tokens = tokens
         let makeConnection = { [transportFactory] in
@@ -236,6 +255,8 @@ public actor LaundryClient {
         }
         self.connection = connection
         self.base = base
+        let route = ServerRoute(server: account.server, connected: base)
+        diag("connection", "using \(route.using?.rawValue ?? "server") \(ServerRoute.redacted(base))")
         setState(.connected(base: base))
     }
 

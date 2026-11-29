@@ -29,10 +29,16 @@ struct MainTabs: View {
         @Bindable var scanner = model.scanner
         let routerRef = model.router
         let scannerRef = model.scanner
-        // The centre slot starts a scan instead of selecting a tab.
+        // The centre slot starts a scan and Add opens its sheet, instead of selecting a tab.
         let selection = Binding<AppTab>(
             get: { routerRef.tab },
-            set: { tab in if tab == .scan { scannerRef.start() } else { routerRef.tab = tab } }
+            set: { tab in
+                switch tab {
+                case .scan: scannerRef.start()
+                case .add: routerRef.add(uid: nil)
+                default: routerRef.tab = tab
+                }
+            }
         )
         TabView(selection: selection) {
             Tab("Home", systemImage: "house", value: AppTab.home) {
@@ -49,7 +55,7 @@ struct MainTabs: View {
                 Label("Scan", systemImage: "wave.3.right")
             }
             Tab("Add", systemImage: "plus.circle", value: AppTab.add) {
-                NavigationStack { AddView() }
+                Color.clear
             }
             Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 NavigationStack(path: $router.settingsPath) { SettingsView().garmentDestinations() }
@@ -59,6 +65,11 @@ struct MainTabs: View {
         .safeAreaInset(edge: .top, spacing: 0) { BannerStack() }
         .sheet(item: Binding(get: { scannerRef.unknownTag.map(UnknownTagID.init) }, set: { scannerRef.unknownTag = $0?.uid })) { item in
             NavigationStack { UnknownTagSheet(uid: item.uid) }
+                .presentationDetents([.large])
+                .scanButton()
+        }
+        .sheet(item: $router.addRequest, onDismiss: { model.addFlowClosed() }) { request in
+            NavigationStack { AddView(request: request) }
                 .presentationDetents([.large])
                 .scanButton()
         }

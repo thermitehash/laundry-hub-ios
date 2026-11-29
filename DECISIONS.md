@@ -193,3 +193,28 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
     ignored, and only `manual` is undoable. That's ready for v0.3's station wears.
 65. **TestFlight uploads for internal testing only** use `make testflight INTERNAL=1`, which sets
     `testFlightInternalTestingOnly`. Those builds can't go to external testers or App Review.
+66. **"Add a garment" is a full-height sheet with Cancel, not a tab.** The Add tab, Home's button, an unknown tag and
+    "New garment from this" all open the same sheet (`Router.addRequest`), which waits for any closing sheet first. With
+    nothing entered, Cancel and a swipe down close it at once. "Entered" means a photo, a typed tag ID, or any field
+    changed from how the form opened, so a purchase card's prefilled name doesn't count and choosing a tag doesn't
+    either. Otherwise they ask "Discard this garment?" (Keep editing / Discard). It's an alert because iOS 26 hides a
+    confirmation dialog's cancel button. After Save the button reads Done and keeps the garment.
+67. **Nothing reaches Home Assistant before Save.** Photos moved into the details form and stay on the phone as JPEG
+    until Save, then queue behind the create (the outbox remaps the `local-` id). So Discard never has a server-side
+    draft to delete. Import from a link and purchase details stay on the step after Save, because they need the
+    server's id.
+68. **Add ends any Attach tag session.** While Add waits for a tap, an open v0.2.8 attach session would take that tap
+    for its own garment. So Add sends `attach_cancel` when it starts waiting and again when it closes, and clears the
+    `data.link` copy so a stale "Waiting for the tag…" can't come back. A phone Scan inside the Add sheet feeds the
+    tag to the form instead of tapping it, and closing the sheet stops the scan.
+69. **Settings → Server rows have one source: `ServerRoute`.** It's built from the account's saved home and remote URLs
+    plus the URL of the live connection. Home Assistant shows Home, Remote and a Using badge. Sync → Server shows the
+    same active address with (Home) or (Remote). The old rows read the saved sign-in URL, which is why LTE showed the
+    home IP.
+70. **Network changes re-pick the address live.** An `NWPathMonitor`, built outside the main actor (see the wake
+    crash), calls `LaundryClient.networkChanged()` when the status or interfaces change. Offline, it retries at once.
+    Connected, it reconnects when home now answers (back on home Wi-Fi) or stops answering, which also gets you off
+    a remote socket that would otherwise stay up at home. Diagnostics log "using Home/Remote scheme://host:port",
+    never a path, query, username or token.
+71. **The demo has a home and a remote address** (`homeassistant.local:8123`, `example.ui.nabu.casa`). `-demoNetwork
+    remote` simulates cellular through the selector's injectable probe, so UI tests check both routes.

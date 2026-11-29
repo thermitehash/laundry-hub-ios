@@ -3,6 +3,7 @@ import FakeHA
 #endif
 import Foundation
 import HAClient
+import Network
 import LaundryAPI
 import Observation
 import Store
@@ -43,6 +44,18 @@ final class AppModel {
     var isDemo: Bool { account?.isDemo == true }
     var permissions: Permissions { store.permissions }
 
+    /// The one source for every Server row in Settings: both saved addresses and
+    /// the one the live connection uses. Recomputed on each connection change.
+    var serverRoute: ServerRoute? {
+        guard let account else { return nil }
+        var connected: URL?
+        if case .connected(let base) = engine?.connection { connected = base }
+        return ServerRoute(server: account.server, connected: connected)
+    }
+
+    @ObservationIgnored private var networkMonitor: NWPathMonitor?
+    @ObservationIgnored private var lastPath: (status: NWPath.Status, interfaces: Set<String>)?
+
     private init() {
         #if DEBUG
         isSampleProcess = ProcessInfo.processInfo.arguments.contains("-demo")
@@ -78,6 +91,39 @@ final class AppModel {
             AppModel.shared.updateIconBadge()
         }
         scanner.model = self
+        startNetworkMonitor()
+    }
+
+    /// Wi-Fi ↔ cellular, or joining/leaving a network: let the client re-pick
+    /// home or remote so Settings updates without a relaunch.
+    private func startNetworkMonitor() {
+        #if DEBUG
+        if isSampleProcess { return }  // the demo simulates its network (`-demoNetwork`)
+        #endif
+        let monitor = Self.makeNetworkMonitor()
+        networkMonitor = monitor
+    }
+
+    /// Nonisolated on purpose: NWPathMonitor calls the handler on its own queue,
+    /// and a closure formed on the main actor would trap there (the 1.0 wake crash).
+    nonisolated private static func makeNetworkMonitor() -> NWPathMonitor {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { @Sendable path in
+            let status = path.status
+            let interfaces = Set(path.availableInterfaces.map { "\($0.type)" })
+            let usesWiFi = path.usesInterfaceType(.wifi)
+            Task { @MainActor in AppModel.shared.networkPathChanged(status: status, interfaces: interfaces, wifi: usesWiFi) }
+        }
+        monitor.start(queue: DispatchQueue(label: "LaundryHub.network"))
+        return monitor
+    }
+
+    private func networkPathChanged(status: NWPath.Status, interfaces: Set<String>, wifi: Bool) {
+        defer { lastPath = (status, interfaces) }
+        guard let lastPath, lastPath.status != status || lastPath.interfaces != interfaces else { return }  // first callback, or nothing changed
+        diag("network", "\(status == .satisfied ? "online" : "offline") via \(wifi ? "Wi-Fi" : "cellular or other")")
+        guard status == .satisfied, let client = engine?.client else { return }
+        Task { await client.networkChanged() }
     }
 
     /// App-private (not shared with the widget): diagnostics.
@@ -146,11 +192,16 @@ final class AppModel {
         }
         if arguments.contains("-demoServerTooOld") { await server.setCapabilities([Capability.phoneTap]) }
         demoServer = server
-        let account = Account(server: ServerConfig(internalURL: URL(string: "http://demo.invalid"), externalURL: nil, name: "Demo home"),
+        // A home address and a remote one, like a real install. `-demoNetwork remote`
+        // simulates cellular (home doesn't answer); the default is home Wi-Fi.
+        let account = Account(server: ServerConfig(internalURL: URL(string: "http://homeassistant.local:8123"),
+                                                   externalURL: URL(string: "https://example.ui.nabu.casa"), name: "Demo home"),
                               credentials: member ? .longLived("member-token") : .demo)
+        let atHome = argument("-demoNetwork") != "remote"
+        let selector = EndpointSelector(probe: { base, _ in base.host() == "homeassistant.local" ? atHome : true })
         // Demo accounts aren't saved: the demo always starts fresh.
         let engine = makeEngine(for: account, transport: FakeWebSocket.factory(server, latency: .milliseconds(15)),
-                                http: FakeHTTP(server: server), demo: true)
+                                http: FakeHTTP(server: server), demo: true, selector: selector)
         await activate(account, engine: engine)
     }
     #endif
@@ -160,8 +211,13 @@ final class AppModel {
         await activate(account, engine: engine)
     }
 
+    private func argument(_ name: String) -> String? {
+        guard let index = arguments.firstIndex(of: name), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+    }
+
     private func makeEngine(for account: Account, transport: @escaping TransportFactory, http: any HTTPTransport,
-                            demo: Bool = false) -> SyncEngine {
+                            demo: Bool = false, selector: EndpointSelector = EndpointSelector()) -> SyncEngine {
         let keychain = keychain
         let key = Self.accountKey
         let persist: @Sendable (Account) -> Void = { account in
@@ -169,7 +225,7 @@ final class AppModel {
             keychain.setCodable(account, for: key)
         }
         let tokens = TokenProvider(account: account, persist: persist)
-        let client = LaundryClient(tokens: tokens, transportFactory: transport, http: http)
+        let client = LaundryClient(tokens: tokens, transportFactory: transport, http: http, selector: selector)
         let engine = SyncEngine(store: store, client: client)
         engine.photoStore = outboxPhotos
         engine.deviceName = settings.deviceName
@@ -290,12 +346,43 @@ final class AppModel {
 
     func cancelAttach(_ garmentID: String) {
         if attachSession?.garmentID == garmentID { attachSession = nil }
+        store.clearAttachWait(for: garmentID)
         Task { _ = await call(.attachCancel(garmentID)) }
+    }
+
+    /// The open session, if any (ours, or the server's `data.link` after a relaunch).
+    var anyAttachSession: AttachSession? {
+        if let session = attachSession, session.until > .now { return session }
+        if let link = store.meta.link, let until = HADate.parse(link.expires), until > .now {
+            return AttachSession(garmentID: link.garmentID, replace: link.replace, until: until)
+        }
+        return nil
+    }
+
+    /// "Add a garment" waits for an unknown tag. An Attach tag session would
+    /// take that tap for its garment instead, so Add ends it on the server
+    /// (`attach_cancel`) when it starts waiting and again when it closes.
+    func endAttachSessionForAdd() {
+        guard let session = anyAttachSession else { return }
+        diag("add", "ending the attach session so the next tap is a new tag")
+        attachSession = nil
+        store.clearAttachWait()
+        Task { _ = await call(.attachCancel(session.garmentID)) }
+    }
+
+    /// The Add sheet closed (Cancel, Discard, Done or a swipe): nothing of it
+    /// stays running.
+    func addFlowClosed() {
+        router.addUID = nil
+        router.addCard = nil
+        if scanner.isScanning { scanner.cancel() }
+        endAttachSessionForAdd()
     }
 
     /// The garment got its tag (a station or phone tap): the session is over.
     func attachFinished(_ garmentID: String) {
         if attachSession?.garmentID == garmentID { attachSession = nil }
+        store.clearAttachWait(for: garmentID)
     }
 
     // MARK: Wore it (10 s Undo)
@@ -405,12 +492,18 @@ final class AppModel {
 
     /// Queue a photo upload (resized to the server's 1600 px JPEG first).
     func addPhoto(_ data: Data, to garment: Garment) -> Bool {
+        addPhoto(data, garmentID: garment.id, name: garment.name)
+    }
+
+    /// Also for a garment that's only queued (`local-…` id): the outbox sends the
+    /// photo after the create and points it at the real id.
+    func addPhoto(_ data: Data, garmentID: String, name: String) -> Bool {
         guard let jpeg = PhotoProcessor.jpeg(from: data), let file = try? outboxPhotos.save(jpeg) else {
             store.addBanner(Banner(kind: .error, message: "That photo couldn't be read."))
             return false
         }
-        store.enqueue(LaundryCommand("photo/upload", ["garment_id": .string(garment.id)]),
-                      label: "the photo of \(garment.name)", kind: .photo, photoFile: file)
+        store.enqueue(LaundryCommand("photo/upload", ["garment_id": .string(garmentID)]),
+                      label: "the photo of \(name)", kind: .photo, photoFile: file)
         Task { await engine?.flushOutbox() }
         return true
     }

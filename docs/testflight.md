@@ -36,6 +36,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.0 (202611280511) | 2026-11-27 | Rejected in processing: ITMS-90626, "iPhone" in an App Intent description. |
 | 1.0 (202611280529) | 2026-11-27 | First TestFlight build. Internal testers added. |
 | 1.1 (2) | 2026-11-28 | Items 1–6 (first-use fixes, untagged garments, Wore it), checked against server v0.2.8. Internal testing only. |
+| 1.1 (3) | 2026-11-28 | Add a garment gets Cancel and a discard prompt (nothing is saved before Save); Settings shows Home, Remote and the address in use, updated live. Internal testing only. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
 
