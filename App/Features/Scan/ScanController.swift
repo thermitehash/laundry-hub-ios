@@ -72,6 +72,13 @@ final class ScanController {
     @discardableResult
     func handle(uid raw: String, continuous: Bool = false) async -> Bool {
         guard let model, let engine = model.engine, let uid = Optional(TagUID.normalize(raw) ?? raw) else { return false }
+        // Scan inside "Add a garment": the tag is for the new garment, not a tap
+        // (the Add sheet says if it's already on one).
+        if model.router.addRequest != nil {
+            reader?.finish(message: "Tag read")
+            model.router.add(uid: uid)
+            return false
+        }
         reader?.setMessage("Looking up…")
         let result = await engine.tap(uid: uid)
         // v0.2.8: this tap completed an "Attach tag" waiting on a garment.

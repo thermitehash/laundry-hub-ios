@@ -276,6 +276,13 @@ public final class LaundryStore {
     }
 
     /// A tag that just got attached is no longer unknown.
+    /// An attach session ended (cancelled or the tag arrived): drop the `data.link`
+    /// copy so it doesn't come back as "Waiting for the tag…" until the next full load.
+    public func clearAttachWait(for garmentID: String? = nil) {
+        guard let link = meta.link, garmentID == nil || link.garmentID == garmentID else { return }
+        meta.link = nil
+    }
+
     public func forgetUnknownTag(_ uid: String) {
         guard server.unknownTags[uid] != nil else { return }
         delete(.unknownTag, uid)

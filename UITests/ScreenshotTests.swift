@@ -70,6 +70,7 @@ final class ScreenshotTests: XCTestCase {
         app.tabBars.buttons["Add"].tap()
         XCTAssertTrue(app.textFields["uid-field"].waitForExistence(timeout: 5))
         snap(app, "3-add-\(suffix)")
+        app.buttons["add-cancel"].tap()  // nothing entered: closes straight away
 
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(app.staticTexts["Settings"].waitForExistence(timeout: 5) || app.navigationBars["Settings"].exists)
@@ -141,6 +142,7 @@ final class ScreenshotTests: XCTestCase {
         // v0.2.8: members add wardrobe-only garments for themselves; no tag choice, no owner.
         XCTAssertTrue(app.buttons["no-tag-next"].waitForExistence(timeout: 5), "members add untagged garments")
         XCTAssertFalse(app.segmentedControls["add-tag-choice"].exists)
+        app.buttons["add-cancel"].tap()
         app.tabBars.buttons["Closet"].tap()
         XCTAssertFalse(app.buttons["select"].exists, "no bulk actions for members")
         app.tabBars.buttons["Settings"].tap()
@@ -182,6 +184,7 @@ extension ScreenshotTests {
         XCTAssertTrue(app.textFields["uid-field"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["add-scan"].exists, "Add points to the centre button instead")
         _ = assertScanFrame(app, equals: reference, "Add")
+        app.buttons["add-cancel"].tap()
 
         app.tabBars.buttons["Settings"].tap()
         _ = assertScanFrame(app, equals: reference, "Settings")
@@ -293,6 +296,142 @@ extension ScreenshotTests {
         let app = launch(extra: ["-demoServerTooOld"], expectTabs: false)
         XCTAssertTrue(app.buttons["open-ha"].waitForExistence(timeout: 15))
         snap(app, "18-update-server-light")
+    }
+}
+
+/// 1.1 (3), item 1: a way out of "Add a garment".
+extension ScreenshotTests {
+    private func closetCount(_ app: XCUIApplication) -> String {
+        app.tabBars.buttons["Closet"].tap()
+        let count = app.staticTexts["closet-count"]
+        XCTAssertTrue(count.waitForExistence(timeout: 5))
+        return count.label
+    }
+
+    /// Drag the sheet down from its title.
+    private func swipeSheetDown(_ app: XCUIApplication) {
+        let start = app.navigationBars["Add garment"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+    }
+
+    private func addSheetClosed(_ app: XCUIApplication) -> Bool {
+        let gone = NSPredicate(format: "exists == false")
+        let wait = XCTNSPredicateExpectation(predicate: gone, object: app.buttons["add-cancel"])
+        return XCTWaiter().wait(for: [wait], timeout: 5) == .completed
+    }
+
+    func testAddCancelWithNothingEnteredCloses() {
+        let app = launch()
+        waitForData(app)
+        app.tabBars.buttons["Add"].tap()
+        XCTAssertTrue(app.textFields["uid-field"].waitForExistence(timeout: 5))
+        snap(app, "23-add-cancel-light")
+        app.buttons["add-cancel"].tap()
+        XCTAssertFalse(app.alerts["Discard this garment?"].waitForExistence(timeout: 1), "nothing entered: no question")
+        XCTAssertTrue(addSheetClosed(app))
+
+        // Same for a swipe down, and on the details form of a purchase card's garment.
+        app.tabBars.buttons["Add"].tap()
+        XCTAssertTrue(app.textFields["uid-field"].waitForExistence(timeout: 5))
+        swipeSheetDown(app)
+        XCTAssertTrue(addSheetClosed(app), "swipe down closes an empty form")
+    }
+
+    func testAddCancelWithPhotoAsksAndDiscardLeavesNothing() {
+        let app = launch(extra: ["-uiTestPhotos"])
+        waitForData(app)
+        let before = closetCount(app)
+
+        app.tabBars.buttons["Add"].tap()
+        let choice = app.segmentedControls["add-tag-choice"]
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.buttons["No tag (wardrobe only)"].tap()
+        app.buttons["no-tag-next"].tap()
+        XCTAssertTrue(app.textFields["add-name"].waitForExistence(timeout: 5))
+        app.buttons["add-cancel"].tap()  // the form as it opened: still nothing entered
+        XCTAssertTrue(addSheetClosed(app))
+
+        app.tabBars.buttons["Add"].tap()
+        XCTAssertTrue(choice.waitForExistence(timeout: 5))
+        choice.buttons["No tag (wardrobe only)"].tap()
+        app.buttons["no-tag-next"].tap()
+        let sample = app.buttons["add-sample-photo"]
+        for _ in 0..<3 where !sample.isHittable { app.swipeUp() }
+        sample.tap()
+        XCTAssertTrue(app.scrollViews["add-photos"].waitForExistence(timeout: 5))
+        app.buttons["add-cancel"].tap()
+        XCTAssertTrue(app.alerts["Discard this garment?"].waitForExistence(timeout: 5), "a photo: asks first")
+        snap(app, "24-add-discard-light")
+        app.alerts.buttons["Keep editing"].tap()
+        XCTAssertTrue(app.scrollViews["add-photos"].exists, "Keep editing keeps the photo")
+
+        // A swipe down follows the same rule.
+        swipeSheetDown(app)
+        XCTAssertTrue(app.alerts["Discard this garment?"].waitForExistence(timeout: 5), "swipe down asks too")
+        app.alerts.buttons["Discard"].tap()
+        XCTAssertTrue(addSheetClosed(app))
+        XCTAssertEqual(closetCount(app), before, "Discard leaves no garment behind")
+    }
+
+    /// Cancel while waiting for a tap ends an open Attach tag session.
+    func testAddCancelEndsAttachSession() {
+        let app = launch()
+        waitForData(app)
+        app.tabBars.buttons["Closet"].tap()
+        let noTag = app.buttons["chip-no-tag"]
+        for _ in 0..<3 where !noTag.isHittable { app.scrollViews.firstMatch.swipeLeft() }
+        XCTAssertTrue(noTag.waitForExistence(timeout: 5))
+        noTag.tap()
+        let scarf = app.buttons["Silk scarf, Clean, Alex, no tag"]
+        XCTAssertTrue(scarf.waitForExistence(timeout: 5))
+        scarf.tap()
+        let attach = app.buttons["attach-tag"]
+        for _ in 0..<3 where !attach.isHittable { app.swipeUp() }
+        attach.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["waiting-for-tag"].waitForExistence(timeout: 5))
+
+        app.tabBars.buttons["Add"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["add-waiting-for-tap"].waitForExistence(timeout: 5))
+        app.buttons["add-cancel"].tap()
+        XCTAssertTrue(addSheetClosed(app))
+        XCTAssertTrue(attach.waitForExistence(timeout: 5), "no attach session left open")
+        XCTAssertFalse(app.descendants(matching: .any)["waiting-for-tag"].exists)
+    }
+}
+
+/// 1.1 (3), item 2: both Settings sections name the same server.
+extension ScreenshotTests {
+    private func serverRows(_ app: XCUIApplication) -> (using: String, sync: String) {
+        app.tabBars.buttons["Settings"].tap()
+        let using = app.descendants(matching: .any)["server-using"].firstMatch
+        XCTAssertTrue(using.waitForExistence(timeout: 10))
+        let home = app.descendants(matching: .any)["server-home"].firstMatch
+        XCTAssertTrue(home.label.contains("homeassistant.local:8123"), home.label)
+        XCTAssertTrue(app.descendants(matching: .any)["server-remote"].firstMatch.label.contains("example.ui.nabu.casa"))
+        let sync = app.descendants(matching: .any)["sync-server"].firstMatch
+        for _ in 0..<5 where !sync.isHittable { app.swipeUp() }
+        XCTAssertTrue(sync.waitForExistence(timeout: 5))
+        return (using.label, sync.label)
+    }
+
+    func testServerRowsOnHomeWiFi() {
+        let app = launch(extra: ["-demoNetwork", "home"])
+        waitForData(app)
+        let rows = serverRows(app)
+        XCTAssertTrue(rows.using.contains("Home"), rows.using)
+        XCTAssertTrue(rows.sync.contains("homeassistant.local:8123 (Home)"), rows.sync)
+        snap(app, "25-settings-server-home-light")
+    }
+
+    func testServerRowsOnCellular() {
+        let app = launch(extra: ["-demoNetwork", "remote"])
+        waitForData(app)
+        let rows = serverRows(app)
+        XCTAssertTrue(rows.using.contains("Remote"), rows.using)
+        XCTAssertTrue(rows.sync.contains("example.ui.nabu.casa (Remote)"), rows.sync)
+        XCTAssertFalse(rows.sync.contains("homeassistant.local"), "Sync never shows the home address on cellular")
+        app.swipeDown()
+        snap(app, "26-settings-server-remote-light")
     }
 }
 
