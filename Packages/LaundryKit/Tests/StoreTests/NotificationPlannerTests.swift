@@ -131,4 +131,54 @@ struct NotificationPlannerTests {
         let old = Permissions(role: .admin, owner: nil, capabilities: ["wear_log"], wardrobeEnabled: true)
         #expect(NotificationPlanner.plan(input([g], settings: OwnerSettings(fitEnabled: true), permissions: old)).isEmpty)
     }
+
+    // MARK: v0.3.7 care, v0.3.8 loads
+
+    static let laundry = Permissions(role: .admin, owner: "person.alex", capabilities: ["care_suggest", "loads"], wardrobeEnabled: true)
+
+    @Test func careRightQuestionWhenASuggestedGarmentReachesTheLaundry() {
+        var g = garment("g1", "Grey hoodie", state: "in_wash")
+        g.v3.careStatus = "to_confirm"
+        let closet = { () -> Garment in var c = garment("g2", "Navy tee"); c.v3.careStatus = "to_confirm"; return c }()
+        let input = NotificationPlanner.Input(
+            garments: [g, closet], owners: ["person.alex"], settings: [:], suggestions: [:], tryons: [:],
+            permissions: Self.laundry, mode: .automatic, now: Self.now, calendar: Self.calendar,
+            zoneNames: ["darks": "Darks", "hang": "Hang rod"])
+        let plan = NotificationPlanner.plan(input)
+        #expect(plan.map(\.body) == ["Grey hoodie: Darks · Hang rod — right?"], "only once it's in the laundry")
+        #expect(plan.first?.category == NotificationCategory.care && plan.first?.at == nil && plan.first?.fireDate == nil)
+        #expect(NotificationCategory.careActions.map(\.title) == ["Yes", "Change"])
+        var old = input
+        old.permissions = Self.all
+        #expect(NotificationPlanner.plan(old).isEmpty, "needs care_suggest")
+    }
+
+    @Test func manualLoadTakeOutAtTheWashEstimateThenDone() {
+        let washEnds = Self.now.addingTimeInterval(3600), ends = Self.now.addingTimeInterval(7200)
+        let load = Load(id: "L1", washBin: "darks", name: "Darks", mode: "manual", combo: true, phase: "washing",
+                        washEnds: HADate.string(washEnds), ends: HADate.string(ends),
+                        dry: LoadDry(heat: "low", dryness: "normal", label: "Low, Normal dry"),
+                        machine: [LoadRef(id: "g1", name: "Grey hoodie")],
+                        takeOut: [LoadRef(id: "g3", name: "Dark jeans", dryType: "hang", suggested: true),
+                                  LoadRef(id: "g4", name: "Merino tee", dryType: "flat")],
+                        by: "person.alex")
+        let input = NotificationPlanner.Input(
+            garments: [], owners: ["person.alex"], settings: [:], suggestions: [:], tryons: [:], permissions: Self.laundry,
+            mode: .automatic, now: Self.now, calendar: Self.calendar, dryMethods: ["hang": "hang", "flat": "flat"], load: load)
+        let plan = NotificationPlanner.plan(input)
+        #expect(plan.map(\.id) == ["load|L1|wash", "load|L1|done"])
+        #expect(plan[0].body == "Take out before drying: Dark jeans: hang (suggested); Merino tee: lay flat. The rest dries in the machine (Low, Normal dry).")
+        #expect(plan[0].fireDate == washEnds && plan[0].category == NotificationCategory.loadWash)
+        #expect(plan[1].body == "Darks is done: 1 clean and dry, ready to put away." && plan[1].fireDate == ends)
+        // Someone else's load, or one Home Assistant already announces: nothing here.
+        var other = input
+        other.load?.by = "person.sam"
+        #expect(NotificationPlanner.plan(other).isEmpty)
+        var notified = input
+        notified.settings = ["person.alex": OwnerSettings(hasNotifyTarget: true)]
+        #expect(NotificationPlanner.plan(notified).isEmpty)
+        var done = input
+        done.load?.phase = "done"
+        #expect(NotificationPlanner.plan(done).isEmpty)
+    }
 }

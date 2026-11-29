@@ -1,0 +1,834 @@
+import Foundation
+import LaundryAPI
+
+/// v0.3.7 care suggestions and v0.3.8 washer settings, the washer link and loads,
+/// following the server's care.py and laundry.py, plus v0.3.9's pause/resume, the
+/// washer-gone fallback and "Clean (to put away)".
+extension FakeHAServer {
+    // MARK: Test hooks
+
+    /// A garment whose care is still a suggestion (as `purchases/new_garment` with "later").
+    public func markCareToConfirm(_ id: String, washBin: String? = nil, dryType: String? = nil, confidence: Double = 0.6,
+                                  source: String = "local", reasons: [String] = []) {
+        guard var g = garments[id] else { return }
+        if let washBin { g.washBin = washBin }
+        if let dryType { g.dryType = dryType }
+        g.v3.careStatus = "to_confirm"
+        g.v3.careSuggestion = CareSuggestion(washBin: g.washBin, dryType: g.dryType, confidence: confidence, source: source,
+                                             reasons: reasons, label: careLabel(g.washBin, g.dryType))
+        g.v3.careConfirmed = .none
+        garments[id] = bump(g)
+        broadcastChanged()
+    }
+
+    public func seedCareRule(_ rule: FakeCareRule) { careRules.append(rule) }
+    public func setWasherDevices(_ devices: [FakeWasherDevice]) { washerDevices = devices }
+    public func setWasher(_ change: @Sendable (inout WasherConfig) -> Void) {
+        change(&washer)
+        broadcastChanged()
+    }
+
+    /// The linked washer reports its machine state (device mode).
+    public func setMachineStatus(_ status: WasherStatus, remoteControl: Bool? = nil) {
+        washer.status = status
+        if let remoteControl { washerRemoteControl = remoteControl }
+        if status.running != true { washerPaused = false }
+        broadcastChanged()
+    }
+
+    /// v0.3.9: every washer entity was unavailable for 10 minutes (laundry.py
+    /// `_fall_back`): Manual mode, a running device load continues on the timer.
+    public func washerDisappeared() {
+        guard washer.mode == "device", washer.fallback == nil else { return }
+        washer.fallback = WasherFallback(since: HADate.string(clock()), previousMode: washer.mode,
+                                         deviceName: washer.deviceName, deviceID: washer.deviceID)
+        washer.mode = "manual"
+        washer.status = nil
+        washerPaused = false
+        if var record = loadRecord, record.phase != "done", record.mode == "device" {
+            record.mode = "manual"
+            loadRecord = record
+        }
+        broadcastChanged()
+    }
+
+    var isV039: Bool {
+        [Capability.washerPause, Capability.washerFallback, Capability.cleanToPutAway, Capability.tryonAssign]
+            .contains(where: capabilities.contains)
+    }
+
+    /// laundry.py `can_pause` / `can_resume`: linked, not status-only, not fallen
+    /// back, remote control on, running (or paused).
+    var washerControllable: Bool {
+        capabilities.contains(Capability.washerPause) && washer.mode == "device" && washer.deviceID != nil
+            && !washer.statusOnly && washer.fallback == nil && washerRemoteControl
+    }
+    var canPauseWasher: Bool { washerControllable && washer.status?.running == true && !washerPaused }
+    var canResumeWasher: Bool { washerControllable && washerPaused }
+
+    /// laundry.py `_candidates`: other washers and power sensors (never the old one).
+    var redetectView: WasherRedetect {
+        let old = washer.fallback?.deviceID
+        return WasherRedetect(devices: washerDevices.map(\.device).filter { $0.id != old }, powerSensors: powerSensors)
+    }
+
+    /// `sensor.laundry_hub_clean_to_put_away` as HA's state object.
+    var cleanSensorState: JSONValue {
+        let clean = garments.values.filter { $0.isActive && $0.state == GarmentState.putAway.rawValue && $0.location == Station.laundry }
+            .sorted { $0.name.lowercased() < $1.name.lowercased() }
+        var people: [String: JSONValue] = [:]
+        for g in clean { if let owner = g.owner { people[owner] = .number((people[owner]?.doubleValue ?? 0) + 1) } }
+        return ["entity_id": .string(CleanSensorReading.entityID), "state": .string(String(clean.count)),
+                "attributes": ["garments": .array(clean.prefix(20).map { .string($0.name) }), "by_person": .object(people),
+                               "truncated": .bool(clean.count > 20)]]
+    }
+
+    public var currentLoad: Load? { loadRecord.map(loadView) }
+
+    // MARK: Care
+
+    func careLabel(_ bin: String?, _ dry: String?) -> String {
+        [bin, dry].compactMap { $0.flatMap { zones[$0]?.name } }.joined(separator: " · ")
+    }
+
+    /// The colour / material / kind a rule is keyed on.
+    func careKey(_ g: Garment) -> FakeCareRule.Key {
+        let d = g.description
+        return .init(color: d?.colors?.first?.name.lowercased(), material: d?.material?.first?.lowercased(),
+                     kind: d?.type?.lowercased())
+    }
+
+    func bins(_ type: String) -> [Zone] { zones.values.filter { $0.type == type }.sorted { $0.order < $1.order } }
+
+    /// A learned rule first, then a guess from colour words, delicate materials and care text.
+    func suggestCare(_ g: Garment, text: String = "") -> CareSuggestion {
+        let key = careKey(g)
+        if let rule = careRules.last(where: { $0.key == key }) {
+            let bin = rule.washBin ?? g.washBin, dry = rule.dryType ?? g.dryType
+            return CareSuggestion(washBin: bin, dryType: dry, confidence: 0.9, source: "rule", reasons: ["your care rule"],
+                                  label: careLabel(bin, dry))
+        }
+        let words = ([g.name, key.color ?? "", key.material ?? "", g.v3.care ?? "", text].joined(separator: " ")).lowercased()
+        let washBins = bins(ZoneType.washBin), dries = bins(ZoneType.dryType)
+        func bin(_ word: String) -> Zone? { washBins.first { $0.name.lowercased().contains(word) } }
+        func dry(_ word: String) -> Zone? { dries.first { $0.name.lowercased().contains(word) } }
+        var reasons: [String] = []
+        var confidence = 0.5
+        var washBin = washBins.first?.id
+        if words.contains("red") || words.contains("burgundy"), let z = bin("red") {
+            washBin = z.id; reasons.append(key.color ?? "red"); confidence = 0.8
+        } else if ["navy", "black", "dark", "charcoal"].contains(where: words.contains), let z = bin("dark") {
+            washBin = z.id; reasons.append(key.color ?? "dark"); confidence = 0.8
+        } else if ["white", "cream", "ivory"].contains(where: words.contains), let z = bin("white") ?? bin("light") {
+            washBin = z.id; reasons.append(key.color ?? "white"); confidence = 0.8
+        } else if let z = bin("color") ?? bin("colour") {
+            washBin = z.id
+        }
+        var dryType = dries.first?.id
+        if ["wool", "cashmere", "silk", "dry flat", "lay flat"].contains(where: words.contains), let z = dry("flat") {
+            dryType = z.id; reasons.append(key.material ?? "care label"); confidence = min(confidence, 0.7)
+            if ["silk", "lace"].contains(where: words.contains), let d = bin("delicate") { washBin = d.id }
+        } else if ["linen", "rayon", "hang", "line dry", "blouse", "shirt"].contains(where: words.contains), let z = dry("hang") {
+            dryType = z.id; reasons.append("care label")
+        }
+        return CareSuggestion(washBin: washBin, dryType: dryType, confidence: confidence, source: "local",
+                              reasons: reasons, label: careLabel(washBin, dryType))
+    }
+
+    /// Put a suggestion on a garment: confirmed only when accepted and sure.
+    func applyCare(_ g: inout Garment, _ s: CareSuggestion, accept: Bool) {
+        if let bin = s.washBin { g.washBin = bin }
+        if let dry = s.dryType { g.dryType = dry }
+        g.v3.careSuggestion = s
+        let sure = accept && s.isSure
+        g.v3.careStatus = sure ? "confirmed" : "to_confirm"
+        g.v3.careConfirmed = sure ? CareConfirmed() : .none
+    }
+
+    @discardableResult
+    func confirmCare(_ g: inout Garment, washBin: String?, dryType: String?, fields: [String]?, learn: Bool = true) throws -> FakeCareRule? {
+        let chosen = fields ?? ["wash_bin", "dry_type"]
+        let before = (g.washBin, g.dryType)
+        if let washBin, chosen.contains("wash_bin") {
+            guard zones[washBin]?.type == ZoneType.washBin else { throw Failure(code: "unknown_zone", message: "Unknown wash bin") }
+            g.washBin = washBin
+        }
+        if let dryType, chosen.contains("dry_type") {
+            guard zones[dryType]?.type == ZoneType.dryType else { throw Failure(code: "unknown_zone", message: "Unknown dry type") }
+            g.dryType = dryType
+        }
+        let s = g.v3.careSuggestion
+        let binChanged = chosen.contains("wash_bin") && g.washBin != (s?.washBin ?? before.0)
+        let dryChanged = chosen.contains("dry_type") && g.dryType != (s?.dryType ?? before.1)
+        var rule: FakeCareRule?
+        if learn, binChanged || dryChanged {
+            let key = careKey(g)
+            if let index = careRules.firstIndex(where: { $0.key == key }) {
+                if binChanged { careRules[index].washBin = g.washBin }
+                if dryChanged { careRules[index].dryType = g.dryType }
+                careRules[index].uses += 1
+                rule = careRules[index]
+            } else {
+                idCounterV3 += 1
+                let new = FakeCareRule(id: "rule\(idCounterV3)", key: key, washBin: binChanged ? g.washBin : nil,
+                                       dryType: dryChanged ? g.dryType : nil, example: g.name)
+                careRules.append(new)
+                rule = new
+            }
+        }
+        var done = g.v3.careDone
+        if chosen.contains("wash_bin") { done.washBin = true }
+        if chosen.contains("dry_type") { done.dryType = true }
+        g.v3.careConfirmed = done
+        g.v3.careStatus = done.all ? "confirmed" : "to_confirm"
+        return rule
+    }
+
+    func ruleView(_ rule: FakeCareRule) -> CareRule {
+        let left = [rule.key.color, rule.key.material, rule.key.kind].compactMap { $0 }.joined(separator: " ")
+        return CareRule(id: rule.id, washBin: rule.washBin, dryType: rule.dryType, uses: rule.uses, example: rule.example,
+                        text: "\(left.isEmpty ? "anything" : left) → \(careLabel(rule.washBin, rule.dryType))")
+    }
+
+    var careRulesView: [CareRule] { careRules.map(ruleView) }
+
+    /// A phone tap into another bin answers the wash bin only (learned; Undo puts it back).
+    func carePhoneTap(_ g: inout Garment, chosenBin: String?, previousBin: String) {
+        guard g.v3.careToConfirm, g.v3.careSuggestion?.asked != true else { return }
+        if let chosenBin, chosenBin != previousBin {
+            g.washBin = previousBin
+            _ = try? confirmCare(&g, washBin: chosenBin, dryType: nil, fields: ["wash_bin"])
+            g.v3.careSuggestion?.undoBin = previousBin
+        }
+        g.v3.careSuggestion?.asked = true
+    }
+
+    func laundryCare(_ command: LaundryCommand, user: User) throws -> JSONValue? {
+        let p = command.params
+        switch command.name {
+        case "purchases/new_garment":
+            guard let cardID = p["card_id"]?.stringValue, var card = cards[cardID] else {
+                throw Failure(code: "not_found", message: "Card not found")
+            }
+            if user.role == .member, card.owner != user.owner || card.owner == nil {
+                throw Failure(code: "unauthorized", message: "Unauthorized")
+            }
+            idCounter += 1
+            var g = Garment(id: "G-card-\(idCounter)", uids: [], name: card.name, owner: card.owner ?? user.owner,
+                            washBin: bins(ZoneType.washBin).first?.id ?? "", dryType: bins(ZoneType.dryType).first?.id ?? "",
+                            state: GarmentState.putAway.rawValue, created: HADate.string(clock()))
+            g.brand = card.brand
+            if let color = card.color {
+                var description = GarmentDescription()
+                description.colors = [NamedColor(name: color, hex: Taxonomy.colorHex(color))]
+                g.description = description
+            }
+            g.purchase = PurchaseInfo(store: card.store, price: card.unitPrice, currency: card.currency,
+                                      productURL: card.productURL, orderRef: card.orderRef, source: "email")
+            if capabilities.contains(Capability.careSuggest) {
+                let suggestion = suggestCare(g, text: card.name)
+                switch p["care"] {
+                case .object(let choice)?:
+                    applyCare(&g, suggestion, accept: false)
+                    try confirmCare(&g, washBin: choice["wash_bin"]?.stringValue, dryType: choice["dry_type"]?.stringValue, fields: nil)
+                case .string("later")?: applyCare(&g, suggestion, accept: false)
+                default: applyCare(&g, suggestion, accept: true)
+                }
+            }
+            g = bump(g)
+            garments[g.id] = g
+            card.status = "matched"
+            card.garmentID = g.id
+            cards[cardID] = bump(card)
+            broadcastChanged()
+            return try JSONValue.from(view(g))
+        case "care/confirm":
+            try requireCapability(Capability.careSuggest)
+            var g = try writableGarment(p, user)
+            let rule = try confirmCare(&g, washBin: p["wash_bin"]?.stringValue, dryType: p["dry_type"]?.stringValue,
+                                       fields: p["fields"]?.arrayValue?.compactMap(\.stringValue))
+            g = bump(g)
+            garments[g.id] = g
+            broadcastChanged()
+            return ["garment": try JSONValue.from(view(g)), "rule": try rule.map { try JSONValue.from(ruleView($0)) } ?? .null]
+        case "care/bulk_confirm":
+            try requireCapability(Capability.careSuggest)
+            var done: [JSONValue] = []
+            var learned = 0
+            for item in p["items"]?.arrayValue ?? [] {
+                guard let id = item["garment_id"]?.stringValue, var g = garments[id] else { continue }
+                guard canSee(g, user) else { throw Failure(code: "unauthorized", message: "You can only change your own garments") }
+                if try confirmCare(&g, washBin: item["wash_bin"]?.stringValue, dryType: item["dry_type"]?.stringValue, fields: nil) != nil {
+                    learned += 1
+                }
+                garments[id] = bump(g)
+                done.append(.string(id))
+            }
+            if p["accept_high"]?.boolValue == true {
+                let owner = user.role == .member ? user.owner : p["owner"]?.stringValue
+                for var g in garments.values where g.v3.careToConfirm && g.isActive && (owner == nil || g.owner == owner)
+                    && g.v3.careSuggestion?.isSure == true {
+                    try confirmCare(&g, washBin: nil, dryType: nil, fields: nil, learn: false)
+                    garments[g.id] = bump(g)
+                    done.append(.string(g.id))
+                }
+            }
+            broadcastChanged()
+            let remaining = garments.values.filter { $0.v3.careToConfirm && $0.isActive && canSee($0, user) }.sorted { $0.id < $1.id }
+            return ["done": .array(done), "rules_learned": .number(Double(learned)),
+                    "to_confirm": try JSONValue.from(remaining.map(view))]
+        case "care/suggest":
+            try requireCapability(Capability.careSuggest)
+            var g = try writableGarment(p, user)
+            applyCare(&g, suggestCare(g), accept: false)
+            g = bump(g)
+            garments[g.id] = g
+            broadcastChanged()
+            return ["garment": try JSONValue.from(view(g))]
+        case "care/rules":
+            try requireCapability(Capability.careSuggest)
+            return ["rules": try JSONValue.from(careRulesView)]
+        case "care/rule_delete":
+            try requireCapability(Capability.careSuggest)
+            try requireAdmin(user)
+            guard let id = p["rule_id"]?.stringValue, careRules.contains(where: { $0.id == id }) else {
+                throw Failure(code: "unknown_rule", message: "That care rule no longer exists")
+            }
+            careRules.removeAll { $0.id == id }
+            broadcastChanged()
+            return ["rules": try JSONValue.from(careRulesView)]
+        default:
+            return nil
+        }
+    }
+
+    // MARK: Settings (laundry.py defaults)
+
+    static func washDefaults(_ name: String) -> WashSettings {
+        let n = name.lowercased()
+        var s = WashSettings()
+        if ["delicate", "hand", "gentle", "wool", "lingerie"].contains(where: n.contains) {
+            s.cycle = "Delicates"; s.spin = "low"; s.soil = "light"; s.detergent = "less"; s.cycleMinutes = 45; s.notes = "Mesh bag; inside out"
+        } else if ["towel", "bedding", "sheet", "linen"].contains(where: n.contains) {
+            s.cycle = "Bedding"; s.waterTemperature = "hot"; s.spin = "extra_high"; s.extraRinse = true; s.cycleMinutes = 75
+        } else if n.contains("red") {
+            s.spin = "medium"; s.notes = "Wash with like colours; new reds alone the first few times"
+        } else if ["white", "light"].contains(where: n.contains) {
+            s.waterTemperature = "warm"; s.softener = "standard"; s.cycleMinutes = 65; s.notes = "Bleach compartment only for whites"
+        } else if ["dark", "black"].contains(where: n.contains) {
+            s.spin = "medium"; s.notes = "Inside out; wash with like colours"
+        } else if ["color", "colour", "bright"].contains(where: n.contains) {
+            s.spin = "medium"; s.notes = "Wash with like colours"
+        }
+        return s
+    }
+
+    static func dryDefaults(_ name: String) -> DrySettings {
+        let n = name.lowercased()
+        if n.contains("flat") {
+            var s = DrySettings(method: "flat"); s.instructions = "Lay flat on a towel or rack; reshape while damp"; return s
+        }
+        if n.contains("drip") { var s = DrySettings(method: "drip"); s.instructions = "Drip-dry on a hanger over the tub"; return s }
+        if ["hang", "line", "rod", "rack", "air"].contains(where: n.contains) {
+            var s = DrySettings(method: "hang"); s.instructions = "Hang on a hanger; straighten seams and collar"; return s
+        }
+        var s = DrySettings(method: "machine")
+        if ["delicate", "low"].contains(where: n.contains) {
+            s.cycle = "Delicates"; s.heat = "low"; s.dryness = "less"; s.minutes = 40
+        } else {
+            s.cycle = "Normal"; s.heat = "medium"; s.dryness = "normal"; s.minutes = 60
+        }
+        return s
+    }
+
+    static func washSummary(_ s: WashSettings) -> String {
+        func cap(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
+        var parts = [s.cycle.isEmpty ? "Normal" : s.cycle, cap(s.waterTemperature.replacingOccurrences(of: "_", with: " ")),
+                     cap("\(s.spin.replacingOccurrences(of: "_", with: " ")) spin")]
+        if s.soil != "normal" { parts.append(cap("\(s.soil.replacingOccurrences(of: "_", with: " ")) soil")) }
+        parts.append("Detergent \(s.detergent)")
+        if s.softener != "none" { parts.append("Softener/bleach \(s.softener)") }
+        if s.bubbleSoak { parts.append("Bubble soak") }
+        if s.extraRinse { parts.append("Extra rinse") }
+        if s.wrinklePrevent { parts.append("Wrinkle prevent") }
+        return parts.joined(separator: " · ")
+    }
+
+    static let heatLabel = ["none": "No heat", "low": "Low", "medium": "Medium", "high": "High"]
+    static let drynessLabel = ["damp": "Damp dry", "less": "Less dry", "normal": "Normal dry", "more": "More dry", "very": "Very dry"]
+
+    static func drySummary(_ s: DrySettings) -> String {
+        guard s.isMachine else { return s.instructions.isEmpty ? WashScale.methodWord(s.method).capitalized : s.instructions }
+        var bits = [heatLabel[s.heat ?? ""] ?? "", drynessLabel[s.dryness ?? ""] ?? ""]
+        if let m = s.minutes { bits.append("\(m) min") }
+        return bits.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    func washSettings(_ id: String) -> WashSettings {
+        let base = Self.washDefaults(zones[id]?.name ?? "")
+        guard let stored = zoneSettings[id], !stored.isEmpty,
+              var json = try? JSONValue.from(base).objectValue else { return base }
+        for (k, v) in stored { json[k] = v }
+        return (try? JSONValue.object(json).decode(WashSettings.self)) ?? base
+    }
+
+    func drySettings(_ id: String?) -> DrySettings {
+        guard let id, let zone = zones[id] else { return Self.dryDefaults("hang") }
+        let base = Self.dryDefaults(zone.name)
+        guard let stored = zoneSettings[id], !stored.isEmpty,
+              var json = try? JSONValue.from(base).objectValue else { return base }
+        for (k, v) in stored { json[k] = v }
+        return (try? JSONValue.object(json).decode(DrySettings.self)) ?? base
+    }
+
+    /// Zones as the server shows them: with `settings` and `summary` (0.3.8).
+    func zoneView(_ z: Zone) -> Zone {
+        guard capabilities.contains(Capability.washSettings) else { return z }
+        var z = z
+        if z.type == ZoneType.washBin {
+            let s = washSettings(z.id)
+            z.settings = try? JSONValue.from(s)
+            z.summary = Self.washSummary(s)
+        } else {
+            let s = drySettings(z.id)
+            z.settings = try? JSONValue.from(s)
+            z.summary = Self.drySummary(s)
+        }
+        return z
+    }
+
+    static let washFields: [String: [String]?] = [
+        "cycle": nil, "water_temperature": WashScale.temperature.map(\.value), "spin": WashScale.spin.map(\.value),
+        "soil": WashScale.soil.map(\.value), "detergent": WashScale.amount.map(\.value), "softener": WashScale.amount.map(\.value),
+        "bubble_soak": nil, "extra_rinse": nil, "wrinkle_prevent": nil, "cycle_minutes": nil, "notes": nil,
+    ]
+    static let dryFields: [String: [String]?] = [
+        "method": WashScale.method.map(\.value), "cycle": nil, "heat": WashScale.heat.map(\.value),
+        "dryness": WashScale.dryness.map(\.value), "minutes": nil, "instructions": nil,
+    ]
+
+    // MARK: Plans and loads
+
+    func ref(_ g: Garment) -> LoadRef {
+        // v0.3.9: suggested while any of its care is unconfirmed (it was the dry type only).
+        LoadRef(id: g.id, name: g.name, owner: g.owner, dryType: g.dryType, photo: g.photos.first,
+                photoURL: g.photos.first.map { signed(thumbName($0)) },
+                suggested: isV039 ? !(g.v3.careDone.washBin && g.v3.careDone.dryType) : !g.v3.careDone.dryType)
+    }
+
+    func plan(_ binID: String) throws -> LoadPlan {
+        guard let zone = zones[binID], zone.type == ZoneType.washBin else {
+            throw Failure(code: "unknown_zone", message: "Unknown wash bin")
+        }
+        let items = garments.values.filter { $0.state == GarmentState.inWash.rawValue && $0.washBin == binID && $0.isActive }
+            .sorted { $0.name < $1.name }
+        let wash = washSettings(binID)
+        var groups: [String: [Garment]] = [:]
+        for g in items { groups[g.dryType, default: []].append(g) }
+        var machine: [Garment] = []
+        var machineTypes: [(DrySettings, [Garment])] = []
+        var takeOut: [TakeOutGroup] = []
+        for (dryID, members) in groups.sorted(by: { a, b in a.value.count != b.value.count ? a.value.count > b.value.count : (zones[a.key]?.order ?? 0) < (zones[b.key]?.order ?? 0) }) {
+            let s = drySettings(dryID)
+            if s.isMachine {
+                machine += members
+                machineTypes.append((s, members))
+            } else {
+                takeOut.append(TakeOutGroup(dryType: dryID, name: zones[dryID]?.name ?? "Hang", method: s.method,
+                                            instructions: Self.drySummary(s), count: members.count, garments: members.map(ref)))
+            }
+        }
+        var combo = MachineGroup()
+        if !machineTypes.isEmpty {
+            let heats = WashScale.heat.map(\.value), levels = WashScale.dryness.map(\.value)
+            func idx(_ scale: [String], _ v: String?) -> Int { v.flatMap(scale.firstIndex) ?? 2 }
+            let heatI = machineTypes.map { idx(heats, $0.0.heat) }.min()!
+            let levelI = machineTypes.map { idx(levels, $0.0.dryness) }.min()!
+            let hottest = machineTypes.map { idx(heats, $0.0.heat) }.max()!
+            let heat = heats[heatI], level = levels[levelI]
+            var reason = ""
+            if hottest > heatI {
+                let limiting = machineTypes.filter { idx(heats, $0.0.heat) == heatI }.flatMap(\.1)
+                let names = limiting.prefix(2).map(\.name)
+                reason = "\(Self.heatLabel[heat]!) because of the \(names.joined(separator: " and the "))"
+                    + (limiting.count > 2 ? " (+\(limiting.count - 2) more)" : "")
+            } else if machineTypes.count == 1, let dry = machineTypes[0].1.first?.dryType {
+                reason = "All \(zones[dry]?.name ?? "machine dry")"
+            }
+            combo = MachineGroup(heat: heat, dryness: level, minutes: machineTypes.map { $0.0.minutes ?? 60 }.max(),
+                                 label: "\(Self.heatLabel[heat]!), \(Self.drynessLabel[level]!)", reason: reason)
+        }
+        combo.count = machine.count
+        combo.garments = machine.map(ref)
+        combo.text = "Dry in machine: \(machine.count)" + (combo.label.isEmpty ? "" : " (\(combo.label))")
+        var counts: [(String, Int)] = []
+        for group in takeOut {
+            if let i = counts.firstIndex(where: { $0.0 == group.method }) { counts[i].1 += group.count } else { counts.append((group.method, group.count)) }
+        }
+        let takeCount = counts.reduce(0) { $0 + $1.1 }
+        let takeLabel = counts.map { "\(WashScale.methodWord($0.0)) \($0.1)" }.joined(separator: ", ")
+        let fallback = capabilities.contains(Capability.washerFallback)
+        return LoadPlan(washBin: binID, name: zone.name, count: items.count, wash: wash, washSummary: Self.washSummary(wash),
+                        notes: wash.notes, cycleMinutes: wash.cycleMinutes,
+                        suggested: items.filter(\.v3.careToConfirm).count, combo: washer.combo, machine: combo,
+                        takeOut: TakeOutPlan(count: takeCount, label: takeLabel,
+                                             text: "Take out before drying: \(takeCount)" + (takeLabel.isEmpty ? "" : " — \(takeLabel)"),
+                                             groups: takeOut),
+                        instructions: fallback ? Self.instructions(wash, dry: machine.isEmpty ? nil : combo) : [],
+                        offline: fallback && washer.fallback != nil)
+    }
+
+    /// laundry.py `instructions`: the bin's settings as steps to set by hand.
+    static func instructions(_ wash: WashSettings, dry: MachineGroup?) -> [String] {
+        func word(_ value: String?) -> String {
+            guard let value, !value.isEmpty else { return "—" }
+            let text = value.replacingOccurrences(of: "_", with: " ")
+            return text.prefix(1).uppercased() + text.dropFirst()
+        }
+        var lines = ["Cycle: \(wash.cycle.isEmpty ? "Normal" : wash.cycle)", "Water temperature: \(word(wash.waterTemperature))",
+                     "Spin: \(word(wash.spin))", "Soil level: \(word(wash.soil))", "Detergent: \(word(wash.detergent))",
+                     "Softener / bleach compartment: \(word(wash.softener))"]
+        let extras = [(wash.bubbleSoak, "bubble soak"), (wash.extraRinse, "extra rinse"), (wash.wrinklePrevent, "wrinkle prevent")]
+            .filter(\.0).map(\.1)
+        lines.append(extras.isEmpty ? "Options: none" : "Options: \(extras.joined(separator: ", "))")
+        if let dry, !dry.label.isEmpty { lines.append("Dry (washer-dryer or dryer): \(dry.label)") }
+        if !wash.notes.isEmpty { lines.append("Before washing: \(wash.notes)") }
+        return lines
+    }
+
+    func memberPlan(_ plan: LoadPlan, _ user: User) -> LoadPlan {
+        guard user.role == .member else { return plan }
+        var plan = plan
+        plan.machine.garments = plan.machine.garments.filter { $0.owner == user.owner }
+        plan.machine.reason = ""
+        plan.takeOut.groups = plan.takeOut.groups.map { group in
+            var group = group
+            group.garments = group.garments.filter { $0.owner == user.owner }
+            return group
+        }
+        return plan
+    }
+
+    func takeOutText(_ record: FakeLoad) -> String {
+        record.takeOutIDs.compactMap { garments[$0] }.map { g in
+            "\(g.name): \(WashScale.methodWord(drySettings(g.dryType).method))\(g.v3.careDone.dryType ? "" : " (suggested)")"
+        }.joined(separator: "; ")
+    }
+
+    func loadView(_ record: FakeLoad) -> Load {
+        Load(id: record.id, washBin: record.washBin, name: record.name, mode: record.mode, combo: record.combo,
+             phase: record.phase, started: record.started, washEnds: record.washEnds, ends: record.ends,
+             finished: record.finished, dry: record.dry, applied: record.applied,
+             machine: record.machineIDs.compactMap { garments[$0] }.map(ref),
+             takeOut: record.takeOutIDs.compactMap { garments[$0] }.map(ref), takeOutText: takeOutText(record),
+             status: record.mode == "device" || record.mode == "power" ? washer.status : nil, by: record.by,
+             canPause: canPauseWasher, canResume: canResumeWasher, paused: washerPaused)
+    }
+
+    func memberLoad(_ load: Load?, _ user: User) -> Load? {
+        guard var load, user.role == .member else { return load }
+        load.machineCount = load.machine.count
+        load.takeOutCount = load.takeOut.count
+        load.machine = load.machine.filter { $0.owner == user.owner }
+        load.takeOut = load.takeOut.filter { $0.owner == user.owner }
+        load.takeOutText = nil
+        return load
+    }
+
+    func setLoadState(_ id: String, _ state: String, location: String? = Station.laundry) {
+        guard var g = garments[id] else { return }
+        g.state = state
+        g.location = g.isTagged ? location : nil
+        let now = HADate.string(clock())
+        g.recentTaps = Array((g.recentTaps + [RecentTap(time: now, station: "load", event: state == "put_away" ? "clean" : state,
+                                                        mode: "load")]).suffix(10))
+        garments[id] = bump(g)
+    }
+
+    func washDone() {
+        guard var record = loadRecord, record.phase == "washing" else { return }
+        for id in record.takeOutIDs { setLoadState(id, GarmentState.drying.rawValue) }
+        if record.machineIDs.isEmpty {
+            record.phase = "done"
+            record.finished = HADate.string(clock())
+        } else {
+            record.phase = "drying"
+            if !record.combo { for id in record.machineIDs { setLoadState(id, GarmentState.drying.rawValue) } }
+            record.ends = HADate.string(clock().addingTimeInterval(Double((record.dry.minutes ?? 60) * 60)))
+        }
+        loadRecord = record
+    }
+
+    func finishLoad() {
+        guard var record = loadRecord else { return }
+        for id in record.machineIDs where [GarmentState.inWash.rawValue, GarmentState.drying.rawValue].contains(garments[id]?.state ?? "") {
+            setLoadState(id, GarmentState.putAway.rawValue)
+        }
+        for id in record.takeOutIDs where garments[id]?.state == GarmentState.inWash.rawValue {
+            setLoadState(id, GarmentState.drying.rawValue)
+        }
+        record.phase = "done"
+        record.finished = HADate.string(clock())
+        loadRecord = record
+    }
+
+    func laundryLoads(_ command: LaundryCommand, user: User) throws -> JSONValue? {
+        let p = command.params
+        switch command.name {
+        case "zone/settings":
+            try requireCapability(Capability.washSettings)
+            try requireAdmin(user)
+            guard let id = p["zone_id"]?.stringValue, let zone = zones[id] else { throw Failure(code: "unknown_zone", message: "Unknown zone") }
+            let fields = zone.type == ZoneType.washBin ? Self.washFields : Self.dryFields
+            var stored = zoneSettings[id] ?? [:]
+            for (key, value) in p["settings"]?.objectValue ?? [:] {
+                guard let allowed = fields[key] else {
+                    throw Failure(code: "invalid_setting", message: "Unknown setting \(key)")
+                }
+                if value == .null { stored[key] = nil; continue }
+                if let allowed, let text = value.stringValue, !allowed.contains(text) {
+                    throw Failure(code: "invalid_setting", message: "\(text) isn't a valid \(key)")
+                }
+                stored[key] = value
+            }
+            zoneSettings[id] = stored
+            broadcastChanged()
+            return try JSONValue.from(zoneView(zone))
+        case "load/plan":
+            try requireCapability(Capability.loads)
+            return try JSONValue.from(memberPlan(try plan(p["wash_bin"]?.stringValue ?? ""), user))
+        case "load/start":
+            try requireCapability(Capability.loads)
+            if let record = loadRecord, record.phase != "done" {
+                throw Failure(code: "load_running", message: "A load is already running; finish it first")
+            }
+            let plan = try plan(p["wash_bin"]?.stringValue ?? "")
+            guard plan.count > 0 else { throw Failure(code: "empty_bin", message: "Nothing is in \(plan.name)") }
+            let now = clock()
+            idCounterV3 += 1
+            var record = FakeLoad(
+                id: "load\(idCounterV3)", washBin: plan.washBin, name: plan.name, mode: washer.mode == "off" ? "manual" : washer.mode,
+                combo: washer.combo, phase: "washing", started: HADate.string(now),
+                washEnds: HADate.string(now.addingTimeInterval(Double(plan.cycleMinutes * 60))),
+                machineIDs: plan.machine.garments.map(\.id), takeOutIDs: plan.takeOut.groups.flatMap(\.garments).map(\.id),
+                dry: LoadDry(heat: plan.machine.heat, dryness: plan.machine.dryness, minutes: plan.machine.minutes,
+                             label: plan.machine.label, reason: plan.machine.reason), by: user.owner)
+            let dryMinutes = record.machineIDs.isEmpty || !record.combo ? 0 : (record.dry.minutes ?? 60)
+            record.ends = HADate.string(now.addingTimeInterval(Double((plan.cycleMinutes + dryMinutes) * 60)))
+            // A linked washer gets the bin's settings, only while it isn't running.
+            if record.mode == "device", !washer.statusOnly, washer.applySettings, washer.status?.running != true {
+                let w = plan.wash
+                record.applied = [AppliedSetting(role: "water_temperature", value: w.waterTemperature),
+                                  AppliedSetting(role: "spin", value: w.spin), AppliedSetting(role: "soil", value: w.soil),
+                                  AppliedSetting(role: "detergent", value: w.detergent)]
+                if washer.remoteStart, washerRemoteControl {
+                    record.applied.append(AppliedSetting(role: "start", value: "start"))
+                    washer.status = WasherStatus(running: true, phase: "washing", job: "wash")
+                }
+            }
+            loadRecord = record
+            broadcastChanged()
+            return ["load": try JSONValue.from(memberLoad(loadView(record), user))]
+        case "load/done":
+            try requireCapability(Capability.loads)
+            guard let record = loadRecord, record.phase != "done" else { throw Failure(code: "no_load", message: "No load is running") }
+            if p["step"]?.stringValue == "wash", record.phase == "washing" {
+                washDone()
+            } else {
+                if record.phase == "washing" { washDone() }
+                finishLoad()
+            }
+            broadcastChanged()
+            return ["load": try JSONValue.from(memberLoad(loadRecord.map(loadView), user))]
+        case "load/cancel":
+            try requireCapability(Capability.loads)
+            loadRecord = nil
+            broadcastChanged()
+            return ["load": .null]
+        case "load/pause":
+            // v0.3.9: the washer's own operating option (pause / run). Tap policy.
+            try requireCapability(Capability.washerPause)
+            let resume = p["resume"]?.boolValue ?? false
+            guard resume ? canResumeWasher : canPauseWasher else {
+                throw Failure(code: "cant_pause", message: !washerControllable ? "The washer isn't linked with remote control on"
+                              : resume ? "The washer isn't paused" : "The washer isn't running")
+            }
+            washerPaused = !resume
+            var status = washer.status ?? WasherStatus()
+            status.job = resume ? "wash" : "paused"
+            washer.status = status
+            broadcastChanged()
+            return ["load": try JSONValue.from(memberLoad(loadRecord.map(loadView), user))]
+        default:
+            return try laundryWasher(command, user: user)
+        }
+    }
+
+    func laundryWasher(_ command: LaundryCommand, user: User) throws -> JSONValue? {
+        let p = command.params
+        switch command.name {
+        case "washer/devices":
+            try requireCapability(Capability.washerLink)
+            try requireAdmin(user)
+            return ["devices": try JSONValue.from(washerDevices.map(\.device))]
+        case "washer/detect":
+            try requireCapability(Capability.washerLink)
+            try requireAdmin(user)
+            guard let device = washerDevices.first(where: { $0.device.id == p["device_id"]?.stringValue }) else {
+                throw Failure(code: "unknown_device", message: "That device no longer exists")
+            }
+            return try JSONValue.from(device.detect)
+        case "washer/config":
+            try requireCapability(Capability.washerLink)
+            try requireAdmin(user)
+            // v0.3.9: any change to the mode, device or roles clears the fallback.
+            if p["mode"] != nil || p["device_id"] != nil || p["roles"] != nil { washer.fallback = nil }
+            if let mode = p["mode"]?.stringValue {
+                guard ["manual", "device", "power", "off"].contains(mode) else { throw Failure(code: "invalid_mode", message: "\(mode) isn't a washer mode") }
+                washer.mode = mode
+            }
+            if let id = p["device_id"]?.stringValue, id != washer.deviceID,
+               let device = washerDevices.first(where: { $0.device.id == id }) {
+                washer.deviceID = id
+                washer.deviceName = device.device.name
+                washer.profile = device.detect.profile
+                washer.profileName = device.detect.profileName
+                washer.statusOnly = device.detect.statusOnly
+                washer.roles = device.detect.roles
+                washer.combo = device.detect.combo
+                if p["mode"] == nil { washer.mode = "device" }
+            }
+            for (role, value) in p["roles"]?.objectValue ?? [:] {
+                guard WasherConfig.roleOrder.contains(role) else { throw Failure(code: "invalid_role", message: "Unknown role \(role)") }
+                washer.roles[role] = .some(value.stringValue)
+            }
+            if let v = p["combo"]?.boolValue { washer.combo = v }
+            if let v = p["apply_settings"]?.boolValue { washer.applySettings = v }
+            if let v = p["remote_start"]?.boolValue { washer.remoteStart = v }
+            if let v = p["power_entity"] { washer.powerEntity = v.stringValue }
+            if let v = p["power_threshold"]?.doubleValue { washer.powerThreshold = v }
+            if p.keys.contains(where: { $0 != "id" }) { broadcastChanged() }
+            return try JSONValue.from(washerView)
+        default:
+            return nil
+        }
+    }
+
+    var washerView: WasherConfig {
+        var w = washer
+        w.roleLabels = WasherConfig.defaultRoleLabels
+        w.canPause = canPauseWasher
+        w.canResume = canResumeWasher
+        if capabilities.contains(Capability.washerFallback), w.fallback != nil {
+            w.offlineText = WasherConfig.offlineFallbackText
+            w.redetect = redetectView
+        } else {
+            w.fallback = nil
+        }
+        return w
+    }
+
+    /// `data`: care rules, the washer (members: mode, combo, status, profile name) and the load.
+    func decorateLaundry(_ meta: inout SnapshotMeta, for user: User) {
+        meta.careRules = capabilities.contains(Capability.careSuggest) ? careRulesView : []
+        guard capabilities.contains(Capability.washerLink) || capabilities.contains(Capability.loads) else {
+            meta.washer = nil
+            meta.load = nil
+            return
+        }
+        var w = washerView
+        if user.role == .member {
+            w = WasherConfig(mode: w.mode, profileName: w.profileName, combo: w.combo, status: w.status,
+                             canPause: w.canPause, canResume: w.canResume, offlineText: w.offlineText)
+        }
+        meta.washer = w
+        meta.load = memberLoad(loadRecord.map(loadView), user)
+    }
+
+    /// v0.3.9 `data.me` and `data.unowned_garments`.
+    func decorateV039(_ meta: inout SnapshotMeta, for user: User) {
+        guard isV039 else { return }
+        meta.me = user.owner
+        meta.unownedGarments = garments.values.filter { $0.owner == nil && $0.isActive && !$0.isDraft }.count
+    }
+}
+
+/// A learned care rule (the fake's storage form).
+public struct FakeCareRule: Sendable, Hashable {
+    public struct Key: Sendable, Hashable {
+        public var color: String?
+        public var material: String?
+        public var kind: String?
+        public init(color: String? = nil, material: String? = nil, kind: String? = nil) {
+            self.color = color
+            self.material = material
+            self.kind = kind
+        }
+    }
+
+    public var id: String
+    public var key: Key
+    public var washBin: String?
+    public var dryType: String?
+    public var uses = 1
+    public var example: String?
+
+    public init(id: String, key: Key, washBin: String?, dryType: String?, uses: Int = 1, example: String? = nil) {
+        self.id = id
+        self.key = key
+        self.washBin = washBin
+        self.dryType = dryType
+        self.uses = uses
+        self.example = example
+    }
+}
+
+/// A washer device the fake can link, with what `washer/detect` finds on it.
+public struct FakeWasherDevice: Sendable, Hashable {
+    public var device: WasherDevice
+    public var detect: WasherDetect
+    public init(device: WasherDevice, detect: WasherDetect) {
+        self.device = device
+        self.detect = detect
+    }
+
+    /// Heather's Samsung washer-dryer on SmartThings: no dryer heat or dryness entities.
+    public static let samsung: FakeWasherDevice = {
+        let roles: [String: String?] = [
+            "machine_state": "sensor.washer_machine_state", "job_state": "sensor.washer_job_state",
+            "completion_time": "sensor.washer_completion_time", "time_remaining": nil, "progress": nil,
+            "power": "sensor.washer_power", "remote_control": "binary_sensor.washer_remote_control",
+            "water_temperature": "select.washer_water_temperature", "spin": "select.washer_spin_level",
+            "soil": "select.washer_soil_level", "detergent": "select.washer_detergent_amount",
+            "softener": "select.washer_softener_amount", "bubble_soak": "switch.washer_bubble_soak", "extra_rinse": nil,
+            "wrinkle_prevent": "switch.washer_wrinkle_prevent", "dry_heat": nil, "dry_level": nil, "dry_time": nil,
+            "start": "button.washer_start",
+        ]
+        let entities = roles.values.compactMap { $0 }.sorted().map {
+            WasherDetect.Entity(entityID: $0, name: $0.split(separator: ".").last.map { String($0).replacingOccurrences(of: "_", with: " ").capitalized } ?? $0)
+        }
+        let device = WasherDevice(id: "dev_samsung", name: "Washer", manufacturer: "Samsung", model: "WD53DBA900", profile: "smartthings")
+        return FakeWasherDevice(device: device, detect: WasherDetect(profile: "smartthings", profileName: "Samsung SmartThings",
+                                                                     statusOnly: false, roles: roles, combo: true, device: device,
+                                                                     entities: entities))
+    }()
+}
+
+/// The load in progress (the fake's storage form).
+struct FakeLoad: Sendable, Hashable {
+    var id: String
+    var washBin: String
+    var name: String
+    var mode: String
+    var combo: Bool
+    var phase: String
+    var started: String
+    var washEnds: String
+    var ends: String?
+    var finished: String?
+    var machineIDs: [String]
+    var takeOutIDs: [String]
+    var dry: LoadDry
+    var applied: [AppliedSetting] = []
+    var by: String?
+}

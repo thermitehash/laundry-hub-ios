@@ -303,6 +303,20 @@ public actor LaundryClient {
         return data
     }
 
+    /// HA's REST `GET /api/states/<entity_id>` (any signed-in user may read it).
+    /// Used for v0.3.9's `sensor.laundry_hub_clean_to_put_away`.
+    public func entityState(_ entityID: String) async throws -> JSONValue {
+        guard let base else { throw HAError.notConnected }
+        var request = URLRequest(url: base.appending(path: "api/states/\(entityID)"))
+        request.timeoutInterval = 20
+        request.setValue("Bearer \(try await tokens.accessToken(base: base))", forHTTPHeaderField: "Authorization")
+        let (data, response) = try await http.data(for: request)
+        guard response.statusCode == 200 else {
+            throw HAError.http(status: response.statusCode, message: "\(entityID) not readable")
+        }
+        return try JSONValue.parse(data)
+    }
+
     /// POST /api/laundry_hub/photos (multipart: garment_id, file). Returns the garment view.
     public func uploadPhoto(garmentID: String, jpeg: Data) async throws -> JSONValue {
         guard let base else { throw HAError.notConnected }

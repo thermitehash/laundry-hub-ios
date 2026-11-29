@@ -81,8 +81,11 @@ public extension LaundryCommand {
     }
 
     /// "Tried — returning" on a purchase card (the card is archived).
-    static func tryonFromCard(_ card: String, reasons: [String] = [], note: String? = nil) -> LaundryCommand {
+    /// 0.3.9 (`tryon_assign`): an unassigned card is assigned to `owner` first
+    /// (admins), or to the acting person. `owner_needed`, `unauthorized`.
+    static func tryonFromCard(_ card: String, owner: String? = nil, reasons: [String] = [], note: String? = nil) -> LaundryCommand {
         var params: [String: JSONValue] = ["card_id": .string(card)]
+        if let owner { params["owner"] = .string(owner) }
         if !reasons.isEmpty { params["reasons"] = JSONValue(reasons) }
         if let note, !note.isEmpty { params["note"] = .string(note) }
         return .init("tryon/from_card", params)

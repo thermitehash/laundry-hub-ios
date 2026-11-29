@@ -107,12 +107,19 @@ struct ClosetView: View {
                     Chip(label: "Purchases", count: store.purchasesToReview(for: model.permissions).count) { model.router.openPurchases() }
                         .accessibilityIdentifier("chip-purchases")
                 }
+                // v0.3.7: opens the one-screen confirm list.
+                if model.permissions.hasCareSuggest, !store.careToConfirm.isEmpty {
+                    Chip(label: "Care to confirm", count: store.careToConfirm.count) {
+                        model.router.closetPath.append(CareConfirmRoute())
+                    }
+                    .accessibilityIdentifier("chip-care")
+                }
                 if model.permissions.isAdmin {
                     ForEach(owners, id: \.self) { owner in
                         countedChip("owner", owner, label: store.personName(owner), f)
                     }
                 }
-                ForEach(LocationKey.allCases) { location in
+                ForEach(LocationKey.allCases.filter { $0 != .toPutAway || model.permissions.hasLoads }) { location in
                     countedChip("location", location.rawValue, label: location.label, f)
                 }
                 ForEach(store.washBins) { bin in

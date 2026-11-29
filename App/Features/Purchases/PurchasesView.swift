@@ -13,6 +13,7 @@ struct PurchasesView: View {
     @State private var selecting = false
     @State private var selection: Set<String> = []
     @State private var assigningSelection = false
+    @State private var whose: PurchaseCard?
 
     enum OwnerFilter: Hashable { case all, unassigned, person(String) }
 
@@ -45,6 +46,7 @@ struct PurchasesView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if selecting { selectionBar }
         }
+        .whoseWasThis($whose)
         .sheet(item: $matching) { card in
             NavigationStack { MatchPicker(card: card) }.scanButton()
         }
@@ -188,11 +190,15 @@ struct PurchasesView: View {
             if !archived, canMatch {
                 Button { matching = card } label: { Label("Match", systemImage: "link") }.tint(Hub.accent)
             }
-            if !archived, permissions.canUseAddFlow {
+            if !archived, permissions.canNewGarmentFromCard(card) {
+                Button { Task { await model.newGarment(from: card) } } label: { Label("New garment", systemImage: "plus") }.tint(Hub.ok)
+            } else if !archived, permissions.canUseAddFlow {
                 Button { model.router.add(fromCard: card) } label: { Label("New garment", systemImage: "plus") }.tint(Hub.ok)
             }
             if !archived, permissions.canTryOnReturn(card) {
-                Button { model.triedReturning(card) } label: { Label("Tried — returning", systemImage: Hub.Icon.return) }
+                Button {
+                    if model.needsWhoseWasThis(card) { whose = card } else { model.triedReturning(card) }
+                } label: { Label("Tried — returning", systemImage: Hub.Icon.return) }
                     .tint(Hub.warn)
             }
         }
@@ -295,6 +301,7 @@ struct InboxCard: View {
     @State private var showHistory = false
     @State private var pickingOwner = false
     @State private var splitting = false
+    @State private var whose: PurchaseCard?
 
     var body: some View {
         let permissions = model.permissions
@@ -327,9 +334,15 @@ struct InboxCard: View {
                 if !notes.isEmpty, card.triedBefore == nil { SizeNotesBadge(brand: brand, notes: notes) }
             }
             if !archived, permissions.canTryOnReturn(card) {
-                Button("Tried — returning") { model.triedReturning(card) }
-                    .buttonStyle(.small)
-                    .accessibilityIdentifier("tried-returning-\(card.id)")
+                Button("Tried — returning") {
+                    if model.needsWhoseWasThis(card) { whose = card } else { model.triedReturning(card) }
+                }
+                .buttonStyle(.small)
+                .accessibilityIdentifier("tried-returning-\(card.id)")
+            } else if !archived, permissions.isAdmin, permissions.needsAssignBeforeTryOn(card) {
+                // Before 0.3.9 the server files a try-on under the card's person.
+                Text("Tried — returning: Assign it first").font(.footnote).foregroundStyle(Hub.muted)
+                    .accessibilityIdentifier("tryon-assign-first-\(card.id)")
             }
             if permissions.hasPurchaseAssign { ownerRow }
             if permissions.hasPurchaseGroups { groupRow }
@@ -341,6 +354,7 @@ struct InboxCard: View {
         .padding(.vertical, 6)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("purchase-\(card.id)")
+        .whoseWasThis($whose)
         .sheet(isPresented: $pickingOwner) {
             NavigationStack {
                 OwnerPicker(title: "Who is it for?", current: card.owner) { owner in
@@ -463,6 +477,7 @@ struct PurchaseReview: View {
     let cards: [PurchaseCard]
     @State private var index = 0
     @State private var matching: PurchaseCard?
+    @State private var whose: PurchaseCard?
 
     var body: some View {
         NavigationStack {
@@ -489,6 +504,7 @@ struct PurchaseReview: View {
             .navigationTitle("Review purchases")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .whoseWasThis($whose) { next() }
             .sheet(item: $matching) { card in
                 NavigationStack { MatchPicker(card: card) { next() } }.scanButton()
             }
@@ -503,7 +519,19 @@ struct PurchaseReview: View {
                 bigButton(card.unmatchedUnits > 1 ? "Match one (\(card.unmatchedUnits) left)" : "Match to a garment",
                           symbol: "link", prominent: true) { matching = card }
             }
-            if permissions.canUseAddFlow {
+            if permissions.canNewGarmentFromCard(card) {
+                // v0.3.7: no bin needed; Laundry Hub suggests care (toast with Change).
+                bigButton("New garment from this", symbol: "plus") {
+                    Task { await model.newGarment(from: card) }
+                    next()
+                }
+                .accessibilityIdentifier("review-new-garment")
+                bigButton("New garment · decide care later", symbol: "clock") {
+                    Task { await model.newGarment(from: card, care: .later) }
+                    next()
+                }
+                .accessibilityIdentifier("review-new-garment-later")
+            } else if permissions.canUseAddFlow {
                 bigButton("New garment from this", symbol: "plus") {
                     dismiss()
                     model.router.add(fromCard: card)
@@ -511,9 +539,19 @@ struct PurchaseReview: View {
             }
             if permissions.canTryOnReturn(card) {
                 bigButton("Tried — returning", symbol: Hub.Icon.return) {
-                    model.triedReturning(card)
-                    next()
+                    if model.needsWhoseWasThis(card) {
+                        whose = card  // "Whose was this?" first; the card moves on once it's chosen
+                    } else {
+                        model.triedReturning(card)
+                        next()
+                    }
                 }
+            } else if permissions.isAdmin, permissions.needsAssignBeforeTryOn(card) {
+                // The server files a try-on under the card's person: assign it first.
+                Label("Tried — returning: Assign it first", systemImage: Hub.Icon.return)
+                    .font(.footnote).foregroundStyle(Hub.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("tryon-assign-first")
             }
             if permissions.allows(.dismissPurchase(card.id), card: card) {
                 bigButton("Not clothing", symbol: "tshirt") {
@@ -540,6 +578,64 @@ struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
     private let make: (Configuration) -> AnyView
     init<S: PrimitiveButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
     func makeBody(configuration: Configuration) -> some View { make(configuration) }
+}
+
+/// 0.3.9 "Whose was this?": a try-on from an unassigned card assigns the card
+/// first. Preselects `data.me`; an admin who isn't a household person must choose.
+struct WhoseWasThisPicker: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let card: PurchaseCard
+    var done: () -> Void = {}
+    @State private var chosen: String?
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(model.whoseWasThisChoices) { person in
+                    Button { chosen = person.entityID } label: {
+                        HStack(spacing: 12) {
+                            InitialsTile(name: person.name, color: [42, 122, 120]).frame(width: 36, height: 36).clipShape(Circle())
+                            Text(person.entityID == model.store.meta.me ? "\(person.name) (you)" : person.name)
+                                .foregroundStyle(Hub.ink)
+                            Spacer()
+                            if chosen == person.entityID { Image(systemName: "checkmark").foregroundStyle(Hub.accent) }
+                        }
+                    }
+                    .accessibilityAddTraits(chosen == person.entityID ? .isSelected : [])
+                    .accessibilityIdentifier("whose-\(person.entityID)")
+                }
+            } footer: {
+                Text("\(card.name) is assigned to them and goes to their Tried & returned.")
+            }
+        }
+        .navigationTitle("Whose was this?")
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { if chosen == nil { chosen = model.store.meta.me } }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Tried — returning") {
+                    model.triedReturning(card, owner: chosen)
+                    dismiss()
+                    done()
+                }
+                .disabled(chosen == nil)
+                .accessibilityIdentifier("whose-confirm")
+            }
+        }
+        .accessibilityIdentifier("whose-was-this")
+    }
+}
+
+extension View {
+    func whoseWasThis(_ card: Binding<PurchaseCard?>, done: @escaping () -> Void = {}) -> some View {
+        sheet(item: card) { card in
+            NavigationStack { WhoseWasThisPicker(card: card, done: done) }
+                .presentationDetents([.medium, .large])
+                .scanButton()
+        }
+    }
 }
 
 /// Household member picker (avatars), for assigning purchase cards.
@@ -603,7 +699,15 @@ struct MatchPicker: View {
             return words.allSatisfy { text.contains($0) }
         }
         List {
-            if model.permissions.canUseAddFlow {
+            if model.permissions.canNewGarmentFromCard(live) {
+                Button {
+                    dismiss()
+                    Task { await model.newGarment(from: live) }
+                    matched?()
+                } label: {
+                    Label("New garment from this", systemImage: "plus.circle")
+                }
+            } else if model.permissions.canUseAddFlow {
                 Button {
                     dismiss()
                     model.router.reviewingPurchases = false

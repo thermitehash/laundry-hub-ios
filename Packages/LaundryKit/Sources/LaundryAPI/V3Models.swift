@@ -287,6 +287,11 @@ public struct GarmentV3: Codable, Sendable, Hashable {
     public var triedBefore: TriedBefore?
     /// v0.3.5: on drafts only.
     public var draft: DraftInfo?
+    /// v0.3.7: "confirmed" (also every garment from before 0.3.7) or "to_confirm".
+    public var careStatus: String = "confirmed"
+    public var careSuggestion: CareSuggestion?
+    /// v0.3.8: wash bin and dry type confirmed one at a time.
+    public var careConfirmed: CareConfirmed?
 
     public init(
         out: OutInfo? = nil, washCount: Int = 0, costPerWear: Double? = nil, fitQuestion: FitQuestion? = nil,
@@ -326,6 +331,7 @@ public struct GarmentV3: Codable, Sendable, Hashable {
         case salePrice = "sale_price", lifecycleChanged = "lifecycle_changed", care, stylingNotes = "styling_notes"
         case styledWith = "styled_with", relatedItems = "related_items", styledOwned = "styled_owned", tryon
         case triedBefore = "tried_before", draft
+        case careStatus = "care_status", careSuggestion = "care_suggestion", careConfirmed = "care_confirmed"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -352,6 +358,17 @@ public struct GarmentV3: Codable, Sendable, Hashable {
         tryon = c.optional(.tryon)
         triedBefore = c.optional(.triedBefore)
         draft = c.optional(.draft)
+        careStatus = c.lenient(.careStatus, "confirmed")
+        careSuggestion = c.optional(.careSuggestion)
+        careConfirmed = c.optional(.careConfirmed)
+    }
+
+    public var careToConfirm: Bool { careStatus == "to_confirm" }
+
+    /// Which care fields are confirmed: 0.3.8's `care_confirmed`, else both or neither by status.
+    public var careDone: CareConfirmed {
+        guard careToConfirm else { return CareConfirmed() }
+        return careConfirmed ?? .none
     }
 }
 

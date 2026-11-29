@@ -107,9 +107,22 @@ extension AppModel {
 
     // MARK: Try-ons and returns (v0.3.2)
 
-    func triedReturning(_ card: PurchaseCard) {
-        perform(.tryonFromCard(card.id), label: "adding \(card.name) to Tried & returned")
+    /// `owner`: 0.3.9's "Whose was this?" for an unassigned card.
+    func triedReturning(_ card: PurchaseCard, owner: String? = nil) {
+        perform(.tryonFromCard(card.id, owner: owner), label: "adding \(card.name) to Tried & returned")
         showToast("Added to Tried & returned", seconds: 6, action: (label: "Add a reason", run: { [weak self] in self?.router.openTryons() }))
+    }
+
+    /// An admin trying on an unassigned card picks whose it was (0.3.9). A member
+    /// can only pick themselves, so the server assigns it to them without asking.
+    func needsWhoseWasThis(_ card: PurchaseCard) -> Bool {
+        card.owner == nil && permissions.hasTryonAssign && permissions.isAdmin
+    }
+
+    /// Household people; the acting person (`data.me`) first.
+    var whoseWasThisChoices: [Person] {
+        let me = store.meta.me
+        return store.meta.persons.sorted { a, b in (a.entityID == me ? 0 : 1) < (b.entityID == me ? 0 : 1) }
     }
 
     func returned(_ garment: Garment, reasons: [String], note: String?) {

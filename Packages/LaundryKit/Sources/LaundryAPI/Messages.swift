@@ -37,6 +37,24 @@ public enum Capability {
     public static let tryons = "tryons"
     /// v0.3.4: link, screenshot and photo-first adding, drafts.
     public static let smartAdd = "smart_add"
+    /// v0.3.7: suggested wash bin / dry type, confirmed later.
+    public static let careSuggest = "care_suggest"
+    /// v0.3.8: care fields confirmed one at a time.
+    public static let careFields = "care_fields"
+    /// v0.3.8: washer settings per bin, dryer settings per dry type.
+    public static let washSettings = "wash_settings"
+    /// v0.3.8: the washer link (Settings → Washer).
+    public static let washerLink = "washer_link"
+    /// v0.3.8: "Wash a bin", loads split by dry type.
+    public static let loads = "loads"
+    /// v0.3.9: "Pause washer" / "Resume" on a linked washer (`load/pause`).
+    public static let washerPause = "washer_pause"
+    /// v0.3.9: Manual after 10 minutes with the washer gone; banner and Re-detect.
+    public static let washerFallback = "washer_fallback"
+    /// v0.3.9: `sensor.laundry_hub_clean_to_put_away` (count, `by_person`).
+    public static let cleanToPutAway = "clean_to_put_away"
+    /// v0.3.9: "Whose was this?" when a try-on comes from an unassigned card.
+    public static let tryonAssign = "tryon_assign"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -45,6 +63,9 @@ public enum Capability {
         case suggestions, donateSell: "0.3.1"
         case tryons: "0.3.2"
         case smartAdd: "0.3.4"
+        case careSuggest: "0.3.7"
+        case careFields, washSettings, washerLink, loads: "0.3.8"
+        case washerPause, washerFallback, cleanToPutAway, tryonAssign: "0.3.9"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"
@@ -184,6 +205,16 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     public var drafts: [Garment] = []
     /// v0.3.6: the weather entity suggestions use, and its forecast types.
     public var weather: WeatherSource?
+    /// v0.3.7: learned care rules (household-wide).
+    public var careRules: [CareRule] = []
+    /// v0.3.8: the washer link (members: mode, combo, status, profile name) and the load.
+    public var washer: WasherConfig?
+    public var load: Load?
+    /// v0.3.9: the acting person's id (preselected in "Whose was this?"), or nil
+    /// for an admin who isn't a household person.
+    public var me: String?
+    /// v0.3.9: active garments without an owner (they get no stats sensors).
+    public var unownedGarments: Int?
 
     public init(
         stations: [String] = Station.all, lastUnknown: JSONValue? = nil, missingAfterDays: Int = 14,
@@ -208,6 +239,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         case stations, lastUnknown = "last_unknown", missingAfterDays = "missing_after_days"
         case entryID = "entry_id", version, stationHealth = "station_health", owners, wardrobe, taxonomy
         case purchases, persons, role, link, suggestions, stats, tryons, drafts, weather
+        case careRules = "care_rules", washer, load, me, unownedGarments = "unowned_garments"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -230,6 +262,11 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         tryons = Self.lossyMap(c, .tryons)
         drafts = c.lossy(.drafts)
         weather = c.optional(.weather)
+        careRules = c.lossy(.careRules)
+        washer = c.optional(.washer)
+        load = c.optional(.load)
+        me = c.optional(.me)
+        unownedGarments = c.optional(.unownedGarments)
     }
 
     /// A per-person map where one malformed entry is skipped.

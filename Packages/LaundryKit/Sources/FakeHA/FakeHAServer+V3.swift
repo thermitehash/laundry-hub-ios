@@ -95,7 +95,7 @@ extension FakeHAServer {
 
     /// Split by feature: one big switch overflows the cooperative threads' stacks.
     func handleV3(_ command: LaundryCommand, user: User) throws -> JSONValue? {
-        for group in [v3Outings, v3Fit, v3Suggestions, v3Lifecycle, v3Tryons, v3Smart] {
+        for group in [v3Outings, v3Fit, v3Suggestions, v3Lifecycle, v3Tryons, v3Smart, laundryCare, laundryLoads] {
             if let answer = try group(command, user) { return answer }
         }
         return nil
@@ -304,6 +304,15 @@ extension FakeHAServer {
             try requireCapability(Capability.tryons)
             guard let cardID = p["card_id"]?.stringValue, var card = cards[cardID] else {
                 throw Failure(code: "not_found", message: "Card not found")
+            }
+            if card.owner == nil, capabilities.contains(Capability.tryonAssign) {
+                // v0.3.9: assigned first, to `owner` (admins) or the acting person.
+                let wanted = p["owner"]?.stringValue ?? user.owner
+                if user.role == .member, wanted != user.owner {
+                    throw Failure(code: "unauthorized", message: "You can only say a purchase was yours")
+                }
+                guard let wanted else { throw Failure(code: "owner_needed", message: "Whose was this? Choose the person it was for") }
+                card.owner = wanted
             }
             if user.role == .member, card.owner != user.owner { throw Failure(code: "unauthorized", message: "Unauthorized") }
             idCounterV3 += 1

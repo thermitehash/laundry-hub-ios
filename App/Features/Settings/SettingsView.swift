@@ -86,12 +86,17 @@ struct SettingsView: View {
             NotificationsSection()
             ServerFeaturesSection()
 
-            Section("Wash bins") {
+            Section {
                 ForEach(store.washBins) { zone in zoneRow(zone) }
+            } header: { Text("Wash bins") } footer: {
+                if model.permissions.canEditZoneSettings { Text("Each bin has its washer settings. Drying is per garment, by its dry type.") }
             }
             Section("Dry types") {
                 ForEach(store.dryTypes) { zone in zoneRow(zone) }
             }
+            // v0.3.8: the washer link; v0.3.7: learned care rules.
+            WasherSection()
+            if model.permissions.hasCareSuggest { CareRulesSection() }
             Section("Stations") {
                 ForEach(store.meta.stationHealth) { health in
                     HStack {
@@ -209,7 +214,20 @@ struct SettingsView: View {
         }
     }
 
-    private func zoneRow(_ zone: Zone) -> some View {
+    @ViewBuilder private func zoneRow(_ zone: Zone) -> some View {
+        if model.permissions.hasWashSettings {
+            ZoneSettingsRow(zone: zone)
+                .contextMenu {
+                    if model.permissions.canManageZones, zone.lightEntity != nil {
+                        Button("Flash \(zone.name) light", systemImage: "lightbulb") { Task { await model.call(.flashZone(zone.id)) } }
+                    }
+                }
+        } else {
+            plainZoneRow(zone)
+        }
+    }
+
+    private func plainZoneRow(_ zone: Zone) -> some View {
         HStack {
             ZoneDot(zone.color, size: 16)
             Text(zone.name)

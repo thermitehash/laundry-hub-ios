@@ -92,6 +92,8 @@ public enum Compatibility {
         // v0.3.0–v0.3.4
         "link_busy", "not_out", "unknown_outfit", "unknown_tryon", "ai_not_configured", "import_needs_screenshot",
         "no_link", "import_nothing", "garment_required", "wardrobe_disabled",
+        // v0.3.7–v0.3.9
+        "load_running", "empty_bin", "no_load", "cant_pause", "owner_needed",
     ]
 }
 

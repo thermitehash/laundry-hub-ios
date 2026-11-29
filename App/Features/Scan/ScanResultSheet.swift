@@ -25,6 +25,13 @@ struct ScanResultSheet: View {
                             Label("Offline: the move is sent when you're back online (within 10 minutes).", systemImage: "wifi.slash")
                                 .font(.footnote).foregroundStyle(Hub.warn)
                         }
+                        // v0.3.7: while care is a suggestion, every bin is offered: the one picked is the answer.
+                        if garment.v3.careToConfirm, model.permissions.hasCareSuggest, !garment.v3.careDone.washBin {
+                            Label("Suggested: \(model.careLabel(garment)). Pick the bin it goes in; Laundry Hub remembers it.",
+                                  systemImage: "sparkles")
+                                .font(.footnote).foregroundStyle(Hub.muted)
+                                .accessibilityIdentifier("scan-care-hint")
+                        }
                         ForEach(outcome.actions.filter { !$0.isWearAction }) { action in
                             Button {
                                 model.scanner.choose(action)

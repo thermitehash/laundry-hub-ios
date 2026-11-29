@@ -36,7 +36,7 @@ struct SignInTests {
 
         let info = try await engine.checkServer()
         #expect(info.role == .admin)
-        #expect(info.integrationVersion == "0.3.4")
+        #expect(info.integrationVersion == "0.3.9")
 
         engine.start()
         try await wait("synced") { engine.store.hasData && engine.isListening && !engine.isSyncing }

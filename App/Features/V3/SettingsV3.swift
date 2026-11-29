@@ -57,6 +57,12 @@ struct WardrobeStatsSection: View {
                                : "\(sold.count)\(earned > 0 ? " · \(Format.money(earned, model.store.meta.wardrobe.currency) ?? "")" : "")")
             } header: {
                 Text("Wardrobe stats")
+            } footer: {
+                // v0.3.9: stats (and their sensors) are per garment owner.
+                if p.isAdmin, let unowned = model.store.meta.unownedGarments, unowned > 0 {
+                    Text("\(unowned) \(unowned == 1 ? "garment has" : "garments have") no owner yet, so \(unowned == 1 ? "it isn't" : "they aren't") in anyone's stats.")
+                        .accessibilityIdentifier("stats-unowned")
+                }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("stats-section")
@@ -217,6 +223,9 @@ struct ServerFeaturesSection: View {
         ("Wearing and the pile", Capability.wearTracking), ("Fit check-ins", Capability.fit),
         ("Today's outfit and stats", Capability.suggestions), ("Still want this?", Capability.donateSell),
         ("Tried & returned", Capability.tryons), ("Adding from a link or photos", Capability.smartAdd),
+        ("Care suggestions", Capability.careSuggest), ("Washer settings per bin", Capability.washSettings),
+        ("Wash a bin and loads", Capability.loads), ("Linked washer", Capability.washerLink),
+        ("Pause and resume the washer", Capability.washerPause), ("Clean (to put away) count", Capability.cleanToPutAway),
     ]
 
     var body: some View {

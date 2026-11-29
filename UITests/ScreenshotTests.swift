@@ -47,6 +47,16 @@ final class ScreenshotTests: XCTestCase {
         return reference ?? frame
     }
 
+    /// Home's Closet 1 tile, below the cards (1.3 adds "Wash a bin" above it).
+    private func closetTile(_ app: XCUIApplication) -> XCUIElement {
+        let tile = app.buttons["tile-Closet 1"]
+        // The grid is lazy: the tile exists only once scrolled to.
+        _ = app.staticTexts["home-summary"].waitForExistence(timeout: 10)
+        for _ in 0..<8 where !(tile.exists && tile.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(tile.isHittable, "Closet 1 tile on screen")
+        return tile
+    }
+
     private func snap(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
@@ -84,7 +94,7 @@ final class ScreenshotTests: XCTestCase {
     func testDetailAndPurchases() {
         let app = launch()
         waitForData(app)
-        app.buttons["tile-Closet 1"].tap()
+        closetTile(app).tap()
         let cardigan = app.buttons["Navy cardigan, Closet 1, Alex"]
         XCTAssertTrue(cardigan.waitForExistence(timeout: 5))
         cardigan.tap()
@@ -190,7 +200,7 @@ extension ScreenshotTests {
         _ = assertScanFrame(app, equals: reference, "Settings")
 
         app.tabBars.buttons["Home"].tap()
-        app.buttons["tile-Closet 1"].tap()
+        closetTile(app).tap()
         let cardigan = app.buttons["Navy cardigan, Closet 1, Alex"]
         XCTAssertTrue(cardigan.waitForExistence(timeout: 5))
         cardigan.tap()

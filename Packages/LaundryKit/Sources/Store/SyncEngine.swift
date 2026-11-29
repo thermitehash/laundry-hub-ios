@@ -69,6 +69,9 @@ public final class SyncEngine {
     public private(set) var syncedConnections = 0
     /// Called after the cache was wiped for another account (the app clears photo caches).
     @ObservationIgnored public var onWipe: (@MainActor () async -> Void)?
+    /// v0.3.7: a phone tap into another bin answered a garment's suggested care
+    /// (the app says so, with Undo).
+    @ObservationIgnored public var onCareAnswer: (@MainActor (Garment) -> Void)?
     /// This build's number, for `hello` and `min_client` (tests override it).
     @ObservationIgnored public var clientBuild: Int? = Compatibility.clientBuild
     @ObservationIgnored private var warnedAboutUpdate = false
@@ -86,6 +89,9 @@ public final class SyncEngine {
     @ObservationIgnored public var photoStore: OutboxPhotoStore?
     // v0.3 feeds (suggestions, stats, try-ons, settings, drafts): not in `changes`.
     @ObservationIgnored var feedsTask: Task<Void, Never>?
+    @ObservationIgnored var loadTask: Task<Void, Never>?
+    @ObservationIgnored var cleanTask: Task<Void, Never>?
+    @ObservationIgnored var lastCleanIDs: Set<String>?
     @ObservationIgnored var lastFeedsAt: Date?
     @ObservationIgnored var lastFullReadAt: Date?
     /// How often a connect re-reads the whole snapshot when the server has v0.3
@@ -271,9 +277,12 @@ public final class SyncEngine {
             if let tap = event.tap { store.recordLiveTap(tap) }
             if let changes = event.changes {
                 store.apply(changes, now: now())
+                scheduleCleanRefresh()
             } else if event.changed || (event.rev ?? 0) > (store.rev ?? 0) {
                 await syncChanges()
             }
+            // v0.3.8: the load and washer status only come with `data`.
+            if event.changed { scheduleLoadRefresh() }
         }
     }
 
@@ -326,6 +335,7 @@ public final class SyncEngine {
                         self.store.apply(changes, now: self.now())
                         self.checkDecodeIssues("changes")
                         self.scheduleFeedsRefresh()
+                        self.scheduleCleanRefresh()
                     }
                 } else {
                     try await self.fullRead()
@@ -359,6 +369,7 @@ public final class SyncEngine {
         lastFeedsAt = now()
         diag("sync", "full load: rev \(snapshot.rev), \(snapshot.garments.count) garments")
         checkDecodeIssues("data")
+        scheduleCleanRefresh(force: true)
     }
 
     /// Settings → Reset local data: wipe everything except the sign-in, then reload.
@@ -481,6 +492,11 @@ public final class SyncEngine {
         applyFeedResult(result, of: command)
         if let garmentJSON = result["garment"], let garment = try? garmentJSON.decode(Garment.self) {
             store.upsert(garment)  // tap
+            if command.name == "tap", let action = command.params["action"]?.stringValue, action.hasPrefix("in_wash:"),
+               let undo = garment.v3.careSuggestion?.undoBin, undo != garment.washBin,
+               garment.washBin == String(action.dropFirst("in_wash:".count)) {
+                onCareAnswer?(garment)
+            }
             if let cardJSON = result["card"], let card = try? cardJSON.decode(PurchaseCard.self) { store.upsert(card) }
         } else if let cardJSON = result["card"], let card = try? cardJSON.decode(PurchaseCard.self) {
             store.upsert(card)  // tryon/from_card

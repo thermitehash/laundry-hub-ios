@@ -292,6 +292,19 @@ public enum LocalMutation {
             card.status = "archived"
             state.cards[cardID] = card
 
+        // v0.3.7 / v0.3.8: confirm care (all, or one field), with any change applied.
+        case "care/confirm":
+            guard let id, var g = state.garments[id] else { return }
+            let fields = p["fields"]?.arrayValue?.compactMap(\.stringValue) ?? CareField.allCases.map(\.rawValue)
+            if fields.contains("wash_bin"), let bin = p["wash_bin"]?.stringValue { g.washBin = bin }
+            if fields.contains("dry_type"), let dry = p["dry_type"]?.stringValue { g.dryType = dry }
+            var done = g.v3.careDone
+            if fields.contains("wash_bin") { done.washBin = true }
+            if fields.contains("dry_type") { done.dryType = true }
+            g.v3.careConfirmed = done
+            g.v3.careStatus = done.all ? "confirmed" : "to_confirm"
+            state.garments[id] = g
+
         default:
             break  // server-only effects (describe, import, flash…)
         }
