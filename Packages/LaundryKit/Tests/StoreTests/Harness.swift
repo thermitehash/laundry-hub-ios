@@ -71,10 +71,20 @@ final class Harness {
     }
 
     func until(_ what: String, timeout: Double = 20, _ condition: @MainActor () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(timeout)
+        // Count only time the process was actually running. CI simulators stall
+        // the whole process for 10–30 s at a time; a wall-clock deadline charged
+        // that to the test (UntaggedTests timed out in CI after a 13 s stall).
+        // Each poll adds at most 50 ms however long it really slept; a
+        // generous wall-clock failsafe still ends a real hang.
+        var waited: Double = 0
+        let failsafe = Date().addingTimeInterval(max(timeout * 6, 120))
+        var last = Date()
         while !condition() {
-            if Date() > deadline { throw TimeoutError(what: what) }
+            if waited > timeout || Date() > failsafe { throw TimeoutError(what: what) }
             try await Task.sleep(for: .milliseconds(10))
+            let now = Date()
+            waited += min(now.timeIntervalSince(last), 0.05)
+            last = now
         }
     }
 

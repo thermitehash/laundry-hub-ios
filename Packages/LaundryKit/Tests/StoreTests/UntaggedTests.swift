@@ -51,6 +51,7 @@ struct UntaggedTests {
         try await h.until("moved") {
             h.store.garment(scarf.id)?.uids.contains("04A1B2C3D4E5F6") == true && h.store.outboxCount == 0
         }
+        #expect(h.store.banners.isEmpty, "no if_rev conflict from a late changes reply")
         try await h.until("cardigan lost it") { h.store.garment("g1")?.isTagged == false }
 
         // Replace: wait for the next unknown tap, which replaces the scarf's tags.

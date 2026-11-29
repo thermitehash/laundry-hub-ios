@@ -58,11 +58,24 @@ public extension LaundryCommand {
     static func washerDetect(_ device: String) -> LaundryCommand { .init("washer/detect", ["device_id": .string(device)]) }
     /// No changes = read. `roles` merges (`null` clears one role).
     static func washerConfig(_ changes: [String: JSONValue] = [:]) -> LaundryCommand { .init("washer/config", changes) }
+    /// 0.3.12 (admin): live power sensors for the picker, SPAN first.
+    static var washerPowerCandidates: LaundryCommand { .init("washer/power_candidates") }
+    /// 0.3.11 (own): undo a phone tap's learned wash bin; the rule it taught goes too.
+    static func careUndoLearned(_ garment: String, eventID: String?) -> LaundryCommand {
+        var params: [String: JSONValue] = ["garment_id": .string(garment)]
+        if let eventID { params["event_id"] = .string(eventID) }
+        return .init("care/undo_learned", params)
+    }
 
     // MARK: Loads (0.3.8 loads)
 
     static func loadPlan(_ bin: String) -> LaundryCommand { .init("load/plan", ["wash_bin": .string(bin)]) }
-    static func loadStart(_ bin: String) -> LaundryCommand { .init("load/start", ["wash_bin": .string(bin)]) }
+    /// 0.3.11: the washer starts remotely only for an admin who sends `confirm_remote_start`.
+    static func loadStart(_ bin: String, confirmRemoteStart: Bool = false) -> LaundryCommand {
+        var params: [String: JSONValue] = ["wash_bin": .string(bin)]
+        if confirmRemoteStart { params["confirm_remote_start"] = true }
+        return .init("load/start", params)
+    }
     /// `wash` = the wash phase is over (take out the air-dry garments); `all` = done.
     static func loadDone(_ step: String) -> LaundryCommand { .init("load/done", ["step": .string(step)]) }
     static var loadCancel: LaundryCommand { .init("load/cancel") }

@@ -24,12 +24,26 @@ extension AppModel {
     }
 
     /// A phone tap into another bin answered the wash bin: say so, with Undo.
-    func announceCareAnswer(_ garment: Garment) {
+    /// 0.3.11 (`care_undo`): Undo is `care/undo_learned`, which puts the bin back and
+    /// takes back the rule that tap taught. Older servers: re-confirm the previous bin.
+    func announceCareAnswer(_ garment: Garment, eventID: String? = nil) {
         guard let previous = garment.v3.careSuggestion?.undoBin, previous != garment.washBin else { return }
         let bin = store.zone(garment.washBin)?.name ?? "that bin"
+        let undoLearned = permissions.hasCareUndo
         showToast("Got it: \(garment.name) goes in \(bin) from now on.", seconds: 8, action: (label: "Undo", run: { [weak self] in
-            self?.perform(.careConfirm(garment.id, washBin: previous, fields: [.washBin]), label: "undo for \(garment.name)")
+            guard let self else { return }
+            if undoLearned {
+                Task { await self.undoLearned(garment, eventID: eventID, previous: previous) }
+            } else {
+                self.perform(.careConfirm(garment.id, washBin: previous, fields: [.washBin]), label: "undo for \(garment.name)")
+            }
         }))
+    }
+
+    func undoLearned(_ garment: Garment, eventID: String?, previous: String) async {
+        guard let result = await call(.careUndoLearned(garment.id, eventID: eventID)) else { return }
+        let back = store.zone(previous)?.name ?? "its bin"
+        showToast(result["undone"]?.boolValue == false ? "Nothing to undo" : "Undone: \(garment.name) is back in \(back)")
     }
 
     /// The bulk screen: per-row choices and/or "Accept all suggestions".
@@ -76,8 +90,10 @@ extension AppModel {
 
     /// "Start load": manual starts the timer; a linked washer gets the bin's
     /// settings (only while idle) and starts only if remote start is on.
-    func startLoad(_ bin: String, name: String) async -> Bool {
-        guard await call(.loadStart(bin)) != nil else { return false }
+    /// 0.3.11: the washer starts remotely only when an admin confirms (`confirmRemoteStart`).
+    func startLoad(_ bin: String, name: String, confirmRemoteStart: Bool = false) async -> Bool {
+        let remote = confirmRemoteStart && permissions.hasRemoteStartAdmin
+        guard await call(.loadStart(bin, confirmRemoteStart: remote)) != nil else { return false }
         showToast("\(name): load started")
         notifications.replanSoon()
         return true
@@ -106,8 +122,34 @@ extension AppModel {
     // MARK: The washer link (0.3.8, admin)
 
     func washerDevices() async -> [WasherDevice] {
-        guard let result = await call(.washerDevices) else { return [] }
-        return (try? result["devices"]?.decode([WasherDevice].self)) ?? []
+        await washerSearch()?.devices ?? []
+    }
+
+    /// Find washer (0.3.13: candidates best first, `others`, or `reason`). Older
+    /// servers list every device under `devices`.
+    func washerSearch() async -> WasherSearch? {
+        guard let result = await call(.washerDevices) else { return nil }
+        return try? result.decode(WasherSearch.self)
+    }
+
+    /// 0.3.12: live power sensors (SPAN first, then likely washer meters).
+    func powerCandidates() async -> [PowerCandidate] {
+        guard permissions.hasPowerCandidates, let result = await call(.washerPowerCandidates) else { return [] }
+        return (try? result["sensors"]?.decode([PowerCandidate].self)) ?? []
+    }
+
+    /// Link a washer from Find washer or Re-detect. Roles stay behind the Roles button.
+    @discardableResult
+    func linkWasher(_ device: WasherDevice) async -> Bool {
+        guard let result = await call(.washerConfig(["device_id": .string(device.id), "mode": .string("device")])) else { return false }
+        let config = try? result.decode(WasherConfig.self)
+        showToast("Linked \(config?.deviceName ?? device.name ?? "the washer") (\(config?.profileName ?? "Generic"))")
+        try? await engine?.fullRead()
+        return true
+    }
+
+    func useManualMode() async {
+        if await configureWasher(["mode": .string("manual")], toast: "Using Manual mode") { try? await engine?.fullRead() }
     }
 
     func detectWasher(_ device: String) async -> WasherDetect? {
@@ -122,20 +164,4 @@ extension AppModel {
         return true
     }
 
-    /// 0.3.9 Re-detect after the fallback: link a washer that's available now
-    /// (a new `device_id` fills the roles from detection) or follow a power sensor.
-    /// Either clears the fallback on the server.
-    func relinkWasher(_ device: WasherDevice) async {
-        if await configureWasher(["device_id": .string(device.id), "mode": .string("device")],
-                                 toast: "Linked \(device.name ?? "the washer")") {
-            try? await engine?.fullRead()
-        }
-    }
-
-    func usePowerSensor(_ sensor: WasherRedetect.PowerSensor) async {
-        if await configureWasher(["mode": .string("power"), "power_entity": .string(sensor.entityID)],
-                                 toast: "Following \(sensor.name)") {
-            try? await engine?.fullRead()
-        }
-    }
 }

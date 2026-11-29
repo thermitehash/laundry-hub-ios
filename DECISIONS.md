@@ -381,3 +381,74 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
 111. **The demo is now Laundry Hub 0.3.9** with all four new capabilities. The `v038` scenario turns them off to test
      the older-server paths; `washerRunning` is a remotely started load (Pause offered); `washerGone` is the fallback
      with a power sensor to re-detect with. The station "check" blink is server-side only: nothing in the app.
+
+## 1.4: washer parity with the panel (server v0.3.10–v0.3.13)
+
+112. **Built against tag v0.3.13** (e77653a; `docs/app-api.md`, `laundry.py`, `care.py`, `websocket.py` and the panel's
+     `settings.js` / `home.js`). v0.3.14 hasn't shipped and nothing documents it yet (no tag, no PR, `main` is v0.3.13),
+     so its two items wait instead of guessed names: the Clean count's `data` field (the sensor read and the local count
+     stay) and the "Done, I set it" tick on drying by hand. Resume already shows only on `can_resume`, so the server's
+     0.3.14 change (admin / remote-start only) needs nothing from the app.
+113. **Phone-tap Undo is `care/undo_learned {garment_id, event_id}`** with `care_undo` (0.3.11): the bin comes back,
+     unconfirmed, and the rule that tap taught is removed (or put back as it was). The `event_id` comes from the tap
+     result (or the suggestion's `learned`). Care rules are re-read after it. Older servers keep decision 100.
+114. **Remote start follows `remote_start_allowed`** with `remote_start_admin` (0.3.11). Only then does Start load ask,
+     and the admin chooses "Start the washer too" (`confirm_remote_start: true`) or "Start load only". Members and
+     admins without remote start aren't asked: the server won't start the machine for them. This replaces decision
+     102 on 0.3.11+; older servers still ask everyone.
+115. **Pause for everyone the server offers it to, Resume only on `can_resume`.** They're two buttons now (Resume is
+     the prominent one), so the app never shows Resume because Pause was offered.
+116. **Settings → Washer follows the panel's layout** (v0.3.12/v0.3.13): the linked washer first with the roles summary
+     and Roles / Hide roles; then the mode chips Manual / Power sensor / Linked washer (disabled until linked) with the
+     panel's helper line; then the options. "Put the bin's settings on the washer" and "Start it remotely when allowed"
+     are disabled with "Link a washer first". Every control saves on change and says "Saved"; there's no Save button.
+     Number fields save after a short pause or on Return.
+117. **The roles summary reads "N of 19 roles filled · M calculated · K not available"** (the panel's wording, built
+     from `roles_derived` and `roles_missing`). With nothing calculated, the server's `roles_text` is shown as is. Role
+     rows are two lines (the role, then the entity's friendly name with its id below); calculated roles say "Calculated
+     from …"; unfilled ones are listed as "Not exposed by this washer".
+118. **The power sensor is a picker** from `washer/power_candidates` (0.3.12, SPAN first, live watts, "None"), never
+     free text; before 0.3.12 the entity id is typed as before. Running above, Finished after quiet and Drying draws
+     above appear only once a sensor is chosen, as in the panel. Drying calibration (`washer/calibrate`) isn't in 1.4.
+119. **Find washer is a sheet**: a spinner, then the best match first with a "Best match" badge, the rest under a
+     collapsed "Other devices (N)", or "No washer found" with the server's reason and Use Manual mode. Re-detect after
+     the offline fallback opens the same sheet without the washer that went away, plus "Or follow a power sensor" from
+     `power_candidates` (the `redetect` lists before 0.3.12).
+120. **Drying by hand shows the server's `hand_text`** in a banner on the plan and the load ("… (this washer can't take
+     drying settings)"), as in the panel; it never implies the settings were applied. Without `by_hand` (before
+     0.3.13) the app's own "Set the dryer by hand" line stays.
+121. **Settings rows are two lines** (swatch, name, count, chevron; then the summary, with a divider below), the whole
+     row opens the settings, "Light: …" only when one is assigned, dry summaries joined with " · " by the server, and
+     only white-ish swatches get an outline (`ZoneDot`, luma > 225, everywhere in the app).
+122. **The Closet tab's badge sits off the icon's top-right corner** (panel.css v0.3.12). The system tab badge covers
+     the icon and can't be moved, so the tab draws its icon with the badge beside it, in the tab's colours (accent when
+     selected), padded evenly so the symbol lines up with the other tabs. VoiceOver reads the count as the tab's value.
+123. **The two flaky tests were fixed, not rerun.**
+     - `networkChangeSwitchesLiveBothWays`: a real race. When `reconnect()` cancelled a run loop that was connecting
+       or waiting on the old socket, that loop could still set the state to offline after the new loop had started
+       (the CI log shows "connecting → offline" right after the switch). A cancelled loop now leaves the state alone,
+       and only clears the connection it owns. The test waits on the client's state stream (90 s failsafe) instead of
+       a 10 s clock deadline: the CI simulator stalled the whole process ~29 s in that run. It now also switches back
+       and forth 12 times.
+     - The decode-issues race: one process-wide tally was added to and reset by every suite decoding in parallel.
+       `DecodeIssues.collect { … }` keeps a task-local tally, used by the test and by the sync engine's reads.
+     - Also fixed while adding tests: the fake server ran out of stack (SIGBUS) on the cooperative pool's 512 KB
+       threads; the fake actor now runs on its own executor with an 8 MB stack.
+     - Two more showed up in PR #7's CI and under a local full-CPU stress loop (`yes` on every core, the suite
+       12–15 times). Both were real app bugs:
+       - `UntaggedTests.attachMoveReplaceAndRemoveTags` (5 of 12 loaded runs). A `changes` reply requested before
+         a write could finish decoding after that write's result had been applied, and the store took the older
+         record (rev 6 over rev 7). The next queued edit then went out with a stale `if_rev`, conflicted, and was
+         dropped with a banner. This can happen on a slow phone too. Fix: the store never replaces a server record
+         with an older rev. Full loads start from empty, so a real server reset still goes through.
+         Regression test: `lateChangesReplyNeverRollsARecordBack`.
+       - `freshTapsAreSent` (1 of 12): `SyncEngine.stop()` and `start()` each launched a bare Task, `client.stop()`
+         and `client.start()`, which could run in either order and leave the client stopped. `start()` now waits
+         for the pending stop.
+       - After both fixes: 0 of 15 loaded runs failed.
+       - I first took the move failure for a CI stall, so the store harness's `until` and the sign-in `wait` now
+         count only time the process was running (each 10 ms poll adds at most 50 ms; failsafe 120 s or more). That
+         didn't fix it, but it's kept because the stalls are real.
+124. **Side-by-side screenshots.** The panel's 390×844 mobile screenshots (tag v0.3.13) are copied to
+     `docs/screenshots/panel-mobile/`; the app's are taken on the iPhone 17e simulator (390×844 points) and placed next
+     to each in `docs/screenshots/side-by-side/<name>-<light|dark>.png` (panel left, app right).

@@ -39,6 +39,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.1 (3) | 2026-11-28 | Add a garment gets Cancel and a discard prompt (nothing is saved before Save); Settings shows Home, Remote and the address in use, updated live. Internal testing only. |
 | 1.2 (4) | 2026-11-29 | Laundry Hub 0.3 features: wearing and the pile, fit check-ins, today's outfit with the forecast, still want this?, wardrobe stats, tried & returned, smart add, drafts and the "Add to Laundry Hub" share extension; design tokens from the server. Internal testing only. |
 | 1.3 (5) | 2026-11-29 | Care suggestions (Confirm care, the bulk screen, care rules), washer settings per bin and dry type, Wash a bin with the split by dry type, loads (manual timer, power sensor or a linked washer), Settings → Washer, and server v0.3.9's Pause / Resume, offline fallback, Clean (to put away) count and "Whose was this?". Internal testing only. |
+| 1.4 (6) | | Washer parity with the panel (server 0.3.10–0.3.13): Undo that removes the learned rule, remote start only after an admin confirms, Settings → Washer in the panel's layout with Find washer, roles summary and the power sensor picker, drying set by hand, two-line Settings rows, the Closet badge off the icon. Internal testing only. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
 
@@ -88,6 +89,11 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - [ ] 1.3: A phone tap into another bin on a "Confirm care" garment: "Got it: … goes in … from now on." and Undo.
 - [ ] 1.3: The first laundry tap's "… — right?" notification: Yes confirms, Change opens the garment (app closed too).
 - [ ] 1.3: A manual load's "take out before drying" notification at the wash-phase estimate, then Load done → Clean (to put away).
+- [ ] 1.4: A phone tap into another bin, then Undo: the bin comes back and Settings → Care rules no longer lists the rule.
+- [ ] 1.4: As an admin with remote start on, Start load asks "Start the washer remotely too?"; "Start load only" doesn't start the Samsung. A member is never asked and the machine doesn't start.
+- [ ] 1.4: Settings → Washer: Find washer lists the Samsung as Best match; Roles shows the summary and two-line rows; Power sensor offers the SPAN circuit first with live watts.
+- [ ] 1.4: Wash a bin with machine-dry garments shows "Set drying on the washer: … (this washer can't take drying settings)".
+- [ ] 1.4: The Closet tab badge sits off the icon's corner, light and dark, selected and not.
 - [ ] 1.3: Pause washer / Resume on a running Samsung load with remote control on (the buttons only appear then; members too).
 - [ ] 1.3: Home → Clean (to put away) shows the same count as `sensor.laundry_hub_clean_to_put_away` (a member: their own count).
 - [ ] 1.3: "Tried — returning" on an unassigned purchase card asks "Whose was this?"; the card moves to that person's Tried & returned.

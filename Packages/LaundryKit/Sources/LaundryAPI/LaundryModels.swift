@@ -21,6 +21,8 @@ public struct CareSuggestion: Codable, Sendable, Hashable {
     public var asked: Bool
     /// 0.3.7: the bin before a phone tap answered it (what Undo puts back).
     public var undoBin: String?
+    /// 0.3.11: the phone tap that taught a rule (`care/undo_learned` takes it back).
+    public var learned: CareLearned?
 
     public init(washBin: String? = nil, dryType: String? = nil, confidence: Double? = nil, source: String? = nil,
                 reasons: [String] = [], label: String = "", asked: Bool = false, undoBin: String? = nil) {
@@ -35,7 +37,7 @@ public struct CareSuggestion: Codable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case washBin = "wash_bin", dryType = "dry_type", confidence, source, reasons, label, asked, undoBin = "undo_bin"
+        case washBin = "wash_bin", dryType = "dry_type", confidence, source, reasons, label, asked, undoBin = "undo_bin", learned
     }
 
     public init(from decoder: any Decoder) throws {
@@ -48,6 +50,7 @@ public struct CareSuggestion: Codable, Sendable, Hashable {
         label = c.lenient(.label, "")
         asked = c.lenient(.asked, false)
         undoBin = c.optional(.undoBin)
+        learned = c.optional(.learned)
     }
 
     /// The server's "sure" line: `accept_high` and "Accept" confirm at or above it.
@@ -73,6 +76,33 @@ public struct CareSuggestion: Codable, Sendable, Hashable {
         if let confidence { text += " · \(Int((confidence * 100).rounded()))% sure" }
         if source == "rule" { text += " · your rule" }
         return text
+    }
+}
+
+/// 0.3.11 `learned`: `{event_id, previous_bin, wash_bin, rule_id}` (tap results and the suggestion).
+public struct CareLearned: Codable, Sendable, Hashable {
+    public var eventID: String
+    public var previousBin: String?
+    public var washBin: String?
+    public var ruleID: String?
+
+    public init(eventID: String, previousBin: String? = nil, washBin: String? = nil, ruleID: String? = nil) {
+        self.eventID = eventID
+        self.previousBin = previousBin
+        self.washBin = washBin
+        self.ruleID = ruleID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case eventID = "event_id", previousBin = "previous_bin", washBin = "wash_bin", ruleID = "rule_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        eventID = try c.decode(String.self, forKey: .eventID)
+        previousBin = c.optional(.previousBin)
+        washBin = c.optional(.washBin)
+        ruleID = c.optional(.ruleID)
     }
 }
 
@@ -353,9 +383,15 @@ public struct MachineGroup: Codable, Sendable, Hashable {
     /// Members get "" (it names other people's garments).
     public var reason: String
     public var text: String
+    /// 0.3.13: a washer-dryer that can't take drying settings: set them by hand.
+    public var byHand: Bool
+    /// "Set drying on the washer: Low · Less dry · 60 min"
+    public var handText: String
 
     public init(count: Int = 0, garments: [LoadRef] = [], heat: String? = nil, dryness: String? = nil, minutes: Int? = nil,
-                label: String = "", reason: String = "", text: String = "") {
+                label: String = "", reason: String = "", text: String = "", byHand: Bool = false, handText: String = "") {
+        self.byHand = byHand
+        self.handText = handText
         self.count = count
         self.garments = garments
         self.heat = heat
@@ -366,7 +402,9 @@ public struct MachineGroup: Codable, Sendable, Hashable {
         self.text = text
     }
 
-    enum CodingKeys: String, CodingKey { case count, garments, heat, dryness, minutes, label, reason, text }
+    enum CodingKeys: String, CodingKey {
+        case count, garments, heat, dryness, minutes, label, reason, text, byHand = "by_hand", handText = "hand_text"
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -378,6 +416,8 @@ public struct MachineGroup: Codable, Sendable, Hashable {
         label = c.lenient(.label, "")
         reason = c.lenient(.reason, "")
         text = c.lenient(.text, "")
+        byHand = c.lenient(.byHand, false)
+        handText = c.lenient(.handText, "")
     }
 }
 
@@ -509,8 +549,16 @@ public struct LoadDry: Codable, Sendable, Hashable {
     public var minutes: Int?
     public var label: String?
     public var reason: String?
+    /// 0.3.13: drying is set on the washer by hand (`hand_text` says how).
+    public var byHand: Bool?
+    public var handText: String?
 
-    public init(heat: String? = nil, dryness: String? = nil, minutes: Int? = nil, label: String? = nil, reason: String? = nil) {
+    enum CodingKeys: String, CodingKey { case heat, dryness, minutes, label, reason, byHand = "by_hand", handText = "hand_text" }
+
+    public init(heat: String? = nil, dryness: String? = nil, minutes: Int? = nil, label: String? = nil, reason: String? = nil,
+                byHand: Bool? = nil, handText: String? = nil) {
+        self.byHand = byHand
+        self.handText = handText
         self.heat = heat
         self.dryness = dryness
         self.minutes = minutes
@@ -730,13 +778,28 @@ public struct WasherConfig: Codable, Sendable, Hashable {
     public var offlineText: String?
     /// Live washers and power sensors to re-detect with (admins, while fallen back).
     public var redetect: WasherRedetect?
+    /// 0.3.11: an admin may start this washer remotely now (always false for members).
+    public var remoteStartAllowed: Bool?
+    /// 0.3.10: power mode's quiet minutes and drying level.
+    public var powerQuietMinutes: Int?
+    public var powerDryWatts: Double?
+    /// 0.3.12: the picker's list while `mode` is power.
+    public var powerCandidates: [PowerCandidate]
+    /// 0.3.13 (linked): "14 of 19 roles filled · 5 not available on this washer".
+    public var rolesSummary: RolesSummary?
 
     public init(mode: String = "manual", deviceID: String? = nil, deviceName: String? = nil, profile: String? = nil,
                 profileName: String? = nil, statusOnly: Bool = false, roles: [String: String?] = [:], combo: Bool = false,
                 applySettings: Bool = true, remoteStart: Bool = false, powerEntity: String? = nil, powerThreshold: Double = 5,
                 roleLabels: [String: String] = [:], status: WasherStatus? = nil, canPause: Bool = false,
                 canResume: Bool = false, fallback: WasherFallback? = nil, offlineText: String? = nil,
-                redetect: WasherRedetect? = nil) {
+                redetect: WasherRedetect? = nil, remoteStartAllowed: Bool? = nil, powerQuietMinutes: Int? = nil,
+                powerDryWatts: Double? = nil, powerCandidates: [PowerCandidate] = [], rolesSummary: RolesSummary? = nil) {
+        self.remoteStartAllowed = remoteStartAllowed
+        self.powerQuietMinutes = powerQuietMinutes
+        self.powerDryWatts = powerDryWatts
+        self.powerCandidates = powerCandidates
+        self.rolesSummary = rolesSummary
         self.mode = mode
         self.deviceID = deviceID
         self.deviceName = deviceName
@@ -763,6 +826,8 @@ public struct WasherConfig: Codable, Sendable, Hashable {
         case statusOnly = "status_only", roles, combo, applySettings = "apply_settings", remoteStart = "remote_start"
         case powerEntity = "power_entity", powerThreshold = "power_threshold", roleLabels = "role_labels", status
         case canPause = "can_pause", canResume = "can_resume", fallback, offlineText = "offline_text", redetect
+        case remoteStartAllowed = "remote_start_allowed", powerQuietMinutes = "power_quiet_minutes"
+        case powerDryWatts = "power_dry_watts", powerCandidates = "power_candidates", rolesText = "roles_text"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -786,7 +851,43 @@ public struct WasherConfig: Codable, Sendable, Hashable {
         fallback = c.optional(.fallback)
         offlineText = c.optional(.offlineText)
         redetect = c.optional(.redetect)
+        remoteStartAllowed = c.optional(.remoteStartAllowed)
+        powerQuietMinutes = c.optional(.powerQuietMinutes)
+        powerDryWatts = c.optional(.powerDryWatts)
+        powerCandidates = c.lossy(.powerCandidates)
+        rolesSummary = c.contains(.rolesText) ? try? RolesSummary(from: decoder) : nil
     }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(mode, forKey: .mode)
+        try c.encodeIfPresent(deviceID, forKey: .deviceID)
+        try c.encodeIfPresent(deviceName, forKey: .deviceName)
+        try c.encodeIfPresent(profile, forKey: .profile)
+        try c.encodeIfPresent(profileName, forKey: .profileName)
+        try c.encode(statusOnly, forKey: .statusOnly)
+        try c.encode(roles, forKey: .roles)
+        try c.encode(combo, forKey: .combo)
+        try c.encode(applySettings, forKey: .applySettings)
+        try c.encode(remoteStart, forKey: .remoteStart)
+        try c.encodeIfPresent(powerEntity, forKey: .powerEntity)
+        try c.encode(powerThreshold, forKey: .powerThreshold)
+        try c.encode(roleLabels, forKey: .roleLabels)
+        try c.encodeIfPresent(status, forKey: .status)
+        try c.encode(canPause, forKey: .canPause)
+        try c.encode(canResume, forKey: .canResume)
+        try c.encodeIfPresent(fallback, forKey: .fallback)
+        try c.encodeIfPresent(offlineText, forKey: .offlineText)
+        try c.encodeIfPresent(redetect, forKey: .redetect)
+        try c.encodeIfPresent(remoteStartAllowed, forKey: .remoteStartAllowed)
+        try c.encodeIfPresent(powerQuietMinutes, forKey: .powerQuietMinutes)
+        try c.encodeIfPresent(powerDryWatts, forKey: .powerDryWatts)
+        try c.encode(powerCandidates, forKey: .powerCandidates)
+        try rolesSummary?.encode(to: encoder)
+    }
+
+    /// "14 of 19 roles filled · 1 calculated · 4 not available" (the panel's summary).
+    public var rolesLine: String? { rolesSummary?.line }
 
     /// The 19 roles in the server's order (appliance.py `ROLES`).
     public static let roleOrder = [
@@ -805,7 +906,13 @@ public struct WasherConfig: Codable, Sendable, Hashable {
     ]
 
     public func roleLabel(_ role: String) -> String { roleLabels[role] ?? Self.defaultRoleLabels[role] ?? role }
-    public func entity(for role: String) -> String? { roles[role] ?? nil }
+    public func entity(for role: String) -> String? { Self.entity(roles, role) }
+    /// A role's entity from a roles map (`[role: entity or null]`). Explicitly `String?`:
+    /// `(roles[r] ?? nil) != nil` can type-check as the double optional and be true.
+    public static func entity(_ roles: [String: String?], _ role: String) -> String? {
+        guard let value = roles[role] else { return nil }
+        return value
+    }
     public var isLinked: Bool { mode == "device" && deviceID != nil }
     /// The washer has no dryer heat/dryness entities (Heather's Samsung): the
     /// machine-dry choice is an instruction to set by hand.
@@ -817,6 +924,137 @@ public struct WasherConfig: Codable, Sendable, Hashable {
 
     /// settings.js member line: "Washer: manual · washer-dryer".
     public var memberLine: String { "Washer: \(mode)\(combo ? " · washer-dryer" : "")" }
+}
+
+/// 0.3.13 roles summary (top-level fields of `washer/detect` and a linked washer config).
+public struct RolesSummary: Codable, Sendable, Hashable {
+    public struct Derived: Codable, Sendable, Hashable {
+        public var role: String
+        public var from: String?
+        public var label: String
+        public var text: String
+        public init(role: String, from: String? = nil, label: String, text: String) {
+            self.role = role
+            self.from = from
+            self.label = label
+            self.text = text
+        }
+    }
+
+    public var rolesText: String
+    public var rolesFilled: Int
+    public var rolesTotal: Int
+    /// Role labels the washer doesn't expose.
+    public var rolesMissing: [String]
+    /// Roles calculated from another ("Calculated from Completion time").
+    public var rolesDerived: [Derived]
+
+    public init(rolesText: String = "", rolesFilled: Int = 0, rolesTotal: Int = 19, rolesMissing: [String] = [],
+                rolesDerived: [Derived] = []) {
+        self.rolesText = rolesText
+        self.rolesFilled = rolesFilled
+        self.rolesTotal = rolesTotal
+        self.rolesMissing = rolesMissing
+        self.rolesDerived = rolesDerived
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case rolesText = "roles_text", rolesFilled = "roles_filled", rolesTotal = "roles_total"
+        case rolesMissing = "roles_missing", rolesDerived = "roles_derived"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rolesText = c.lenient(.rolesText, "")
+        rolesFilled = c.lenient(.rolesFilled, 0)
+        rolesTotal = c.lenient(.rolesTotal, 19)
+        rolesMissing = c.lenient(.rolesMissing, [])
+        rolesDerived = c.lossy(.rolesDerived)
+    }
+
+    /// The panel's line: filled, calculated, not available.
+    public var line: String {
+        guard !rolesDerived.isEmpty else { return rolesText }
+        var parts = ["\(rolesFilled) of \(rolesTotal) roles filled", "\(rolesDerived.count) calculated"]
+        if !rolesMissing.isEmpty { parts.append("\(rolesMissing.count) not available") }
+        return parts.joined(separator: " · ")
+    }
+
+    public func derived(_ role: String) -> Derived? { rolesDerived.first { $0.role == role } }
+}
+
+/// `washer/power_candidates` / `data.washer.power_candidates` (0.3.12): live
+/// power sensors in W, SPAN first, then likely washer meters, then the rest.
+public struct PowerCandidate: Codable, Sendable, Hashable, Identifiable {
+    public var entityID: String
+    public var name: String
+    public var watts: Double?
+    /// span | likely | other
+    public var source: String
+    public var id: String { entityID }
+
+    public init(entityID: String, name: String, watts: Double? = nil, source: String = "other") {
+        self.entityID = entityID
+        self.name = name
+        self.watts = watts
+        self.source = source
+    }
+
+    enum CodingKeys: String, CodingKey { case entityID = "entity_id", name, watts, source, span, likely }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        entityID = try c.decode(String.self, forKey: .entityID)
+        name = c.lenient(.name, entityID)
+        watts = c.optional(.watts)
+        // 0.3.10–0.3.11 `washer/devices` power_sensors: `span` / `likely` flags instead of `source`.
+        let span: Bool = c.lenient(.span, false), likely: Bool = c.lenient(.likely, false)
+        source = c.optional(.source) ?? (span ? "span" : likely ? "likely" : "other")
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(entityID, forKey: .entityID)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(watts, forKey: .watts)
+        try c.encode(source, forKey: .source)
+    }
+
+    /// settings.js: "Laundry circuit · 412 W (sensor.span_laundry)".
+    public var label: String {
+        var text = name
+        if let watts { text += " · \(watts.formatted(.number.precision(.fractionLength(0...1)))) W" }
+        return text
+    }
+    public var isSpan: Bool { source == "span" }
+}
+
+/// `washer/devices` (0.3.12 / 0.3.13): candidates best first, the others, or why none.
+public struct WasherSearch: Codable, Sendable, Hashable {
+    public var devices: [WasherDevice]
+    public var others: [WasherDevice]
+    public var reason: String?
+    public var powerSensors: [PowerCandidate]
+
+    public init(devices: [WasherDevice] = [], others: [WasherDevice] = [], reason: String? = nil, powerSensors: [PowerCandidate] = []) {
+        self.devices = devices
+        self.others = others
+        self.reason = reason
+        self.powerSensors = powerSensors
+    }
+
+    enum CodingKeys: String, CodingKey { case devices, others, reason, powerSensors = "power_sensors" }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        devices = c.lossy(.devices)
+        others = c.lossy(.others)
+        reason = c.optional(.reason)
+        powerSensors = c.lossy(.powerSensors)
+    }
+
+    /// No candidate: "No washer found" with the reason and Use Manual mode.
+    public var isEmpty: Bool { devices.isEmpty }
 }
 
 /// `data.washer.fallback` (0.3.9): `{since, previous_mode, device_name, device_id}`.
@@ -887,23 +1125,66 @@ public struct WasherRedetect: Codable, Sendable, Hashable {
     public var isEmpty: Bool { devices.isEmpty && powerSensors.isEmpty }
 }
 
-/// `washer/devices`.
+/// A device in `washer/devices` (0.3.12+ adds integration, roles and combo; 0.3.13 candidate and best).
 public struct WasherDevice: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var name: String?
     public var manufacturer: String?
     public var model: String?
     public var profile: String?
+    public var integration: String?
+    public var rolesFilled: Int?
+    public var rolesTotal: Int?
+    public var combo: Bool
+    public var candidate: Bool
+    public var best: Bool
 
-    public init(id: String, name: String? = nil, manufacturer: String? = nil, model: String? = nil, profile: String? = nil) {
+    public init(id: String, name: String? = nil, manufacturer: String? = nil, model: String? = nil, profile: String? = nil,
+                integration: String? = nil, rolesFilled: Int? = nil, rolesTotal: Int? = nil, combo: Bool = false,
+                candidate: Bool = true, best: Bool = false) {
         self.id = id
         self.name = name
         self.manufacturer = manufacturer
         self.model = model
         self.profile = profile
+        self.integration = integration
+        self.rolesFilled = rolesFilled
+        self.rolesTotal = rolesTotal
+        self.combo = combo
+        self.candidate = candidate
+        self.best = best
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, manufacturer, model, profile, integration, rolesFilled = "roles_filled", rolesTotal = "roles_total"
+        case combo, candidate, best
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = c.optional(.name)
+        manufacturer = c.optional(.manufacturer)
+        model = c.optional(.model)
+        profile = c.optional(.profile)
+        integration = c.optional(.integration)
+        rolesFilled = c.optional(.rolesFilled)
+        rolesTotal = c.optional(.rolesTotal)
+        combo = c.lenient(.combo, false)
+        candidate = c.lenient(.candidate, true)
+        best = c.lenient(.best, false)
     }
 
     public var detail: String { [manufacturer, model].compactMap { $0 }.joined(separator: " ") }
+
+    /// settings.js: "SmartThings · 14 of 19 roles · washer-dryer".
+    public var searchLine: String {
+        var parts: [String] = []
+        if let integration, !integration.isEmpty { parts.append(integration) } else if !detail.isEmpty { parts.append(detail) }
+        if let rolesFilled, let rolesTotal { parts.append("\(rolesFilled) of \(rolesTotal) roles") }
+        if combo { parts.append("washer-dryer") }
+        return parts.joined(separator: " · ")
+    }
 }
 
 /// `washer/detect` (nothing saved).
@@ -934,9 +1215,12 @@ public struct WasherDetect: Codable, Sendable, Hashable {
     public var combo: Bool
     public var device: WasherDevice?
     public var entities: [Entity]
+    /// 0.3.13: filled / calculated / not available.
+    public var rolesSummary: RolesSummary?
 
     public init(profile: String? = nil, profileName: String? = nil, statusOnly: Bool = false, roles: [String: String?] = [:],
-                combo: Bool = false, device: WasherDevice? = nil, entities: [Entity] = []) {
+                combo: Bool = false, device: WasherDevice? = nil, entities: [Entity] = [], rolesSummary: RolesSummary? = nil) {
+        self.rolesSummary = rolesSummary
         self.profile = profile
         self.profileName = profileName
         self.statusOnly = statusOnly
@@ -948,6 +1232,7 @@ public struct WasherDetect: Codable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case profile, profileName = "profile_name", statusOnly = "status_only", roles, combo, device, entities
+        case rolesText = "roles_text"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -959,6 +1244,19 @@ public struct WasherDetect: Codable, Sendable, Hashable {
         combo = c.lenient(.combo, false)
         device = c.optional(.device)
         entities = c.lossy(.entities)
+        rolesSummary = c.contains(.rolesText) ? try? RolesSummary(from: decoder) : nil
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(profile, forKey: .profile)
+        try c.encodeIfPresent(profileName, forKey: .profileName)
+        try c.encode(statusOnly, forKey: .statusOnly)
+        try c.encode(roles, forKey: .roles)
+        try c.encode(combo, forKey: .combo)
+        try c.encodeIfPresent(device, forKey: .device)
+        try c.encode(entities, forKey: .entities)
+        try rolesSummary?.encode(to: encoder)
     }
 }
 

@@ -28,7 +28,7 @@ public struct LaundryCommand: Codable, Sendable, Hashable {
         "suggest/get", "stats/get", "tryon/list", "tryon/read_label", "import/preview", "import/screenshot",
         "garment/from_photos",
         // v0.3.7 / v0.3.8 reads
-        "care/rules", "load/plan", "washer/devices", "washer/detect",
+        "care/rules", "load/plan", "washer/devices", "washer/detect", "washer/power_candidates",
     ]
 
     /// Writes sent without `if_rev`: their effect doesn't depend on the record's other fields.

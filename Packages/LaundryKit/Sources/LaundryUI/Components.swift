@@ -11,9 +11,17 @@ public struct ZoneDot: View {
         self.size = size
     }
 
+    /// panel.css `.swatch.pale`: only white-ish swatches (luma > 225) get an outline.
+    public static func isPale(_ color: [Int]) -> Bool {
+        guard color.count >= 3 else { return true }
+        return 0.299 * Double(color[0]) + 0.587 * Double(color[1]) + 0.114 * Double(color[2]) > 225
+    }
+
     public var body: some View {
         Circle().fill(Color(rgb: color))
-            .overlay(Circle().strokeBorder(Color.primary.opacity(0.2), lineWidth: 1))
+            .overlay {
+                if Self.isPale(color) { Circle().strokeBorder(Hub.borderStrong, lineWidth: 1) }
+            }
             .frame(width: size, height: size)
             .accessibilityHidden(true)
     }

@@ -55,6 +55,16 @@ public enum Capability {
     public static let cleanToPutAway = "clean_to_put_away"
     /// v0.3.9: "Whose was this?" when a try-on comes from an unassigned card.
     public static let tryonAssign = "tryon_assign"
+    /// v0.3.10: `garment/assign_unowned`, washer/devices power sensors.
+    public static let assignUnowned = "assign_unowned"
+    /// v0.3.11: measure the drying draw (`washer/calibrate`).
+    public static let calibrateDrying = "calibrate_drying"
+    /// v0.3.11: `care/undo_learned` (phone-tap Undo also takes the rule back).
+    public static let careUndo = "care_undo"
+    /// v0.3.11: remote start only for an admin who confirms (`remote_start_allowed`).
+    public static let remoteStartAdmin = "remote_start_admin"
+    /// v0.3.12: `washer/power_candidates` (the power sensor picker).
+    public static let powerCandidates = "power_candidates"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -66,6 +76,9 @@ public enum Capability {
         case careSuggest: "0.3.7"
         case careFields, washSettings, washerLink, loads: "0.3.8"
         case washerPause, washerFallback, cleanToPutAway, tryonAssign: "0.3.9"
+        case assignUnowned: "0.3.10"
+        case calibrateDrying, careUndo, remoteStartAdmin: "0.3.11"
+        case powerCandidates: "0.3.12"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"

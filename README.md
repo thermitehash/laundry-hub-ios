@@ -52,6 +52,9 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
     splits the load by each garment's dry type, with the gentlest heat and what to take out before drying; a timer,
     a smart-plug power sensor or a linked washer (Settings → Washer). Start load always asks before a washer can start
     remotely. After a load, machine-dried garments show under "Clean (to put away)".
+  - **0.3.10–0.3.13 (app 1.4):** Settings → Washer laid out like the panel (Find washer with the best match, the
+    roles summary, mode chips, the power sensor picker, save on change); Undo after a phone tap also removes the
+    learned rule; remote start only after an admin confirms; drying the washer can't take shown as steps.
   - **0.3.9:** Pause washer / Resume when the washer allows it; "Washer not connected — settings shown as
     instructions" with the steps written out and Re-detect; the server's Clean (to put away) count; and "Whose was
     this?" when an unassigned purchase was tried and returned.
