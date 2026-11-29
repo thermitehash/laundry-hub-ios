@@ -159,4 +159,26 @@ struct AccountSyncTests {
         #expect(await h.server.commandLog.contains { $0.name == "data" })
         await h.stop()
     }
+
+    /// A `changes` reply can finish decoding after a newer write's result was
+    /// applied (seen as a flaky if_rev conflict in UntaggedTests under load).
+    /// The older copy must not replace the newer one.
+    @Test func lateChangesReplyNeverRollsARecordBack() async throws {
+        let h = try await Harness()
+        try await h.start()
+        var newer = try #require(h.store.garment("g1"))
+        let older = newer
+        newer.name = "Renamed"
+        newer.rev = (older.rev ?? 0) + 1
+        h.store.upsert(newer)
+        h.store.apply(Changes(rev: older.rev ?? 0, garments: [older]))
+        #expect(h.store.garment("g1")?.name == "Renamed" && h.store.garment("g1")?.rev == newer.rev)
+        // Same rev or newer still applies.
+        var next = newer
+        next.name = "Newer still"
+        next.rev = (newer.rev ?? 0) + 1
+        h.store.apply(Changes(rev: next.rev ?? 0, garments: [next]))
+        #expect(h.store.garment("g1")?.name == "Newer still")
+        await h.stop()
+    }
 }

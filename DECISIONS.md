@@ -434,10 +434,21 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
        `DecodeIssues.collect { … }` keeps a task-local tally, used by the test and by the sync engine's reads.
      - Also fixed while adding tests: the fake server ran out of stack (SIGBUS) on the cooperative pool's 512 KB
        threads; the fake actor now runs on its own executor with an 8 MB stack.
-     - A third one showed up in PR #7's CI: `UntaggedTests.attachMoveReplaceAndRemoveTags` timed out after a 13 s
-       process stall (visible as a gap in the log). Same cause, so the shared fix: the store harness's `until` and
-       the sign-in test's `wait` count only time the process was running (each 10 ms poll adds at most 50 ms), with a
-       wall-clock failsafe of at least 120 s for a real hang.
+     - Two more showed up in PR #7's CI and under a local full-CPU stress loop (`yes` on every core, the suite
+       12–15 times). Both were real app bugs:
+       - `UntaggedTests.attachMoveReplaceAndRemoveTags` (5 of 12 loaded runs). A `changes` reply requested before
+         a write could finish decoding after that write's result had been applied, and the store took the older
+         record (rev 6 over rev 7). The next queued edit then went out with a stale `if_rev`, conflicted, and was
+         dropped with a banner. This can happen on a slow phone too. Fix: the store never replaces a server record
+         with an older rev. Full loads start from empty, so a real server reset still goes through.
+         Regression test: `lateChangesReplyNeverRollsARecordBack`.
+       - `freshTapsAreSent` (1 of 12): `SyncEngine.stop()` and `start()` each launched a bare Task, `client.stop()`
+         and `client.start()`, which could run in either order and leave the client stopped. `start()` now waits
+         for the pending stop.
+       - After both fixes: 0 of 15 loaded runs failed.
+       - I first took the move failure for a CI stall, so the store harness's `until` and the sign-in `wait` now
+         count only time the process was running (each 10 ms poll adds at most 50 ms; failsafe 120 s or more). That
+         didn't fix it, but it's kept because the stalls are real.
 124. **Side-by-side screenshots.** The panel's 390×844 mobile screenshots (tag v0.3.13) are copied to
      `docs/screenshots/panel-mobile/`; the app's are taken on the iPhone 17e simulator (390×844 points) and placed next
      to each in `docs/screenshots/side-by-side/<name>-<light|dark>.png` (panel left, app right).

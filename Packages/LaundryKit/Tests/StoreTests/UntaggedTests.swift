@@ -48,22 +48,10 @@ struct UntaggedTests {
         // A tag on another garment needs an explicit move.
         await #expect(throws: HAError.self) { try await h.engine.call(.attachTag(scarf.id, uid: "04A1B2C3D4E5F6")) }
         h.engine.perform(.attachTag(scarf.id, uid: "04A1B2C3D4E5F6", move: true), label: "moving the tag")
-        do {
-            try await h.until("moved") {
-                h.store.garment(scarf.id)?.uids.contains("04A1B2C3D4E5F6") == true && h.store.outboxCount == 0
-            }
-        } catch {
-            // Flaky in CI only: say where it stuck.
-            let local = h.store.garment(scarf.id)
-            let remote = await h.server.garments[scarf.id]
-            let log = await h.server.commandLog.suffix(8).map { "\($0.name) \($0.params)" }
-            Issue.record("""
-                moved: local uids \(local?.uids ?? []) rev \(local?.rev ?? -1); server uids \(remote?.uids ?? []) \
-                rev \(remote?.rev ?? -1); outbox \(h.store.outbox.map { "\($0.label) attempts \($0.attempts)" }); \
-                banners \(h.store.banners.map(\.message)); connected \(h.engine.isConnected); log \(log)
-                """)
-            throw error
+        try await h.until("moved") {
+            h.store.garment(scarf.id)?.uids.contains("04A1B2C3D4E5F6") == true && h.store.outboxCount == 0
         }
+        #expect(h.store.banners.isEmpty, "no if_rev conflict from a late changes reply")
         try await h.until("cardigan lost it") { h.store.garment("g1")?.isTagged == false }
 
         // Replace: wait for the next unknown tap, which replaces the scarf's tags.

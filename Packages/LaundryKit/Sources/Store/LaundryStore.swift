@@ -386,7 +386,17 @@ public final class LaundryStore {
         row?.meta = try? JSONEncoder.laundry.encode(meta)
     }
 
+    /// A server record older than the one we hold is a late answer to an
+    /// earlier read (a `changes` reply can finish decoding after a newer write's
+    /// result has been applied): keep ours. Full loads start from empty, and a
+    /// real server reset always goes through one, so this never blocks a reset.
+    private static func isStale(_ incoming: Int?, _ existing: Int?) -> Bool {
+        guard let incoming, let existing else { return false }
+        return incoming < existing
+    }
+
     private func write(_ g: Garment) {
+        guard !Self.isStale(g.rev, server.garments[g.id]?.rev) else { return }
         // v0.3.4: drafts live in `meta.drafts` until kept; they never appear as garments.
         guard !g.isDraft else {
             if server.garments[g.id] != nil { delete(.garment, g.id) }
@@ -397,16 +407,19 @@ public final class LaundryStore {
     }
 
     private func write(_ z: Zone) {
+        guard !Self.isStale(z.rev, server.zones[z.id]?.rev) else { return }
         server.zones[z.id] = z
         writeRecord(.zone, z.id, z.rev, z)
     }
 
     private func write(_ t: UnknownTag) {
+        guard !Self.isStale(t.rev, server.unknownTags[t.uid]?.rev) else { return }
         server.unknownTags[t.uid] = t
         writeRecord(.unknownTag, t.uid, t.rev, t)
     }
 
     private func write(_ c: PurchaseCard) {
+        guard !Self.isStale(c.rev, server.cards[c.id]?.rev) else { return }
         server.cards[c.id] = c
         writeRecord(.purchaseCard, c.id, c.rev, c)
     }

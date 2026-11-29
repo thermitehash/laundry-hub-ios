@@ -99,6 +99,9 @@ public final class SyncEngine {
     /// feeds (the morning suggestion arrives this way).
     public static let feedsFullReadInterval: TimeInterval = 3 * 3600
 
+    /// The client stop that `stop()` started; `start()` waits for it.
+    private var clientStopping: Task<Void, Never>?
+
     public init(store: LaundryStore, client: LaundryClient, now: @escaping @Sendable () -> Date = { .now }) {
         self.store = store
         self.client = client
@@ -123,7 +126,13 @@ public final class SyncEngine {
             }
         })
         isSuspended = false
-        Task { await client.start() }
+        // A stop() just before must finish first: two bare Tasks could run in
+        // either order and leave the client stopped (seen under load in tests).
+        let stopping = clientStopping
+        Task {
+            await stopping?.value
+            await client.start()
+        }
     }
 
     public func stop() {
@@ -132,7 +141,8 @@ public final class SyncEngine {
         // The state listener is gone, so record the end state here.
         connection = .offline
         isListening = false
-        Task { await client.stop() }
+        let client = client
+        clientStopping = Task { await client.stop() }
     }
 
     /// App went to the background: close the socket cleanly instead of
