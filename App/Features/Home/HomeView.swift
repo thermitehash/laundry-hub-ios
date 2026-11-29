@@ -63,6 +63,8 @@ struct HomeView: View {
         // home.js order: Purchases, Missing, Today, the oldest fit question, retire, Still want this?
         PurchasesCard(cards: model.store.purchasesToReview(for: model.permissions))
         MissingCard(missing: garments.filter(\.missing), days: model.store.meta.missingAfterDays)
+        // v0.3.8: the load in progress, or "Wash a bin".
+        WashCard()
         TodayCard()
         let asking = garments.filter { $0.v3.fitQuestion != nil }
             .sorted { ($0.v3.fitQuestion?.askedAt ?? "") < ($1.v3.fitQuestion?.askedAt ?? "") }
@@ -92,6 +94,12 @@ struct HomeView: View {
             Tile(name: "Drying", items: drying, hint: "Nothing drying",
                  footnote: oldest.map { "Oldest: \(Format.ago($0))" }) {
                 model.router.drill(.location(.drying))
+            }
+            // v0.3.8: machine-dried by a load, waiting to be put away.
+            if model.permissions.hasLoads {
+                Tile(name: LocationKey.toPutAway.label, items: model.store.cleanToPutAway, hint: "Nothing to put away") {
+                    model.router.drill(.location(.toPutAway))
+                }
             }
         }
 

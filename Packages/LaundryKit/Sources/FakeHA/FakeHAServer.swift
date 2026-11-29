@@ -63,6 +63,12 @@ public actor FakeHAServer {
     var smartPreviews: [String: SmartPreview] = [:]
     var idCounterV3 = 0
     var pendingLink: (garmentID: String, replace: Bool, expires: Date, owner: String?, by: String?, token: String?)?
+    // v0.3.7 / v0.3.8 state (FakeHAServer+Laundry.swift)
+    var careRules: [FakeCareRule] = []
+    var zoneSettings: [String: [String: JSONValue]] = [:]
+    var washer = WasherConfig()
+    var washerDevices: [FakeWasherDevice] = [.samsung]
+    var loadRecord: FakeLoad?
     /// Each member's last unknown phone tap (they may attach only that tag).
     var lastPhoneUnknown: [String: String] = [:]
     let clock: @Sendable () -> Date
@@ -923,10 +929,11 @@ public actor FakeHAServer {
             meta.link = nil
         }
         decorateV3(&meta, for: user)
+        decorateLaundry(&meta, for: user)
         let snapshot = Snapshot(
             rev: rev, garments: visible,
-            washBins: zones.values.filter { $0.type == ZoneType.washBin }.sorted { $0.order < $1.order },
-            dryTypes: zones.values.filter { $0.type == ZoneType.dryType }.sorted { $0.order < $1.order },
+            washBins: zones.values.filter { $0.type == ZoneType.washBin }.sorted { $0.order < $1.order }.map(zoneView),
+            dryTypes: zones.values.filter { $0.type == ZoneType.dryType }.sorted { $0.order < $1.order }.map(zoneView),
             unknownTags: user.role == .admin ? unknownTags.values.sorted { ($0.lastSeen ?? "") > ($1.lastSeen ?? "") } : [],
             meta: meta
         )
@@ -939,7 +946,7 @@ public actor FakeHAServer {
         let changes = Changes(
             rev: rev,
             garments: garments.values.filter { ($0.rev ?? 0) > since && canSee($0, user) && !$0.isDraft }.map(view),
-            zones: zones.values.filter { ($0.rev ?? 0) > since },
+            zones: zones.values.filter { ($0.rev ?? 0) > since }.map(zoneView),
             unknownTags: isAdmin ? unknownTags.values.filter { ($0.rev ?? 0) > since } : [],
             purchaseCards: isAdmin ? cards.values.filter { ($0.rev ?? 0) > since }.map(signedCard)
                 : cards.values.filter { ($0.rev ?? 0) > since && capabilities.contains(Capability.purchaseAssign)
@@ -956,7 +963,13 @@ public actor FakeHAServer {
         for closet in Station.closets where !(garment.state == "put_away" && garment.location == closet) {
             actions.append(TapAction(id: "put_away:\(closet)"))
         }
-        if garment.state != "in_wash" { actions.append(TapAction(id: "in_wash:\(garment.washBin)")) }
+        // v0.3.7: while care is a suggestion, every bin is offered (the choice is the answer).
+        if garment.v3.careToConfirm, capabilities.contains(Capability.careSuggest) {
+            for bin in zones.values.filter({ $0.type == ZoneType.washBin }).sorted(by: { $0.order < $1.order })
+            where !(garment.state == "in_wash" && garment.washBin == bin.id) {
+                actions.append(TapAction(id: "in_wash:\(bin.id)"))
+            }
+        } else if garment.state != "in_wash" { actions.append(TapAction(id: "in_wash:\(garment.washBin)")) }
         if garment.state != "drying" { actions.append(TapAction(id: "drying:\(garment.dryType)")) }
         if capabilities.contains(Capability.wearTracking) {
             actions += [TapAction(id: "wore"), TapAction(id: "wearing"), TapAction(id: "out")]
@@ -993,7 +1006,10 @@ public actor FakeHAServer {
         case "in_wash":
             g.state = "in_wash"
             g.location = Station.laundry
-            if let target, zones[target]?.type == ZoneType.washBin { g.washBin = target }
+            if g.v3.careToConfirm, capabilities.contains(Capability.careSuggest) {
+                // v0.3.7: the first laundry tap answers (phone) or asks (station).
+                carePhoneTap(&g, chosenBin: station.hasPrefix("phone:") ? target : nil, previousBin: g.washBin)
+            } else if let target, zones[target]?.type == ZoneType.washBin { g.washBin = target }
             g.lastLaundryTap = HADate.string(clock())
             event = "in_wash"
         case "drying":

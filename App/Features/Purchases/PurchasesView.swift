@@ -188,7 +188,9 @@ struct PurchasesView: View {
             if !archived, canMatch {
                 Button { matching = card } label: { Label("Match", systemImage: "link") }.tint(Hub.accent)
             }
-            if !archived, permissions.canUseAddFlow {
+            if !archived, permissions.canNewGarmentFromCard(card) {
+                Button { Task { await model.newGarment(from: card) } } label: { Label("New garment", systemImage: "plus") }.tint(Hub.ok)
+            } else if !archived, permissions.canUseAddFlow {
                 Button { model.router.add(fromCard: card) } label: { Label("New garment", systemImage: "plus") }.tint(Hub.ok)
             }
             if !archived, permissions.canTryOnReturn(card) {
@@ -330,6 +332,9 @@ struct InboxCard: View {
                 Button("Tried — returning") { model.triedReturning(card) }
                     .buttonStyle(.small)
                     .accessibilityIdentifier("tried-returning-\(card.id)")
+            } else if !archived, permissions.hasTryons, permissions.isAdmin, card.owner == nil {
+                Text("Tried — returning: Assign it first").font(.footnote).foregroundStyle(Hub.muted)
+                    .accessibilityIdentifier("tryon-assign-first-\(card.id)")
             }
             if permissions.hasPurchaseAssign { ownerRow }
             if permissions.hasPurchaseGroups { groupRow }
@@ -503,7 +508,19 @@ struct PurchaseReview: View {
                 bigButton(card.unmatchedUnits > 1 ? "Match one (\(card.unmatchedUnits) left)" : "Match to a garment",
                           symbol: "link", prominent: true) { matching = card }
             }
-            if permissions.canUseAddFlow {
+            if permissions.canNewGarmentFromCard(card) {
+                // v0.3.7: no bin needed; Laundry Hub suggests care (toast with Change).
+                bigButton("New garment from this", symbol: "plus") {
+                    Task { await model.newGarment(from: card) }
+                    next()
+                }
+                .accessibilityIdentifier("review-new-garment")
+                bigButton("New garment · decide care later", symbol: "clock") {
+                    Task { await model.newGarment(from: card, care: .later) }
+                    next()
+                }
+                .accessibilityIdentifier("review-new-garment-later")
+            } else if permissions.canUseAddFlow {
                 bigButton("New garment from this", symbol: "plus") {
                     dismiss()
                     model.router.add(fromCard: card)
@@ -514,6 +531,12 @@ struct PurchaseReview: View {
                     model.triedReturning(card)
                     next()
                 }
+            } else if permissions.hasTryons, card.owner == nil, permissions.isAdmin {
+                // The server files a try-on under the card's person: assign it first.
+                Label("Tried — returning: Assign it first", systemImage: Hub.Icon.return)
+                    .font(.footnote).foregroundStyle(Hub.muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("tryon-assign-first")
             }
             if permissions.allows(.dismissPurchase(card.id), card: card) {
                 bigButton("Not clothing", symbol: "tshirt") {
@@ -603,7 +626,15 @@ struct MatchPicker: View {
             return words.allSatisfy { text.contains($0) }
         }
         List {
-            if model.permissions.canUseAddFlow {
+            if model.permissions.canNewGarmentFromCard(live) {
+                Button {
+                    dismiss()
+                    Task { await model.newGarment(from: live) }
+                    matched?()
+                } label: {
+                    Label("New garment from this", systemImage: "plus.circle")
+                }
+            } else if model.permissions.canUseAddFlow {
                 Button {
                     dismiss()
                     model.router.reviewingPurchases = false

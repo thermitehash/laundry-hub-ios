@@ -22,7 +22,7 @@ final class NotificationsController {
     private var replanTask: Task<Void, Never>?
     private let deliveredKey = "deliveredNotificationIDs"
     /// Prefixes this controller owns; anything else (e.g. the badge) is left alone.
-    private static let prefixes = ["fit|", "pile|", "sug|", "tryon|"]
+    private static let prefixes = ["fit|", "pile|", "sug|", "tryon|", "care|", "load|"]
 
     init() {}
 
@@ -44,6 +44,9 @@ final class NotificationsController {
             category(NotificationCategory.suggestion, NotificationCategory.suggestionActions),
             category(NotificationCategory.suggestionPlain, []),
             category(NotificationCategory.tryon, NotificationCategory.tryonActions),
+            category(NotificationCategory.care, NotificationCategory.careActions),
+            category(NotificationCategory.loadWash, NotificationCategory.loadWashActions),
+            category(NotificationCategory.loadDone, NotificationCategory.loadDoneActions),
         ]
     }
 
@@ -78,7 +81,10 @@ final class NotificationsController {
         return NotificationPlanner.plan(.init(
             garments: store.garments, owners: store.feedOwners, settings: store.meta.owners,
             suggestions: store.meta.suggestions, tryons: store.meta.tryons, permissions: store.permissions,
-            mode: model.settings.notificationMode, now: now
+            mode: model.settings.notificationMode, now: now,
+            zoneNames: Dictionary(uniqueKeysWithValues: (store.washBins + store.dryTypes).map { ($0.id, $0.name) }),
+            dryMethods: Dictionary(uniqueKeysWithValues: store.dryTypes.compactMap { z in z.drySettings.map { (z.id, $0.method) } }),
+            load: store.meta.load
         ))
     }
 
@@ -86,7 +92,7 @@ final class NotificationsController {
         let pending = await center.pendingNotificationRequests().map(\.identifier).filter(Self.isOurs)
         let wanted = Set(plan.map(\.id))
         // Scheduled ones are replaced every time (their text follows the data).
-        center.removePendingNotificationRequests(withIdentifiers: pending.filter { !wanted.contains($0) || $0.hasPrefix("pile|") || $0.hasPrefix("sug|") })
+        center.removePendingNotificationRequests(withIdentifiers: pending.filter { !wanted.contains($0) || $0.hasPrefix("pile|") || $0.hasPrefix("sug|") || $0.hasPrefix("load|") })
         var delivered = Set(UserDefaults.standard.stringArray(forKey: deliveredKey) ?? [])
         for item in plan {
             let content = UNMutableNotificationContent()
@@ -97,7 +103,10 @@ final class NotificationsController {
             content.sound = .default
             content.threadIdentifier = item.kind.rawValue
             let trigger: UNNotificationTrigger?
-            if let at = item.at {
+            if let date = item.fireDate {
+                // A load's moment: once, at that time.
+                trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, date.timeIntervalSinceNow), repeats: false)
+            } else if let at = item.at {
                 trigger = UNCalendarNotificationTrigger(dateMatching: at, repeats: false)
             } else {
                 // "Now" notifications are shown once per question / item.
@@ -152,6 +161,17 @@ final class NotificationsController {
         case "tryon.returned", "tryon.refunded":
             model.perform(.tryonUpdate(info["tryon_id"] ?? "", outcome: action == "tryon.returned" ? "returned" : "refunded"),
                           label: "updating a return")
+        case "care.yes":
+            model.perform(.careConfirm(garmentID), label: "care for \(name)")
+        case "care.change":
+            open(info)
+            return
+        case "load.wash", "load.done":
+            // Loads need the server: wait for the connection the launch started.
+            let deadline = Date().addingTimeInterval(8)
+            while model.engine?.isConnected != true, Date() < deadline { try? await Task.sleep(for: .milliseconds(300)) }
+            await model.loadDone(action == "load.wash" ? "wash" : "all")
+            return
         case UNNotificationDefaultActionIdentifier:
             open(info)
             return

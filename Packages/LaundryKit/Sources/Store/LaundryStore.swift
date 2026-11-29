@@ -275,6 +275,15 @@ public final class LaundryStore {
         recompute()
     }
 
+    /// v0.3.8 `zone/settings` answers with the zone (its settings and summary).
+    public func upsert(_ zone: Zone) {
+        var z = zone
+        if z.rev == nil { z.rev = server.zones[z.id]?.rev }
+        write(z)
+        save()
+        recompute()
+    }
+
     /// A tag that just got attached is no longer unknown.
     /// An attach session ended (cancelled or the tag arrived): drop the `data.link`
     /// copy so it doesn't come back as "Waiting for the tag…" until the next full load.
@@ -304,6 +313,20 @@ public final class LaundryStore {
     public func setStats(_ stats: WardrobeStats, for owner: String) { updateFeeds { $0.stats[owner] = stats } }
     public func setTryons(_ summary: TryonSummary, for owner: String) { updateFeeds { $0.tryons[owner] = summary } }
     public func setDrafts(_ drafts: [Garment]) { updateFeeds { $0.drafts = drafts } }
+    /// v0.3.7 care rules and v0.3.8 washer link / load (from `data`, or a command's answer).
+    public func setCareRules(_ rules: [CareRule]) { updateFeeds { $0.careRules = rules } }
+    public func setWasher(_ washer: WasherConfig) { updateFeeds { $0.washer = washer } }
+    public func setLoad(_ load: Load?) { updateFeeds { $0.load = load } }
+
+    /// "Care to confirm (N)": active garments whose care is still a suggestion.
+    public var careToConfirm: [Garment] {
+        garments.filter { $0.v3.careToConfirm && $0.isActive }
+    }
+
+    /// v0.3.8: clean after a load, not put away yet (put away at the laundry).
+    public var cleanToPutAway: [Garment] {
+        garments.filter { $0.isActive && $0.state == GarmentState.putAway.rawValue && $0.location == Station.laundry }
+    }
     public func setOwnerSettings(_ settings: OwnerSettings, for owner: String) {
         updateFeeds { $0.owners[owner] = settings }
     }

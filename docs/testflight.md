@@ -38,6 +38,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.1 (2) | 2026-11-28 | Items 1–6 (first-use fixes, untagged garments, Wore it), checked against server v0.2.8. Internal testing only. |
 | 1.1 (3) | 2026-11-28 | Add a garment gets Cancel and a discard prompt (nothing is saved before Save); Settings shows Home, Remote and the address in use, updated live. Internal testing only. |
 | 1.2 (4) | 2026-11-29 | Laundry Hub 0.3 features: wearing and the pile, fit check-ins, today's outfit with the forecast, still want this?, wardrobe stats, tried & returned, smart add, drafts and the "Add to Laundry Hub" share extension; design tokens from the server. Internal testing only. |
+| 1.3 (5) | | Care suggestions (Confirm care, the bulk screen, care rules), washer settings per bin and dry type, Wash a bin with the split by dry type, loads (manual timer, power sensor or a linked washer) and Settings → Washer. Internal testing only. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
 
@@ -83,3 +84,8 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - [ ] 1.2: Settings → Wear & fit reads and saves the person's settings (fit, child, scores, pile reminder, today's outfit).
 - [ ] 1.2: Notification buttons (fit answer, Back to closet, Wear this) work when the app was closed (iOS starts it in the background).
 - [ ] 1.2: Share a product page from Safari → Add to Laundry Hub → the preview → Add garment.
+- [ ] 1.3: Heather's Samsung: Settings → Washer → Find washer fills the roles; Start load puts Darks' settings on the idle washer (read-back on the load card); remote start only when turned on and the washer allows it.
+- [ ] 1.3: A phone tap into another bin on a "Confirm care" garment: "Got it: … goes in … from now on." and Undo.
+- [ ] 1.3: The first laundry tap's "… — right?" notification: Yes confirms, Change opens the garment (app closed too).
+- [ ] 1.3: A manual load's "take out before drying" notification at the wash-phase estimate, then Load done → Clean (to put away).
+- [ ] 1.3: After Dec 15 (SmartThings removed): the "Washer not connected" banner once v0.3.9 is installed, and Manual still works.

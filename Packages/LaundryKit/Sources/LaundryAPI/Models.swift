@@ -86,6 +86,8 @@ public enum LocationKey: String, Sendable, CaseIterable, Identifiable {
     case clean
     /// v0.3.0: out of the closet (wearing, or on the pile).
     case wearing
+    /// v0.3.8: machine-dried by a load: clean, at the laundry, not put away yet.
+    case toPutAway = "laundry"
     public var id: String { rawValue }
 
     public var label: String {
@@ -98,6 +100,7 @@ public enum LocationKey: String, Sendable, CaseIterable, Identifiable {
         case .missing: "Missing"
         case .clean: "Clean"
         case .wearing: "Out"
+        case .toPutAway: "Clean (to put away)"
         }
     }
 
@@ -561,9 +564,16 @@ public struct Zone: Codable, Sendable, Hashable, Identifiable {
     public var order: Int
     public var usage: Int
     public var rev: Int?
+    /// v0.3.8: washer settings (bins) or dryer settings (dry types), raw so
+    /// both kinds fit; `washSettings` / `drySettings` read them.
+    public var settings: JSONValue?
+    /// v0.3.8: one line, "Normal · Cold · Medium spin" or "Hang on a hanger…".
+    public var summary: String?
 
     public init(id: String, type: String, name: String, color: [Int], lightEntity: String? = nil,
-                order: Int = 0, usage: Int = 0, rev: Int? = nil) {
+                order: Int = 0, usage: Int = 0, rev: Int? = nil, settings: JSONValue? = nil, summary: String? = nil) {
+        self.settings = settings
+        self.summary = summary
         self.id = id
         self.type = type
         self.name = name
@@ -575,8 +585,11 @@ public struct Zone: Codable, Sendable, Hashable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, type, name, color, lightEntity = "light_entity", order, usage, rev
+        case id, type, name, color, lightEntity = "light_entity", order, usage, rev, settings, summary
     }
+
+    public var washSettings: WashSettings? { settings.flatMap { try? $0.decode(WashSettings.self) } }
+    public var drySettings: DrySettings? { settings.flatMap { try? $0.decode(DrySettings.self) } }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -588,6 +601,8 @@ public struct Zone: Codable, Sendable, Hashable, Identifiable {
         order = c.lenient(.order, 0)
         usage = c.lenient(.usage, 0)
         rev = c.optional(.rev)
+        settings = c.optional(.settings)
+        summary = c.optional(.summary)
     }
 }
 

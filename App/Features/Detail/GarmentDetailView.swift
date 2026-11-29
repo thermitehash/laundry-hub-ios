@@ -28,6 +28,8 @@ struct GarmentDetailView: View {
             VStack(alignment: .leading, spacing: Hub.Space.s4) {
                 carousel(g)
                 header(g)
+                // v0.3.7: "Darks · Hang rod — right?" while care is a suggestion.
+                CareCard(garment: g)
                 // components.md "Garment page section order".
                 GarmentQuickActions(garment: g)
                 actions(g)
@@ -147,11 +149,12 @@ struct GarmentDetailView: View {
             let zone = g.garmentState == .inWash ? model.store.zoneName(g.washBin) : g.garmentState == .drying ? model.store.zoneName(g.dryType) : nil
             StateChip(g, zoneName: zone)
             HStack(spacing: 16) {
+                let done = g.v3.careDone
                 if let bin = model.store.zone(g.washBin) {
-                    Label { Text(bin.name) } icon: { ZoneDot(bin.color, size: 12) }
+                    Label { Text(bin.name + (done.washBin ? "" : " (suggested)")) } icon: { ZoneDot(bin.color, size: 12) }
                 }
                 if let dry = model.store.zone(g.dryType) {
-                    Label(dry.name, systemImage: "wind")
+                    Label(dry.name + (done.dryType ? "" : " (suggested)"), systemImage: "wind")
                 }
                 if g.owner != nil { Label(model.store.personName(g.owner), systemImage: "person") }
             }

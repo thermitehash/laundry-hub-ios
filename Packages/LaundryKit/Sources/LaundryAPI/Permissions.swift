@@ -33,7 +33,13 @@ public enum Policy: String, Sendable {
         // v0.3: per-person reads and writes (members: their own person, filtered by the server).
         case "fit/pause", "owner/settings", "suggest/get", "suggest/respond", "stats/get", "tryon/list",
              "tryon/update", "tryon/delete", "tryon/add", "tryon/read_label", "import/preview", "import/screenshot",
-             "garment/from_photos", "import/save", "garment/drafts": .read
+             "garment/from_photos", "import/save", "garment/drafts",
+             // v0.3.7 / v0.3.8: the bulk care screen (own garments only), rules and load plans.
+             "care/bulk_confirm", "care/rules", "load/plan": .read
+        // v0.3.7: confirm or re-suggest care on their own garments.
+        case "care/confirm", "care/suggest": .own
+        // v0.3.8: anyone may run a load (members see only their own garments in it).
+        case "load/start", "load/done", "load/cancel": .tap
         // v0.2.6 "purchase" policy: members match and dismiss cards assigned to them.
         case "purchases/match", "purchases/dismiss", "tryon/from_card", "purchases/new_garment": .assigned
         default: .admin
@@ -208,6 +214,30 @@ public struct Permissions: Sendable, Hashable {
     }
     public func canRefreshFromLink(_ garment: Garment) -> Bool {
         hasSmartAdd && garment.purchase?.productURL != nil && allows(.refreshFromLink(garment.id), garment: garment)
+    }
+
+    // MARK: v0.3.7 care, v0.3.8 settings, washer and loads
+
+    public var hasCareSuggest: Bool { has(Capability.careSuggest) }
+    /// Wash bin and dry type confirmed one at a time (0.3.8).
+    public var hasCareFields: Bool { has(Capability.careFields) }
+    public var hasWashSettings: Bool { has(Capability.washSettings) }
+    public var hasWasherLink: Bool { has(Capability.washerLink) }
+    public var hasLoads: Bool { has(Capability.loads) }
+    /// 0.3.9 (guessed): pause and resume a linked washer.
+    public var hasWasherPause: Bool { has(Capability.washerPause) }
+
+    public func canConfirmCare(_ garment: Garment) -> Bool {
+        hasCareSuggest && garment.v3.careToConfirm && allows(.careConfirm(garment.id), garment: garment)
+    }
+    /// Deleting a care rule is the admin's job.
+    public var canDeleteCareRules: Bool { hasCareSuggest && isAdmin }
+    public var canEditZoneSettings: Bool { hasWashSettings && isAdmin }
+    public var canSetUpWasher: Bool { hasWasherLink && isAdmin }
+    public var canRunLoads: Bool { hasLoads && allows(.loadStart("")) }
+    /// "New garment from this" without the Add flow (the server suggests care).
+    public func canNewGarmentFromCard(_ card: PurchaseCard) -> Bool {
+        hasCareSuggest && allows(.newGarmentFromCard(card.id), card: card)
     }
 
     /// Smart add makes untagged garments: admins, or members with an owner.

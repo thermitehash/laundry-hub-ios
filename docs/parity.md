@@ -4,7 +4,7 @@ The app and the Home Assistant panel follow one design spec: the server's
 [`design/tokens.json`](../design/tokens.json) and
 [`design/components.md`](../design/components.md), copied here from
 thermitehash/ha-laundry-hub at the tag in [`design/UPSTREAM`](../design/UPSTREAM)
-(v0.3.4). The panel's own notes are in its `docs/parity.md`.
+(v0.3.8; unchanged since v0.3.4). The panel's own notes are in its `docs/parity.md`.
 
 ## Design tokens
 
@@ -39,6 +39,13 @@ text, outfit notes and listings. Examples:
 - Refresh from link
 - Drafts to review
 - Waiting for a tap (name)…
+- Confirm care · Care to confirm · Accept all suggestions · All care confirmed
+- Darks · Hang rod — right? with Yes / Change / Decide later, and Right per field
+- New garment · decide care later
+- Wash a bin · Start load · Wash done · Load done · Dry in machine · Take out before drying
+- Timer / Power sensor / Following the washer · washer-dryer
+- How loads are followed · Put the bin's settings on the washer · Start it remotely when allowed
+- Care rules
 
 ## Screenshots
 
@@ -65,9 +72,16 @@ suffix.
 | `31-fit-question` | The fit question | v0.3.0 |
 | `32-still-want` | Still want this? | v0.3.1 |
 | `33-tried-returned` | Tried & returned | v0.3.2 |
+| `34-care-confirm` | Care to confirm (the bulk screen) | v0.3.7, app only |
+| `35-care-question` | Garment page: "Colors · Hang rod — right?" | v0.3.7, app only |
+| `36-wash-bin` | Wash a bin: settings and the split by dry type | v0.3.8, app only |
+| `37-load` | The load on Home | v0.3.8, app only |
+| `38-washer-settings` | Settings → Washer | v0.3.8, app only |
 
-27–33 come from `UITests/V3UITests.swift` in light and dark, on the demo
-household with `-demoV3` scenarios.
+27–33 come from `UITests/V3UITests.swift` and 34–38 from `UITests/LaundryUITests.swift`, in
+light and dark, on the demo household with `-demoV3` scenarios. The panel has no shots of its
+own for 34–38 (it shows them inside 1-home, 4-settings and 5-detail), so they use the next
+free numbers.
 
 ## Intentional differences
 
@@ -116,3 +130,11 @@ household with `-demoV3` scenarios.
   panel's sheets cover its tab bar.
 - **"Store" in Still want this?** The button reads "Store" as in the panel. Its
   VoiceOver hint says "Store for the season".
+- **Wash a bin is its own screen.** The panel expands the plan inside the Home card; the app
+  pushes a screen from the bin chip, with Start load at the bottom.
+- **Start load asks first with a linked washer.** The panel starts at once; the app confirms,
+  because the washer may start remotely.
+- **Washer settings and dry types are edited in the app** (admins), with Save only when
+  something changed. The panel does the same in its Settings.
+- **The phone-tap Undo is a toast,** not a notification: the tap happens in the app.
+

@@ -10,9 +10,12 @@ import LaundryAPI
 extension SyncEngine {
     /// A full read on this connect, so the latest suggestion and stats come along.
     func needsFeedsReload(_ info: APIInfo) -> Bool {
-        guard info.capabilities.contains(Capability.suggestions) || info.capabilities.contains(Capability.tryons) else {
+        let feeds = [Capability.suggestions, Capability.tryons, Capability.loads]
+        guard feeds.contains(where: info.capabilities.contains) else {
             return false
         }
+        // A load was running when the app last saw it: where is it now?
+        if info.capabilities.contains(Capability.loads), store.meta.load?.isRunning == true { return true }
         guard let last = lastFullReadAt else { return true }
         return Date().timeIntervalSince(last) > Self.feedsFullReadInterval
     }
@@ -29,7 +32,8 @@ extension SyncEngine {
     }
 
     static func hasFeeds(_ info: APIInfo) -> Bool {
-        [Capability.suggestions, Capability.tryons, Capability.smartAdd, Capability.fit, Capability.wearTracking]
+        [Capability.suggestions, Capability.tryons, Capability.smartAdd, Capability.fit, Capability.wearTracking,
+         Capability.careSuggest]
             .contains(where: info.capabilities.contains)
     }
 
@@ -59,6 +63,24 @@ extension SyncEngine {
             }
         }
         if p.canSmartAdd { await refreshDrafts() }
+        if p.hasCareSuggest, let result = try? await call(.careRules) {
+            applyFeedResult(result, of: .careRules)
+        }
+    }
+
+    /// v0.3.8: `changes` doesn't carry the load or the washer, and there's no
+    /// read for them but `data`. While a load runs (or just after a load
+    /// command), a `changed` event re-reads the snapshot, at most every 20 s.
+    func scheduleLoadRefresh(force: Bool = false) {
+        guard store.permissions.hasLoads else { return }
+        guard force || store.meta.load?.isRunning == true else { return }
+        if !force, let last = lastFullReadAt, Date().timeIntervalSince(last) < 20 { return }
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            try? await self?.fullRead()
+        }
     }
 
     public func refreshDrafts() async {
@@ -98,6 +120,23 @@ extension SyncEngine {
                 settings.fitPausedUntil = result["paused_until"]?.stringValue
                 store.setOwnerSettings(settings, for: who)
             }
+        case "care/rules", "care/rule_delete":
+            if let list = result["rules"]?.arrayValue { store.setCareRules(list.compactMap { try? $0.decode(CareRule.self) }) }
+        case "care/confirm":
+            // A correction teaches a rule: read the list again.
+            if result["rule"]?.objectValue != nil {
+                Task { if let rules = try? await self.call(.careRules) { self.applyFeedResult(rules, of: .careRules) } }
+            }
+        case "care/bulk_confirm":
+            Task { await self.syncChanges() }
+        case "load/start", "load/done", "load/cancel", "load/pause", "load/resume":
+            if result["load"] != nil { store.setLoad(try? result["load"]?.decode(Load.self)) }
+            // Garment states changed (drying, clean): fetch them.
+            Task { await self.syncChanges() }
+        case "washer/config":
+            if let washer = try? result.decode(WasherConfig.self) { store.setWasher(washer) }
+        case "zone/settings":
+            if let zone = try? result.decode(Zone.self) { store.upsert(zone) }
         case "tryon/from_card", "garment/returned", "tryon/update", "tryon/delete", "tryon/add":
             // The list and totals change: read them again.
             Task { await self.refreshFeeds(force: true) }

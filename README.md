@@ -45,6 +45,13 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
   - **Tried & returned:** with size notes and "Tried on in store".
   - **Easiest adding:** "Add to Laundry Hub" in the share sheet, "Use link from clipboard?", a screenshot fallback,
     photo-first add, up to 20 photos as drafts, and the store page's styling and related items.
+  - **Care suggestions** (0.3.7): new garments get a suggested wash bin and dry type, never a blocker. A "Confirm
+    care" badge, a "Care to confirm" screen with "Accept all suggestions", "Darks · Hang rod — right?" on the garment
+    page and when it first reaches the laundry, and Settings → Care rules.
+  - **Washer settings and loads** (0.3.8): washer settings per bin and dryer settings per dry type; "Wash a bin"
+    splits the load by each garment's dry type, with the gentlest heat and what to take out before drying; a timer,
+    a smart-plug power sensor or a linked washer (Settings → Washer). Start load always asks before a washer can start
+    remotely. After a load, machine-dried garments show under "Clean (to put away)".
 - **Compatibility:** if Home Assistant's Laundry Hub is newer than the app understands, or too old for it, a full
   screen says which one to update (Retry checks again). Unknown responses never crash the app.
 - **Diagnostics:** Settings → Sync shows server, user, revisions, last sync and last error, with **Reset local

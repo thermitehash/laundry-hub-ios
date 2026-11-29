@@ -37,6 +37,18 @@ public enum Capability {
     public static let tryons = "tryons"
     /// v0.3.4: link, screenshot and photo-first adding, drafts.
     public static let smartAdd = "smart_add"
+    /// v0.3.7: suggested wash bin / dry type, confirmed later.
+    public static let careSuggest = "care_suggest"
+    /// v0.3.8: care fields confirmed one at a time.
+    public static let careFields = "care_fields"
+    /// v0.3.8: washer settings per bin, dryer settings per dry type.
+    public static let washSettings = "wash_settings"
+    /// v0.3.8: the washer link (Settings → Washer).
+    public static let washerLink = "washer_link"
+    /// v0.3.8: "Wash a bin", loads split by dry type.
+    public static let loads = "loads"
+    /// v0.3.9 (guessed name): "Pause washer" / "Resume" on a linked washer.
+    public static let washerPause = "washer_pause"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -45,6 +57,9 @@ public enum Capability {
         case suggestions, donateSell: "0.3.1"
         case tryons: "0.3.2"
         case smartAdd: "0.3.4"
+        case careSuggest: "0.3.7"
+        case careFields, washSettings, washerLink, loads: "0.3.8"
+        case washerPause: "0.3.9"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"
@@ -184,6 +199,11 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     public var drafts: [Garment] = []
     /// v0.3.6: the weather entity suggestions use, and its forecast types.
     public var weather: WeatherSource?
+    /// v0.3.7: learned care rules (household-wide).
+    public var careRules: [CareRule] = []
+    /// v0.3.8: the washer link (members: mode, combo, status, profile name) and the load.
+    public var washer: WasherConfig?
+    public var load: Load?
 
     public init(
         stations: [String] = Station.all, lastUnknown: JSONValue? = nil, missingAfterDays: Int = 14,
@@ -208,6 +228,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         case stations, lastUnknown = "last_unknown", missingAfterDays = "missing_after_days"
         case entryID = "entry_id", version, stationHealth = "station_health", owners, wardrobe, taxonomy
         case purchases, persons, role, link, suggestions, stats, tryons, drafts, weather
+        case careRules = "care_rules", washer, load
     }
 
     public init(from decoder: any Decoder) throws {
@@ -230,6 +251,9 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         tryons = Self.lossyMap(c, .tryons)
         drafts = c.lossy(.drafts)
         weather = c.optional(.weather)
+        careRules = c.lossy(.careRules)
+        washer = c.optional(.washer)
+        load = c.optional(.load)
     }
 
     /// A per-person map where one malformed entry is skipped.

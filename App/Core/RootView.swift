@@ -122,6 +122,11 @@ extension View {
     func garmentDestinations() -> some View {
         navigationDestination(for: GarmentRoute.self) { GarmentDetailView(garmentID: $0.id) }
             .navigationDestination(for: PurchasesRoute.self) { _ in PurchasesView() }
+            // v0.3.7 / v0.3.8
+            .navigationDestination(for: WashBinRoute.self) { WashBinView(bin: $0.bin) }
+            .navigationDestination(for: CareConfirmRoute.self) { _ in CareConfirmView() }
+            .navigationDestination(for: ZoneSettingsRoute.self) { ZoneSettingsView(zoneID: $0.zone) }
+            .navigationDestination(for: WasherRoute.self) { _ in WasherSettingsView() }
     }
 }
 

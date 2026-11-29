@@ -319,3 +319,41 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
 95. **Dark screenshots are dark now.** The `-UIUserInterfaceStyle dark` launch argument never reached SwiftUI, so every
     earlier "-dark" screenshot was really light. The app reads the same default and applies `preferredColorScheme`
     (only when the argument is passed; otherwise it follows the system). All screenshots were regenerated on iPhone 17.
+
+## 1.3: care suggestions, washer settings and loads (server v0.3.7–v0.3.9)
+
+96. **Built against the released tags v0.3.7 and v0.3.8** (`docs/app-api.md`, `care.py`, `laundry.py`). v0.3.9 isn't
+    published (no tag, branch or PR), so its four features are gated on guessed fields that are shown only when the
+    server sends them: capability `washer_pause` with `load/pause` / `load/resume`, `status.remote_control`,
+    `status.paused`, and `data.washer.connected: false` for the washer-gone fallback. They are listed in
+    docs/server-contract-v0.3.md for checking against the real release.
+97. **"New garment from this" calls `purchases/new_garment` when the server has `care_suggest`** (it never needs a bin
+    any more). This replaces decision 88 on 0.3.7+ servers: the toast reads "Name added · Darks · Hang rod (suggested)"
+    with Change, as in the panel. Review mode adds "New garment · decide care later". Older servers still open Add.
+98. **Confirming care goes through the outbox without `if_rev`.** It sets only the fields it names, so a tap or edit in
+    between can't conflict with it, and it works offline. The garment shows the confirmed fields at once.
+99. **Wash bin and dry type are confirmed separately when the server has `care_fields`** ("Right" next to each). On 0.3.7
+    a single "Right" isn't offered; Yes confirms both.
+100. **Undo after a phone tap answers the wash bin** sends `care/confirm` with the previous bin, wash bin only. The
+     server's own Undo is a notification action (`LH_CARE|<id>|undo`) the app can't send, and it also forgets the rule
+     it just learned. A command for it is on the server wishlist. The rule stays until an admin deletes it.
+101. **Loads, plans and the washer read live.** `changes` carries neither `data.load` nor `data.washer`, and nothing
+     reads them except `data`. So while a load runs, a `changed` event re-reads the snapshot, at most every 20 s, and a
+     connect re-reads it when the last known load was still running. The 3-hour cap stays for everything else.
+102. **Nothing starts a washer without a tap and a confirmation.** In linked mode, Start load always asks: admins see
+     "Start the washer now?" when remote start is on; members are told an admin may have turned remote start on (the
+     server's `load/start` is open to members and starts the washer when remote start is on; a server note). Manual
+     mode only starts the server's timer, so it doesn't ask. Pause / Resume (0.3.9) are admin-only and need a linked
+     washer with remote control on.
+103. **The machine-dry choice is an instruction when the washer has no dryer heat or dryness role** (Heather's Samsung,
+     and any washer while manual or disconnected): "Set the dryer by hand: Low, Normal dry".
+104. **"Clean (to put away)" is a Home tile from the garments themselves** (`put_away` with location `laundry`, what a
+     load leaves behind), shown whenever the server has `loads`. It matches the v0.3.9 sensor's meaning without
+     needing to read HA sensors. Untagged garments have no location, so they show as Clean as before.
+105. **App screenshots 34–38** (care to confirm, the care question, Wash a bin, the load, Settings → Washer) have no
+     panel counterpart: the panel shows these inside 1-home, 4-settings and 5-detail, which were regenerated too.
+106. **1.3 is build 5, not 1.** Builds keep counting up across versions (decision 90, accepted), because a future
+     `min_client` raised to cover 1.2 (4) would otherwise refuse 1.3 (1). Easy to change before the upload if you
+     want 1.3 (1).
+107. **"Tried — returning" on an unassigned card shows "Assign it first"** to admins instead of the button. A "Whose
+     was this?" picker waits for the queued server fix and its capability.

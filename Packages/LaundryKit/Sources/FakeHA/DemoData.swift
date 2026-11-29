@@ -21,6 +21,7 @@ public enum DemoData {
         Zone(id: "dry_dryer", type: ZoneType.dryType, name: "Dryer", color: [255, 120, 0], order: 0),
         Zone(id: "dry_hang", type: ZoneType.dryType, name: "Hang rod", color: [0, 200, 255], order: 1),
         Zone(id: "dry_flat", type: ZoneType.dryType, name: "Lay flat", color: [120, 255, 120], order: 2),
+        Zone(id: "dry_low", type: ZoneType.dryType, name: "Dryer low", color: [255, 200, 120], order: 3),
     ]
 
     struct Item {
@@ -207,8 +208,8 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
-        // The demo shows everything the app can do, v0.3.4 features included.
-        await server.setIntegrationVersion("0.3.4")
+        // The demo shows everything the app can do, v0.3.8 features included.
+        await server.setIntegrationVersion("0.3.8")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities(capabilities)
@@ -216,12 +217,13 @@ public enum DemoData {
         return server
     }
 
-    /// Every capability Laundry Hub 0.3.4 lists with the wardrobe and purchases on.
+    /// Every capability Laundry Hub 0.3.8 lists with the wardrobe and purchases on.
     public static let capabilities = [
         Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport, Capability.aiDescribe,
         Capability.purchases, Capability.memberEnroll, Capability.purchaseGroups, Capability.purchaseAssign,
         Capability.untaggedGarments, Capability.wearLog, Capability.wearTracking, Capability.fit, Capability.suggestions,
-        Capability.donateSell, Capability.tryons, Capability.smartAdd,
+        Capability.donateSell, Capability.tryons, Capability.smartAdd, Capability.careSuggest, Capability.careFields,
+        Capability.washSettings, Capability.washerLink, Capability.loads,
     ]
 
     /// v0.3 data every demo has: wears, cost per wear, a sold scarf, and two returns.
@@ -295,6 +297,51 @@ public enum DemoData {
                     g.v3.listing = Listing(title: "Rain shell, size M", text: "Lightweight, packable rain shell. Worn a handful of times.",
                                            price: 25, currency: "USD", method: "local")
                 }
+            case "care":
+                // v0.3.7: three garments whose care is still a suggestion; one already in the wash.
+                await server.markCareToConfirm("g16", washBin: "bin_colors", dryType: "dry_hang", confidence: 0.82, source: "ai",
+                                               reasons: ["tan", "cotton"])
+                await server.markCareToConfirm("g12", washBin: "bin_delicates", dryType: "dry_flat", confidence: 0.6,
+                                               reasons: ["wool", "care label"])
+                await server.markCareToConfirm("g17", washBin: "bin_delicates", dryType: "dry_flat", confidence: 0.9, source: "rule",
+                                               reasons: ["your care rule"])
+                await server.seedCareRule(FakeCareRule(id: "rule1", key: .init(color: "red", material: "cotton", kind: "top"),
+                                                       washBin: "bin_reds", dryType: "dry_hang", uses: 3, example: "Red tee"))
+            case "load":
+                // v0.3.8: Darks holds a mix: hang, lay flat, the dryer and the low dryer.
+                for id in ["g5", "g14"] {
+                    await server.externalEdit(id) { g in
+                        g.state = GarmentState.inWash.rawValue
+                        g.location = Station.laundry
+                        g.washBin = "bin_darks"
+                    }
+                }
+                await server.externalEdit("g14") { g in g.dryType = "dry_low" }
+                await server.setWasher { w in w.combo = true }
+            case "loadRunning":
+                await applyScenario(["load"], to: server, now: now)
+                _ = try? await server.handle(.loadStart("bin_darks"), user: .init(token: "demo", role: .admin, name: "Alex"))
+            case "washer":
+                // Heather's Samsung washer-dryer, linked, remote start allowed.
+                await server.setWasher { w in
+                    let samsung = FakeWasherDevice.samsung
+                    w.mode = "device"
+                    w.deviceID = samsung.device.id
+                    w.deviceName = samsung.device.name
+                    w.profile = samsung.detect.profile
+                    w.profileName = samsung.detect.profileName
+                    w.roles = samsung.detect.roles
+                    w.combo = true
+                    w.remoteStart = true
+                    w.status = WasherStatus(running: false, phase: "idle", job: "none", remoteControl: true)
+                }
+            case "v039":
+                // v0.3.9 (in progress, guessed names): pause/resume and the washer-gone fallback.
+                await server.setIntegrationVersion("0.3.9")
+                await server.setCapabilities(capabilities + [Capability.washerPause])
+            case "washerGone":
+                await applyScenario(["washer", "v039"], to: server, now: now)
+                await server.washerDisappeared()
             default: break
             }
         }

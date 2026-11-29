@@ -217,6 +217,8 @@ struct ServerFeaturesSection: View {
         ("Wearing and the pile", Capability.wearTracking), ("Fit check-ins", Capability.fit),
         ("Today's outfit and stats", Capability.suggestions), ("Still want this?", Capability.donateSell),
         ("Tried & returned", Capability.tryons), ("Adding from a link or photos", Capability.smartAdd),
+        ("Care suggestions", Capability.careSuggest), ("Washer settings per bin", Capability.washSettings),
+        ("Wash a bin and loads", Capability.loads), ("Linked washer", Capability.washerLink),
     ]
 
     var body: some View {

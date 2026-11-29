@@ -12,6 +12,7 @@ struct GarmentCard: View {
         if let out = garment.outLabel { return out }  // v0.3.0: "Wearing" / "Out"
         if !garment.isActive, let life = Lifecycle(rawValue: garment.lifecycle) { return life.label }
         if garment.locationKey == .clean { return "Clean" }  // untagged, put away
+        if garment.locationKey == .toPutAway { return LocationKey.toPutAway.label }  // v0.3.8: after a load
         return garment.garmentState == .putAway ? Station.label(garment.location) : garment.locationKey.label
     }
 
@@ -48,6 +49,7 @@ struct GarmentCard: View {
                 }
             VStack(alignment: .leading, spacing: 4) {
                 Text(garment.name).font(.subheadline.weight(.semibold)).lineLimit(2)
+                if model.permissions.hasCareSuggest { ConfirmCareBadge(garment: garment) }
                 HStack(spacing: 6) {
                     if garment.owner != nil {
                         Text(initials(model.store.personName(garment.owner)))
@@ -66,7 +68,7 @@ struct GarmentCard: View {
         .clipShape(RoundedRectangle(cornerRadius: Hub.radiusCard))
         .overlay(RoundedRectangle(cornerRadius: Hub.radiusCard).strokeBorder(selected ? Hub.accent : Hub.border, lineWidth: selected ? 2 : 1))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(garment.name), \(whereText)\(garment.owner != nil ? ", \(model.store.personName(garment.owner))" : "")\(garment.isTagged || !model.permissions.hasUntagged ? "" : ", no tag")")
+        .accessibilityLabel("\(garment.name), \(whereText)\(garment.owner != nil ? ", \(model.store.personName(garment.owner))" : "")\(garment.isTagged || !model.permissions.hasUntagged ? "" : ", no tag")\(garment.v3.careToConfirm && model.permissions.hasCareSuggest ? ", confirm care" : "")")
         .accessibilityAddTraits(selecting && selected ? [.isSelected, .isButton] : .isButton)
     }
 }

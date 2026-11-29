@@ -4,7 +4,7 @@ import LaundryAPI
 /// One local notification the app should show or schedule.
 public struct PlannedNotification: Sendable, Hashable, Identifiable {
     public enum Kind: String, Sendable, CaseIterable {
-        case fit, pile, suggestion, tryon
+        case fit, pile, suggestion, tryon, care, load
     }
 
     /// Stable: the same question, outfit or garment always gets the same id.
@@ -17,9 +17,12 @@ public struct PlannedNotification: Sendable, Hashable, Identifiable {
     public var userInfo: [String: String]
     /// nil = show now (once); otherwise the next time of day (hour, minute).
     public var at: DateComponents?
+    /// A one-off moment (a load's wash phase or end); wins over `at`.
+    public var fireDate: Date?
 
     public init(id: String, kind: Kind, title: String = "Laundry Hub", body: String, category: String,
-                userInfo: [String: String], at: DateComponents? = nil) {
+                userInfo: [String: String], at: DateComponents? = nil, fireDate: Date? = nil) {
+        self.fireDate = fireDate
         self.id = id
         self.kind = kind
         self.title = title
@@ -38,6 +41,9 @@ public enum NotificationCategory {
     public static let suggestion = "LH_SUG"
     public static let suggestionPlain = "LH_SUG_PLAIN"
     public static let tryon = "LH_TRYON"
+    public static let care = "LH_CARE"
+    public static let loadWash = "LH_LOAD_WASH"
+    public static let loadDone = "LH_LOAD_DONE"
 
     /// The fit buttons, in the panel's order: five steps, then Skip and Pause 30 days.
     public static let fitActions: [(id: String, title: String)] = [
@@ -50,6 +56,11 @@ public enum NotificationCategory {
     public static let pileActions: [(id: String, title: String)] = [("pile.closet", "Back to closet"), ("pile.laundry", "To laundry")]
     public static let suggestionActions: [(id: String, title: String)] = [("sug.wear", "Wear this"), ("sug.skip", "Skip")]
     public static let tryonActions: [(id: String, title: String)] = [("tryon.returned", "Sent back"), ("tryon.refunded", "Refunded")]
+    /// v0.3.7: "Darks · Hang rod — right?" (Change opens the garment).
+    public static let careActions: [(id: String, title: String)] = [("care.yes", "Yes"), ("care.change", "Change")]
+    /// v0.3.8: the end-of-spin take-out list, and the end of the load.
+    public static let loadWashActions: [(id: String, title: String)] = [("load.wash", "Wash done")]
+    public static let loadDoneActions: [(id: String, title: String)] = [("load.done", "Load done")]
 }
 
 /// Which notifications this phone shows. Home Assistant may already send the same
@@ -87,10 +98,18 @@ public enum NotificationPlanner {
         public var mode: NotificationMode
         public var now: Date
         public var calendar: Calendar
+        /// v0.3.7 / v0.3.8: zone names, each dry type's method, and the load.
+        public var zoneNames: [String: String]
+        public var dryMethods: [String: String]
+        public var load: Load?
 
         public init(garments: [Garment], owners: [String], settings: [String: OwnerSettings],
                     suggestions: [String: Suggestion], tryons: [String: TryonSummary], permissions: Permissions,
-                    mode: NotificationMode, now: Date = .now, calendar: Calendar = .current) {
+                    mode: NotificationMode, now: Date = .now, calendar: Calendar = .current,
+                    zoneNames: [String: String] = [:], dryMethods: [String: String] = [:], load: Load? = nil) {
+            self.zoneNames = zoneNames
+            self.dryMethods = dryMethods
+            self.load = load
             self.garments = garments
             self.owners = owners
             self.settings = settings
@@ -123,8 +142,67 @@ public enum NotificationPlanner {
             if input.permissions.hasTryons, let summary = input.tryons[owner] {
                 out += tryons(summary, now: input.now)
             }
+            if input.permissions.hasCareSuggest {
+                out += care(mine, zoneNames: input.zoneNames)
+            }
+        }
+        if input.permissions.hasLoads, let load = input.load {
+            out += self.load(load, input: input)
         }
         return out
+    }
+
+    /// v0.3.7: the first time a garment with suggested care reaches the laundry,
+    /// "Grey hoodie: Darks · Dryer — right?" with Yes / Change. Once per garment.
+    static func care(_ garments: [Garment], zoneNames: [String: String]) -> [PlannedNotification] {
+        garments.filter { $0.v3.careToConfirm && $0.garmentState == .inWash }.sorted { $0.name < $1.name }.prefix(3).map { g in
+            let label = [zoneNames[g.washBin], zoneNames[g.dryType]].compactMap { $0 }.joined(separator: " · ")
+            let shown = label.isEmpty ? (g.v3.careSuggestion?.label ?? "") : label
+            return PlannedNotification(id: "care|\(g.id)", kind: .care, body: "\(g.name): \(shown) — right?",
+                                       category: NotificationCategory.care, userInfo: ["garment_id": g.id])
+        }
+    }
+
+    /// v0.3.8: the load this phone started (or the household's, for an admin with no
+    /// one named): what to take out when the spin ends, then "done" at the end.
+    static func load(_ load: Load, input: Input) -> [PlannedNotification] {
+        guard load.isRunning else { return [] }
+        let mine = load.by.map(input.owners.contains) ?? input.permissions.isAdmin
+        guard mine else { return [] }
+        if input.mode == .automatic, let by = load.by, input.settings[by]?.hasNotifyTarget == true { return [] }
+        var out: [PlannedNotification] = []
+        let info = ["load_id": load.id]
+        if load.phase == "washing", load.takeOutTotal > 0, let at = HADate.parse(load.washEnds), at > input.now {
+            let list = takeOutList(load, dryMethods: input.dryMethods)
+            let body: String
+            if load.combo {
+                body = "Take out before drying: \(list). The rest dries in the machine"
+                    + (load.dry.label.map { " (\($0))." } ?? ".")
+            } else {
+                body = "Washer done. Into the dryer: \(load.machineTotal)" + (load.dry.label.map { " (\($0))" } ?? "")
+                    + (list.isEmpty ? "." : ". Take out: \(list).")
+            }
+            out.append(PlannedNotification(id: "load|\(load.id)|wash", kind: .load, body: body,
+                                           category: NotificationCategory.loadWash, userInfo: info, fireDate: at))
+        }
+        if load.machineTotal > 0, let at = HADate.parse(load.ends), at > input.now {
+            out.append(PlannedNotification(
+                id: "load|\(load.id)|done", kind: .load,
+                body: "\(load.name) is done: \(load.machineTotal) clean and dry, ready to put away.",
+                category: NotificationCategory.loadDone, userInfo: info, fireDate: at))
+        }
+        return out
+    }
+
+    /// "Dark jeans: hang (suggested); Merino tee: lay flat". Members get only their
+    /// own garments; "(suggested)" marks a dry type that isn't confirmed yet.
+    static func takeOutList(_ load: Load, dryMethods: [String: String]) -> String {
+        if !load.takeOut.isEmpty {
+            return load.takeOut.map { ref in
+                "\(ref.name): \(WashScale.methodWord(ref.dryType.flatMap { dryMethods[$0] }))\(ref.suggested ? " (suggested)" : "")"
+            }.joined(separator: "; ")
+        }
+        return load.takeOutText ?? "\(load.takeOutTotal) to hang or lay flat"
     }
 
     /// One question at a time per person (the oldest), as the Home card shows it.
