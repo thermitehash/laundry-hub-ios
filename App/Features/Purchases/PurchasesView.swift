@@ -191,6 +191,10 @@ struct PurchasesView: View {
             if !archived, permissions.canUseAddFlow {
                 Button { model.router.add(fromCard: card) } label: { Label("New garment", systemImage: "plus") }.tint(Hub.ok)
             }
+            if !archived, permissions.canTryOnReturn(card) {
+                Button { model.triedReturning(card) } label: { Label("Tried — returning", systemImage: Hub.Icon.return) }
+                    .tint(Hub.warn)
+            }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             if archived, permissions.isAdmin {
@@ -315,6 +319,17 @@ struct InboxCard: View {
                     }
                 }
                 Spacer(minLength: 0)
+            }
+            // v0.3.2: an earlier try-on, the brand's size notes, and Tried — returning.
+            if let tried = card.triedBefore { TriedBeforeBadge(tried: tried) }
+            if let brand = card.brand {
+                let notes = model.store.meta.tryons.values.flatMap { $0.notes(forBrand: brand) }
+                if !notes.isEmpty, card.triedBefore == nil { SizeNotesBadge(brand: brand, notes: notes) }
+            }
+            if !archived, permissions.canTryOnReturn(card) {
+                Button("Tried — returning") { model.triedReturning(card) }
+                    .buttonStyle(.small)
+                    .accessibilityIdentifier("tried-returning-\(card.id)")
             }
             if permissions.hasPurchaseAssign { ownerRow }
             if permissions.hasPurchaseGroups { groupRow }
@@ -492,6 +507,12 @@ struct PurchaseReview: View {
                 bigButton("New garment from this", symbol: "plus") {
                     dismiss()
                     model.router.add(fromCard: card)
+                }
+            }
+            if permissions.canTryOnReturn(card) {
+                bigButton("Tried — returning", symbol: Hub.Icon.return) {
+                    model.triedReturning(card)
+                    next()
                 }
             }
             if permissions.allows(.dismissPurchase(card.id), card: card) {

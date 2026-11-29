@@ -218,3 +218,104 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
     never a path, query, username or token.
 71. **The demo has a home and a remote address** (`homeassistant.local:8123`, `example.ui.nabu.casa`). `-demoNetwork
     remote` simulates cellular through the selector's injectable probe, so UI tests check both routes.
+
+## Server v0.3 features (1.2, Laundry Hub v0.3.4)
+
+72. **One design spec, generated.** `design/tokens.json` is the server's file, copied verbatim, with its tag in
+    `design/UPSTREAM`. `scripts/gen_tokens.py` writes `LaundryUI/Tokens.generated.swift`: colours, state colours,
+    type, spacing, radii, shadows, touch size and SF Symbol icons. The app target's first build phase runs it with
+    `--check`, so a hand edit or a stale file fails the build. CI adds `--upstream`, which fails when the copy drifts
+    from the server's tag. The phase can't read a sibling checkout (Xcode's script sandbox), so the server comparison
+    lives in CI and `make check-tokens`. Swift keywords among icon names (`return`) are backticked.
+73. **Every v0.3 feature is gated on its own capability**: `wear_tracking`, `fit`, `suggestions`, `donate_sell`,
+    `tryons`, `smart_add`. The wardrobe features also need the wardrobe on, as the server lists them. Absent features
+    are hidden. Settings → Laundry Hub features lists each one as On or "Needs Laundry Hub 0.3.x". If the server is
+    new enough but the wardrobe is off, it says "Needs the wardrobe turned on". Admins also get a short note where a
+    feature would be: Status on the garment page, Wearing on the quick actions, smart add in Add.
+74. **v0.3 garment fields live in `Garment.v3` (`GarmentV3`)**, decoded from the same flat JSON. That keeps the long
+    `Garment` initialiser, and every caller, unchanged. The cache stores the extras under `v3`; decoding accepts both.
+    `GarmentState` gains `wearing`: "Wearing", or "Out" when `out.pile` is set. `LocationKey.wearing` ("Out") feeds the
+    Closet filter and Home's Out tile.
+75. **Body data never reaches the phone's cache.** `OwnerSettings` decodes fit opt-in, child mode, Show fit scores,
+    pause, the pile reminder and the schedule. It reads `notify` only as "a target is set", and never decodes
+    `weight_entity` or `measurements`; a test checks that the encoded settings carry neither. The app has no weight or
+    measurement settings: they stay in the panel. Fit scores show only when the server sends `fit`, which follows the
+    person's Show fit scores setting.
+76. **Notifications are planned on the phone** (`NotificationPlanner`, pure and tested), because Laundry Hub notifies
+    through Home Assistant's notify services, which only reach the companion app:
+    - the fit question: the server's text as is, Tight/Snug/Just right/Loose/Baggy + Skip + Pause 30 days, or Yes/No/
+      Skip for a child; one at a time, the oldest first;
+    - the pile reminder: up to three out garments at the person's time, each with Back to closet / To laundry;
+    - today's outfit at the morning time or an hour before the shift: it names the outfit with Wear this / Skip when
+      the server already has one for that day; otherwise it opens Home, which asks for one;
+    - returns still open after 14 days: Sent back / Refunded.
+
+    The mode is Automatic, Always or Off. Automatic skips people Home Assistant already notifies, so nothing
+    arrives twice. Bodies hold garment names and the server's neutral text only; a test checks that no weight,
+    measurement or score words can appear. A button press is queued in the outbox and flushed for a few seconds, so
+    it works when iOS launches the app in the background.
+77. **Answers skip `if_rev`.** Fit answers, skip and pause, pile actions, Wear this / Skip, try-on updates and
+    owner settings don't depend on the record's other fields. A notification answered an hour later shouldn't
+    bounce with a conflict because a station tap moved the rev (`LaundryCommand.revFree`).
+78. **`changes` doesn't carry the per-person feeds** (suggestions, stats, Tried & returned, settings, drafts), so:
+    - after each sync the engine reads them, debounced 1.2 s and throttled to every 15 s;
+    - with suggestions or try-ons, a connect does a full `data` read when the last one is over 3 hours old;
+    - it calls `suggest/get` with `refresh: false` only for people who already have a suggestion, because otherwise
+      the server would compute one (an AI call) on every sync.
+
+    A suggestion is computed only on "Suggest an outfit" / "Suggest again", Occasion and Athletic, or when the
+    morning notification is tapped.
+79. **Attach sessions show who started them.** Your own session reads "Waiting for a tap (Alex)…", as the panel does.
+    Someone else's, from `data.link` with `garment_id` now optional, reads "Waiting for Sam to tap a tag on another
+    garment.". The server's `link_busy` refusal ("Sam is linking a tag — try again in 90s") is shown as is, under the
+    buttons, instead of a generic error banner.
+80. **The fit details step sends once.** The follow-up (length and look & feel) collects both choices and sends them
+    on Done; Done with nothing chosen is a Skip. The panel sends each tap separately, but the app clears the card
+    locally after an answer, so sending per tap would hide the second question.
+81. **"Store" keeps the panel's label.** The brief said "Store for the season". The button reads "Store", as in the
+    panel and components.md ("identical labels"), and its VoiceOver hint says "Store for the season".
+82. **Archived is a lifecycle filter.** The Archived chip shows donated, sold, for sale, returned and stored garments,
+    with one chip per lifecycle to narrow it down. `ClosetFilters.lifecycles` is new; the old `archived` flag (include
+    non-active garments) keeps its meaning.
+83. **Tried & returned lives under Closet**, as in the panel: a "Tried & returned" chip with a count. It has outcome
+    filters (All, Returning, Returned, Refunded, Overdue), totals, the 14-day reminder line, reason chips, size notes,
+    "Left in store" and "Tried on in store". The in-store quick add takes an item photo and a label photo. Only the
+    label goes to `tryon/read_label`; the item photo is uploaded to the new garment when it's bought. Reasons are split
+    into a Fit row (too small/big/short/long, didn't fit right) and the rest. "Tried before" and size-notes badges
+    show on purchase cards, on Add from a card, and in the smart-add preview.
+84. **The smart-add preview is shared code** (`LaundryUI.SmartPreviewForm`), so Add and the Share extension show the
+    same form. Only the fields the person changed go into `import/save`'s `edits`, so the server keeps what it read
+    for the rest. Nothing is saved before "Add garment", which keeps 1.1 (3)'s rule. A link typed in Add counts as
+    "entered" for "Discard this garment?".
+85. **"Use link from clipboard?" uses the system Paste button.** The app only checks `hasURLs`, which needs no
+    permission. Reading the link happens on the person's tap of Paste, so iOS never shows the paste-permission alert.
+86. **The Share extension does the whole import itself.** It reads the shared keychain item and connects. If it
+    can't finish (signed out, offline, or the store wants a screenshot), it parks the link in the App Group, and Add
+    picks it up on the next open. Nothing shared is lost, and the extension never needs to open the app (which iOS
+    doesn't allow). It links LaundryAPI, HAClient and LaundryUI only, not the cache.
+87. **Drafts never appear as garments.** The store drops any `lifecycle: "draft"` record it's handed. Drafts live in
+    `meta.drafts`, are reviewed one at a time (swipe right to keep, left to discard, or the buttons, with VoiceOver
+    actions), and become garments only when kept. Edit fixes the name, brand and size, then keeps the draft.
+88. **"New garment from this" still opens Add** and doesn't call `purchases/new_garment`. That command creates the
+    garment on the server straight away, which would break 1.1 (3)'s "nothing is created until Save".
+89. **Screenshots 27–33 use the panel's names.** The iOS 29 is the phone-tap answer with Wore it / Wearing / Out: the
+    simulator can't show the NFC sheet, and the app doesn't wait for a station tap the way the panel does. A
+    debug-only `laundryhub://scan?uid=` link produces it. The demo's server is now v0.3.4 with every capability, a few
+    v0.3 fields (wears, cost per wear, a store page, two returns) and `-demoV3` scenarios for the rest. The admin is
+    named Alex.
+90. **1.2 is build 4.** Build numbers keep counting up across versions, because the server's `min_client` compares
+    them.
+91. **The fake server's v0.3 handler is split by feature.** One switch over every v0.3 command made a stack frame big
+    enough to overflow Swift's cooperative threads in tests (SIGBUS).
+92. **Server v0.3.5/0.3.6 folded into 1.2 (4)**, because Heather runs v0.3.5. Stored suggestions are shown at every sync
+    and are never recomputed by the app except on request (decision 78 stands). Today shows the forecast window
+    ("Forecast: Shift 07:00–19:00…", high, low, rain, wind, "bring a layer"). Settings shows the weather entity, its
+    forecast types and "Evening ends at", display only. Contract: docs/server-contract-v0.3.md.
+93. **The drafts queue follows `garment/drafts` v0.3.5 exactly:** oldest first; what the AI read ("Read by AI: name,
+    brand, colour") and "You have N similar"; Edit keeps the draft with `edits` in one call (only changed fields;
+    owner for admins only); admins can narrow the queue to one person. A failed keep puts the draft back.
+94. **"Tried — returning" needs an assigned card.** The server files the try-on under the card's person, so an
+    unassigned card's try-on would show in no list, the panel's included. Assign the card first.
+95. **Dark screenshots are dark now.** The `-UIUserInterfaceStyle dark` launch argument never reached SwiftUI, so every
+    earlier "-dark" screenshot was really light. The app reads the same default and applies `preferredColorScheme`
+    (only when the argument is passed; otherwise it follows the system). All screenshots were regenerated on iPhone 17.

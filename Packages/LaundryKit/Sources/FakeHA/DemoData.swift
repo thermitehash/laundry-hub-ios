@@ -105,14 +105,22 @@ public enum DemoData {
 
     /// A server seeded with the demo household.
     public static func server(now: Date = .now, admin: Bool = true) async -> FakeHAServer {
-        let meta = SnapshotMeta(
+        var meta = SnapshotMeta(
             missingAfterDays: 14, entryID: "demo", version: "0.2.3",
             stationHealth: [
                 StationHealth(station: Station.laundry, configured: true, online: true, lastTap: iso(now, hoursAgo: 0.5)),
                 StationHealth(station: Station.closet1, configured: true, online: true, lastTap: iso(now, hoursAgo: 20)),
                 StationHealth(station: Station.closet2, configured: true, online: false, lastTap: iso(now, hoursAgo: 72)),
             ],
-            owners: ["person.sam": OwnerSettings(workLabel: "Work")],
+            owners: [
+                "person.sam": OwnerSettings(workLabel: "Work"),
+                // v0.3: Alex opted in to fit questions and the pile reminder.
+                "person.alex": OwnerSettings(workLabel: "Office", fitEnabled: true,
+                                             pileReminder: PileReminder(enabled: true, time: "20:00"),
+                                             schedule: DaySchedule(source: "schedule", shiftStart: "08:00", deliver: "morning", morning: "07:00",
+                                                                   shiftHours: 9, evening: "21:00")),
+                "person.riley": OwnerSettings(workLabel: "School", child: false),
+            ],
             wardrobe: WardrobeInfo(enabled: true, aiEntity: "ai_task.demo", currency: "USD", photoLimit: 8),
             taxonomy: Taxonomy.standard,
             purchases: PurchasesInfo(
@@ -121,8 +129,10 @@ public enum DemoData {
             ),
             persons: persons
         )
+        meta.weather = WeatherSource(entity: "weather.home", name: "Home", available: true, hourly: true, twiceDaily: true)
         let server = FakeHAServer(meta: meta, clock: { now })
-        await server.addUser(.init(token: "demo", role: .admin))  // Credentials.demo
+        await server.addUser(.init(token: "demo", role: .admin, name: "Alex"))  // Credentials.demo
+        await server.addUser(.init(token: "sam-token", role: .member, owner: "person.sam", name: "Sam"))
         await server.addUser(.init(token: "member-token", role: .member, owner: "person.riley"))
 
         var garments: [Garment] = []
@@ -197,15 +207,97 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
-        // The demo shows everything the app can do, v0.2.6 features included.
-        await server.setIntegrationVersion("0.2.8")
+        // The demo shows everything the app can do, v0.3.4 features included.
+        await server.setIntegrationVersion("0.3.4")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
-        await server.setCapabilities([Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport,
-                                      Capability.aiDescribe, Capability.purchases, Capability.memberEnroll,
-                                      Capability.purchaseGroups, Capability.purchaseAssign,
-                                      Capability.untaggedGarments, Capability.wearLog])
+        await server.setCapabilities(capabilities)
+        await seedV3(server, now: now)
         return server
+    }
+
+    /// Every capability Laundry Hub 0.3.4 lists with the wardrobe and purchases on.
+    public static let capabilities = [
+        Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport, Capability.aiDescribe,
+        Capability.purchases, Capability.memberEnroll, Capability.purchaseGroups, Capability.purchaseAssign,
+        Capability.untaggedGarments, Capability.wearLog, Capability.wearTracking, Capability.fit, Capability.suggestions,
+        Capability.donateSell, Capability.tryons, Capability.smartAdd,
+    ]
+
+    /// v0.3 data every demo has: wears, cost per wear, a sold scarf, and two returns.
+    static func seedV3(_ server: FakeHAServer, now: Date) async {
+        await server.externalEdit("g1") { g in  // Navy cardigan: worn often, from a store page
+            g.wearCount = 6
+            g.lastWorn = iso(now, hoursAgo: 50)
+            g.v3.costPerWear = 14.83
+            g.v3.washCount = 3
+            g.v3.care = "Hand wash cold. Dry flat."
+            g.purchase?.productURL = "https://northfold.example/products/navy-cardigan"
+            g.v3.stylingNotes = "Open over a white tee with straight-leg jeans"
+            g.v3.styledWith = ["white tee", "straight-leg jeans"]
+            g.v3.relatedItems = [
+                RelatedItem(name: "Merino crew sweater", url: "https://northfold.example/products/merino-crew", price: 89,
+                            kind: "pairs_with"),
+                RelatedItem(name: "Shawl-collar cardigan", url: "https://northfold.example/products/shawl", price: 120,
+                            kind: "similar", ownedLike: OwnedRef(id: "g15", name: "Burgundy blouse")),
+            ]
+            g.v3.styledOwned = [OwnedRef(id: "g3", name: "Dark wash jeans", descriptor: "straight-leg jeans")]
+        }
+        await server.externalEdit("g2") { g in g.wearCount = 2; g.lastWorn = iso(now, hoursAgo: 24 * 40) }
+        await server.externalEdit("g13") { g in g.wearCount = 0 }
+        await server.seedTryons([
+            TryOn(id: "t1", owner: "person.alex", at: iso(now, hoursAgo: 24 * 16), source: "card", store: "Old Navy",
+                  storeKey: "old_navy", orderRef: "ON-99812", name: "Wow Jeans", brand: "Old Navy", size: "M", price: 34.99,
+                  currency: "USD", outcome: "returning", reasons: ["too_small"]),
+            TryOn(id: "t2", owner: "person.alex", at: iso(now, hoursAgo: 24 * 30), source: "garment", store: "J.Crew",
+                  name: "Linen blazer", brand: "J.Crew", size: "S", price: 59, currency: "USD", outcome: "refunded",
+                  reasons: ["quality"], refund: Refund(amount: 59, currency: "USD", at: iso(now, hoursAgo: 24 * 20))),
+        ])
+    }
+
+    /// Screenshot and UI-test states (`-demoV3 suggestions,fit,…`).
+    public static func applyScenario(_ names: [String], to server: FakeHAServer, now: Date = .now) async {
+        for name in names {
+            switch name {
+            case "suggestions":
+                await server.setSuggestion(Suggestion(
+                    owner: "person.alex", date: FakeHAServer.dayFormatter.string(from: now), dayType: "work", context: "work",
+                    weather: Weather(temperatureC: 9, condition: "cloudy", warmth: 4, rain: false, highC: 11, lowC: 4,
+                                     precipChance: 20, windKmh: 12, layer: true, source: "forecast"),
+                    outfits: [
+                        Outfit(id: "o1", garmentIDs: ["g1", "g2"], source: "ai", note: "Easy and warm", score: 1.42, styled: true),
+                        Outfit(id: "o2", garmentIDs: ["g13"], source: "ai", wildcard: true, note: "Haven't worn in a while", score: 0.8),
+                    ], generatedAt: iso(now, hoursAgo: 1), windowLabel: "Shift 08:00–17:00 shift length"), for: "person.alex")
+            case "fit":
+                await server.externalEdit("g15") { g in  // Burgundy blouse
+                    g.v3.fitQuestion = FitQuestion(askedAt: iso(now, hoursAgo: 2), kind: "tightness", reason: "first_wear",
+                                                   stage: "tightness", text: "How's the fit on the Burgundy blouse lately?",
+                                                   lengthLabel: "sleeves")
+                }
+            case "stillwant":
+                await server.externalEdit("g13") { g in  // Rain shell
+                    g.v3.skipCount = 8
+                    g.v3.stillWant = StillWant(askedAt: iso(now, hoursAgo: 3), skips: 8, eligibleDays: 130)
+                }
+            case "out":
+                await server.externalEdit("g2") { g in  // White oxford shirt, out since this morning
+                    g.state = GarmentState.wearing.rawValue
+                    g.location = nil
+                    g.v3.out = OutInfo(since: iso(now, hoursAgo: 5), pile: false, wearLogged: false)
+                }
+            case "drafts":
+                await server.seedDrafts(names: ["Grey crew sweater", "Black jeans", "Striped tee"], owner: "person.alex")
+            case "linkBusy":
+                await server.simulateLinkSession(garmentID: "g12", by: "Sam", token: "sam-token")
+            case "listing":
+                await server.externalEdit("g13") { g in
+                    g.lifecycle = Lifecycle.forSale.rawValue
+                    g.v3.listing = Listing(title: "Rain shell, size M", text: "Lightweight, packable rain shell. Worn a handful of times.",
+                                           price: 25, currency: "USD", method: "local")
+                }
+            default: break
+            }
+        }
     }
 
     /// Deterministic 7-byte UIDs.

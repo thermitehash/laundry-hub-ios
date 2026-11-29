@@ -19,6 +19,7 @@ def oid(name: str) -> str:
 
 APP_PRODUCTS = ["LaundryAPI", "HAClient", "Store", "NFC", "LaundryUI", "FakeHA"]
 WIDGET_PRODUCTS = ["LaundryAPI", "HAClient", "Store", "LaundryUI"]
+SHARE_PRODUCTS = ["LaundryAPI", "HAClient", "LaundryUI"]
 PACKAGE_TESTS = ["LaundryAPITests", "HAClientTests", "StoreTests", "NFCTests", "IntegrationTests"]
 
 objects: list[str] = []
@@ -30,6 +31,7 @@ def add(text: str) -> None:
 sync_groups = {
     "App": oid("sync.App"), "Shared": oid("sync.Shared"),
     "Widgets": oid("sync.Widgets"), "UITests": oid("sync.UITests"),
+    "ShareExtension": oid("sync.ShareExtension"),
 }
 for name, ident in sync_groups.items():
     add(f"""\t\t{ident} /* {name} */ = {{
@@ -41,7 +43,8 @@ for name, ident in sync_groups.items():
 config_files = {
     "Base.xcconfig": "text.xcconfig", "App-Info.plist": "text.plist.xml", "Widgets-Info.plist": "text.plist.xml",
     "LaundryHub.entitlements": "text.plist.entitlements", "Widgets.entitlements": "text.plist.entitlements",
-    "PrivacyInfo.xcprivacy": "text.xml",
+    "PrivacyInfo.xcprivacy": "text.xml", "ShareExtension-Info.plist": "text.plist.xml",
+    "ShareExtension.entitlements": "text.plist.entitlements",
 }
 for name, kind in config_files.items():
     add(f"""\t\t{oid('file.' + name)} /* {name} */ = {{isa = PBXFileReference; lastKnownFileType = {kind}; path = {name}; sourceTree = "<group>"; }};""")
@@ -55,6 +58,7 @@ add(f"""\t\t{oid('group.Config')} /* Config */ = {{
 
 products = {"LaundryHub.app": ("wrapper.application", oid("product.app")),
             "LaundryHubWidgets.appex": ('"wrapper.app-extension"', oid("product.widgets")),
+            "LaundryHubShare.appex": ('"wrapper.app-extension"', oid("product.share")),
             "LaundryHubUITests.xctest": ("wrapper.cfbundle", oid("product.uitests"))}
 for name, (kind, ident) in products.items():
     add(f"""\t\t{ident} /* {name} */ = {{isa = PBXFileReference; explicitFileType = {kind}; includeInIndex = 0; path = {name}; sourceTree = BUILT_PRODUCTS_DIR; }};""")
@@ -73,6 +77,7 @@ add(f"""\t\t{oid('group.main')} = {{
 \t\t\t\t{sync_groups['Shared']} /* Shared */,
 \t\t\t\t{sync_groups['Widgets']} /* Widgets */,
 \t\t\t\t{sync_groups['UITests']} /* UITests */,
+\t\t\t\t{sync_groups['ShareExtension']} /* ShareExtension */,
 \t\t\t\t{oid('group.Config')} /* Config */,
 \t\t\t\t{oid('file.package')} /* LaundryKit */,
 \t\t\t\t{oid('group.Products')} /* Products */,
@@ -114,6 +119,10 @@ def phase(isa: str, name: str, files: list[str], extra: str = "") -> str:
 # embed widget extension
 embed_file = oid("build.embed.widgets")
 add(f"""\t\t{embed_file} /* LaundryHubWidgets.appex in Embed Foundation Extensions */ = {{isa = PBXBuildFile; fileRef = {products['LaundryHubWidgets.appex'][1]} /* LaundryHubWidgets.appex */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};""")
+embed_share = oid("build.embed.share")
+add(f"""\t\t{embed_share} /* LaundryHubShare.appex in Embed Foundation Extensions */ = {{isa = PBXBuildFile; fileRef = {products['LaundryHubShare.appex'][1]} /* LaundryHubShare.appex */; settings = {{ATTRIBUTES = (RemoveHeadersOnCopy, ); }}; }};""")
+privacy_build_s = oid("build.privacy.share")
+add(f"""\t\t{privacy_build_s} /* PrivacyInfo.xcprivacy in Resources */ = {{isa = PBXBuildFile; fileRef = {oid('file.PrivacyInfo.xcprivacy')} /* PrivacyInfo.xcprivacy */; }};""")
 privacy_build = oid("build.privacy")
 add(f"""\t\t{privacy_build} /* PrivacyInfo.xcprivacy in Resources */ = {{isa = PBXBuildFile; fileRef = {oid('file.PrivacyInfo.xcprivacy')} /* PrivacyInfo.xcprivacy */; }};""")
 # The widget extension reads App Group defaults too, so it carries the same manifest.
@@ -217,12 +226,68 @@ add(f"""\t\t{tdep} /* PBXTargetDependency */ = {{
 \t\t\ttargetProxy = {proxy} /* PBXContainerItemProxy */;
 \t\t}};""")
 
+# Share extension ("Add to Laundry Hub", v0.3.4 smart add)
+s_deps = [product_dep("Share", p) for p in SHARE_PRODUCTS]
+s_target = target(
+    "LaundryHubShare", "com.apple.product-type.app-extension", "LaundryHubShare.appex", ["ShareExtension", "Shared"], s_deps,
+    [phase("PBXSourcesBuildPhase", "s.sources", []),
+     phase("PBXFrameworksBuildPhase", "s.frameworks", [oid(f"build.Share.{p}") for p in SHARE_PRODUCTS]),
+     phase("PBXResourcesBuildPhase", "s.resources", [privacy_build_s])],
+    {"PRODUCT_BUNDLE_IDENTIFIER": '"$(LH_BUNDLE_ID).share"', "INFOPLIST_FILE": "Config/ShareExtension-Info.plist",
+     "GENERATE_INFOPLIST_FILE": "YES", "INFOPLIST_KEY_CFBundleDisplayName": '"Add to Laundry Hub"',
+     "CODE_SIGN_ENTITLEMENTS": "Config/ShareExtension.entitlements", "SKIP_INSTALL": "YES",
+     "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
+     "APPLICATION_EXTENSION_API_ONLY": "YES"},
+)
+proxy_s = oid("proxy.share")
+add(f"""\t\t{proxy_s} /* PBXContainerItemProxy */ = {{
+\t\t\tisa = PBXContainerItemProxy;
+\t\t\tcontainerPortal = {oid('project')} /* Project object */;
+\t\t\tproxyType = 1;
+\t\t\tremoteGlobalIDString = {s_target};
+\t\t\tremoteInfo = LaundryHubShare;
+\t\t}};""")
+tdep_s = oid("tdep.share")
+add(f"""\t\t{tdep_s} /* PBXTargetDependency */ = {{
+\t\t\tisa = PBXTargetDependency;
+\t\t\ttarget = {s_target} /* LaundryHubShare */;
+\t\t\ttargetProxy = {proxy_s} /* PBXContainerItemProxy */;
+\t\t}};""")
+
+# The app's colours, type, spacing, radii and icons come from design/tokens.json
+# (the server's spec): the build fails if Tokens.generated.swift has drifted.
+tokens_phase = oid("phase.a.tokens")
+add(f"""\t\t{tokens_phase} /* Check design tokens */ = {{
+\t\t\tisa = PBXShellScriptBuildPhase;
+\t\t\tbuildActionMask = 2147483647;
+\t\t\tfiles = (
+\t\t\t);
+\t\t\tinputFileListPaths = (
+\t\t\t);
+\t\t\tinputPaths = (
+\t\t\t\t"$(SRCROOT)/design/tokens.json",
+\t\t\t\t"$(SRCROOT)/design/UPSTREAM",
+\t\t\t\t"$(SRCROOT)/scripts/gen_tokens.py",
+\t\t\t\t"$(SRCROOT)/Packages/LaundryKit/Sources/LaundryUI/Tokens.generated.swift",
+\t\t\t);
+\t\t\tname = "Check design tokens";
+\t\t\toutputFileListPaths = (
+\t\t\t);
+\t\t\toutputPaths = (
+\t\t\t\t"$(DERIVED_FILE_DIR)/design-tokens.stamp",
+\t\t\t);
+\t\t\trunOnlyForDeploymentPostprocessing = 0;
+\t\t\tshellPath = /bin/sh;
+\t\t\tshellScript = "/usr/bin/python3 \\"$SRCROOT/scripts/gen_tokens.py\\" --check --stamp \\"$DERIVED_FILE_DIR/design-tokens.stamp\\"\n";
+\t\t}};""")
+
 a_deps = [product_dep("App", p) for p in APP_PRODUCTS]
-embed_phase = phase("PBXCopyFilesBuildPhase", "a.embed", [embed_file],
+embed_phase = phase("PBXCopyFilesBuildPhase", "a.embed", [embed_file, embed_share],
                     '\t\t\tdstPath = "";\n\t\t\tdstSubfolderSpec = 13;\n\t\t\tname = "Embed Foundation Extensions";\n')
 app_target = target(
     "LaundryHub", "com.apple.product-type.application", "LaundryHub.app", ["App", "Shared"], a_deps,
-    [phase("PBXSourcesBuildPhase", "a.sources", []),
+    [tokens_phase,
+     phase("PBXSourcesBuildPhase", "a.sources", []),
      phase("PBXFrameworksBuildPhase", "a.frameworks", [oid(f"build.App.{p}") for p in APP_PRODUCTS]),
      phase("PBXResourcesBuildPhase", "a.resources", [privacy_build]),
      embed_phase],
@@ -238,7 +303,7 @@ app_target = target(
      "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
      "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
      "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks"', "ENABLE_PREVIEWS": "YES"},
-    target_deps=[tdep],
+    target_deps=[tdep, tdep_s],
 )
 
 proxy2 = oid("proxy.app")
@@ -295,6 +360,7 @@ add(f"""\t\t{oid('project')} /* Project object */ = {{
 \t\t\ttargets = (
 \t\t\t\t{app_target} /* LaundryHub */,
 \t\t\t\t{w_target} /* LaundryHubWidgets */,
+\t\t\t\t{s_target} /* LaundryHubShare */,
 \t\t\t\t{ui_target} /* LaundryHubUITests */,
 \t\t\t);
 \t\t}};""")

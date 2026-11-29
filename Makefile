@@ -5,7 +5,7 @@ PROJECT = LaundryHub.xcodeproj
 SCHEME = LaundryHub
 DD = build/DerivedData
 
-.PHONY: test package-test ui-test build screenshots project icon clean archive testflight check-release bump
+.PHONY: test package-test ui-test build screenshots project icon clean archive testflight check-release bump tokens check-tokens
 
 ## make test: unit + integration tests (package, on the simulator) and the app build
 test: package-test build
@@ -61,6 +61,14 @@ bump:
 
 project:
 	python3 scripts/gen_xcodeproj.py
+
+## make tokens: regenerate LaundryUI/Tokens.generated.swift from design/tokens.json (the server's spec)
+tokens:
+	python3 scripts/gen_tokens.py
+
+## make check-tokens: the Swift is current and design/tokens.json matches the server's (tag in design/UPSTREAM)
+check-tokens:
+	python3 scripts/gen_tokens.py --check --upstream
 
 icon:
 	swift scripts/make_icon.swift App/Assets.xcassets/AppIcon.appiconset

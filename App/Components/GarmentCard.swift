@@ -9,6 +9,8 @@ struct GarmentCard: View {
 
     var whereText: String {
         if garment.missing { return "Missing" }
+        if let out = garment.outLabel { return out }  // v0.3.0: "Wearing" / "Out"
+        if !garment.isActive, let life = Lifecycle(rawValue: garment.lifecycle) { return life.label }
         if garment.locationKey == .clean { return "Clean" }  // untagged, put away
         return garment.garmentState == .putAway ? Station.label(garment.location) : garment.locationKey.label
     }

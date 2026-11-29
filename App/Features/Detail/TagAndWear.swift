@@ -24,7 +24,7 @@ struct GarmentQuickActions: View {
         let p = model.permissions
         let canWear = p.canWear(garment)
         let manual = !garment.isTagged && p.canManageTags(garment)
-        if canWear || manual || !p.hasWearLog {
+        if canWear || manual || !p.hasWearLog || garment.isOut {
             HubCard {
                 VStack(alignment: .leading, spacing: 10) {
                     FlowLayout {
@@ -51,10 +51,16 @@ struct GarmentQuickActions: View {
                         }
                     }
                     if p.hasWearLog {
-                        Text(wearLine).font(.subheadline).foregroundStyle(Hub.muted)
+                        Text(garment.wearLine(currency: model.store.meta.wardrobe.currency))
+                            .font(.subheadline).foregroundStyle(Hub.muted)
                             .accessibilityIdentifier("wear-stats")
                     } else {
                         NeedsVersionNote(feature: "Wore it", capability: Capability.wearLog)
+                    }
+                    OutRow(garment: garment)
+                    FitScoreRow(garment: garment)
+                    if p.hasWearLog, !p.hasWearTracking, p.isAdmin {
+                        NeedsLaundryHubNote(feature: "Wearing and the pile", capability: Capability.wearTracking)
                     }
                     if !garment.isTagged, let confidence = garment.stateConfidence, confidence < 0.6 {
                         Text("Set by hand \(Format.ago(garment.stateUpdated)); it may have changed since.")
@@ -63,13 +69,11 @@ struct GarmentQuickActions: View {
                 }
             }
         }
+        FitCard(garment: garment)
+        RetireCard(garment: garment, showOpen: false)
     }
 
-    private var wearLine: String {
-        let count = garment.wearCount
-        let times = count == 0 ? "Not worn yet" : "Worn \(count) time\(count == 1 ? "" : "s")"
-        return garment.lastWorn.map { "\(times) · last \(Format.ago($0))" } ?? times
-    }
+
 }
 
 /// Tags on the garment screen: list, Attach (next tap at a station or the Scan
@@ -82,6 +86,8 @@ struct GarmentTagSection: View {
     @State private var confirmRemove: String??
     @State private var typedUID = ""
     @State private var typedError: String?
+    /// The server's "Alex is linking a tag — try again in 90s" (v0.3.0 `link_busy`).
+    @State private var refusal: String?
 
     var body: some View {
         let p = model.permissions
@@ -89,7 +95,7 @@ struct GarmentTagSection: View {
         HubCard {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
-                    SectionLabel("Tags")
+                    SectionLabel("Tag")
                     if !garment.isTagged, p.hasUntagged { NoTagBadge() }
                 }
                 ForEach(garment.uids, id: \.self) { uid in
@@ -117,6 +123,16 @@ struct GarmentTagSection: View {
                     if let session = model.attachSession(for: garment.id) {
                         waitingCard(session)
                     } else {
+                        if let other = model.otherAttachSession(excluding: garment.id) {
+                            Text("Waiting for \(other.by ?? "someone") to tap a tag on another garment.")
+                                .font(.footnote).foregroundStyle(Hub.muted)
+                                .accessibilityIdentifier("link-busy-other")
+                        }
+                        if let refusal {
+                            Label(refusal, systemImage: "hourglass")
+                                .font(.subheadline).foregroundStyle(Hub.warn)
+                                .accessibilityIdentifier("link-busy")
+                        }
                         tagButtons
                     }
                     DisclosureGroup("Enter a tag ID (advanced)") {
@@ -163,7 +179,7 @@ struct GarmentTagSection: View {
 
     @ViewBuilder private var tagButtons: some View {
         FlowLayout {
-            Button { Task { await model.startAttach(garment, replace: false) } } label: {
+            Button { Task { refusal = await model.startAttach(garment, replace: false) } } label: {
                 Label(garment.isTagged ? "Add a tag" : "Attach tag", systemImage: "tag.badge.plus").frame(minHeight: Hub.touch)
             }
             .buttonStyle(.borderedProminent)
@@ -174,7 +190,7 @@ struct GarmentTagSection: View {
             .buttonStyle(.bordered)
             .accessibilityIdentifier("move-tag-here")
             if garment.isTagged {
-                Button { Task { await model.startAttach(garment, replace: true) } } label: {
+                Button { Task { refusal = await model.startAttach(garment, replace: true) } } label: {
                     Label("Replace tag", systemImage: "arrow.triangle.2.circlepath").frame(minHeight: Hub.touch)
                 }
                 .buttonStyle(.bordered)
@@ -192,9 +208,11 @@ struct GarmentTagSection: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let left = max(0, Int(session.until.timeIntervalSince(context.date)))
             VStack(alignment: .leading, spacing: 8) {
-                Label(session.replace ? "Waiting for the new tag…" : "Waiting for the tag…", systemImage: "dot.radiowaves.left.and.right")
+                // detail.js: "Waiting for a tap (Heather)…".
+                Label("Waiting for a \(session.replace ? "new tag" : "tap")\(session.by.map { " (\($0))" } ?? "")…",
+                      systemImage: "dot.radiowaves.left.and.right")
                     .font(.headline).foregroundStyle(Hub.accent)
-                Text("Tap a new tag at any station, or press Scan below and hold it near the top of your iPhone. \(left / 60):\(String(format: "%02d", left % 60)) left. A tag that's already on a garment won't be moved.")
+                Text("Tap the tag on any station, or press Scan below and hold it near the top of your iPhone. \(left / 60):\(String(format: "%02d", left % 60)) left. A tag that's already on a garment won't be moved.")
                     .font(.subheadline).foregroundStyle(Hub.muted)
                 Button("Cancel") { model.cancelAttach(garment.id) }
                     .buttonStyle(.bordered)

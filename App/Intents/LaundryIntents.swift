@@ -60,6 +60,7 @@ enum IntentText {
         case .inWash: return "in the wash (\(store.zoneName(g.washBin)))"
         case .drying: return "drying (\(store.zoneName(g.dryType)))"
         case .new: return "not placed yet"
+        case .wearing: return g.v3.out?.pile == true ? "out, could be worn again" : "being worn"
         }
     }
 }

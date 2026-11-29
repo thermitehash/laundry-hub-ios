@@ -33,6 +33,18 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
 - **Garments without a tag** (Laundry Hub 0.2.8): add wardrobe-only garments, mark them To laundry or Clean, and
   attach, move, replace or remove tags later. **Wore it** (with a 10-second Undo) works on every garment and counts
   wears. An unknown scanned tag can be linked to an untagged garment.
+- **Laundry Hub 0.3** (each feature shows only when the server lists it; Settings → Laundry Hub features says which
+  version adds the rest):
+  - **Wearing and the pile:** Wearing / Out badges, Wore it / Wearing / Out after a phone tap, Back to closet / To
+    laundry, and wear count, last worn, cost per wear and washes on the garment page.
+  - **Fit check-ins:** opt-in per person, with neutral questions on Home, the garment page and a notification
+    (Tight · Snug · Just right · Loose · Baggy, Skip, Pause 30 days).
+  - **Today's outfit:** on Home, with the morning or before-shift notification.
+  - **Still want this?:** Keep, Store, Donate or Sell, with a sale listing you can copy and an Archived filter.
+  - **Wardrobe stats** in Settings.
+  - **Tried & returned:** with size notes and "Tried on in store".
+  - **Easiest adding:** "Add to Laundry Hub" in the share sheet, "Use link from clipboard?", a screenshot fallback,
+    photo-first add, up to 20 photos as drafts, and the store page's styling and related items.
 - **Compatibility:** if Home Assistant's Laundry Hub is newer than the app understands, or too old for it, a full
   screen says which one to update (Retry checks again). Unknown responses never crash the app.
 - **Diagnostics:** Settings → Sync shows server, user, revisions, last sync and last error, with **Reset local
@@ -96,11 +108,13 @@ To run on a device, copy `Config/Local.xcconfig.example` to `Config/Local.xcconf
 | `…/HAClient` | Websocket connection, OAuth and tokens, Keychain, Bonjour, reconnect, photo HTTP |
 | `…/Store` | SwiftData cache, outbox, sync engine, photo cache, widget summary |
 | `…/NFC` | Tag UID formatting and the Core NFC reader |
-| `…/LaundryUI` | Linen & Teal tokens and small shared views |
+| `…/LaundryUI` | Design tokens generated from the server's `design/tokens.json`, the smart-add preview, small shared views |
 | `…/FakeHA` | In-memory Home Assistant + Laundry Hub 0.2.3 for tests and demo mode |
 | `App/` | The SwiftUI app: `Features/{Home,Closet,Add,Detail,Purchases,Settings,Scan}`, intents |
 | `Widgets/` | Widgets and the Control Center control |
-| `Shared/` | Code compiled into both the app and the widget extension (the Scan intent) |
+| `Shared/` | Code compiled into the app and its extensions (the Scan intent, shared config) |
+| `ShareExtension/` | "Add to Laundry Hub" in the share sheet |
+| `design/` | The server's design spec (`tokens.json`, `components.md`) at the tag in `UPSTREAM`; see [docs/parity.md](docs/parity.md) |
 | `UITests/` | Screenshot and flow tests |
 
 See [DECISIONS.md](DECISIONS.md) for why things are the way they are, and [docs/testflight.md](docs/testflight.md)

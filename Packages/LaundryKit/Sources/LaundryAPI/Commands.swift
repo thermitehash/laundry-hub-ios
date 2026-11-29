@@ -24,6 +24,15 @@ public struct LaundryCommand: Codable, Sendable, Hashable {
     static let readOnly: Set<String> = [
         "api_info", "data", "changes", "subscribe", "photo/url", "purchases/suggest", "import_product_url", "hello",
         "unknown/link_candidates", "garment/attach_cancel",
+        // v0.3: reads, previews and AI reads (sent directly, never queued)
+        "suggest/get", "stats/get", "tryon/list", "tryon/read_label", "import/preview", "import/screenshot",
+        "garment/from_photos",
+    ]
+
+    /// Writes sent without `if_rev`: their effect doesn't depend on the record's other fields.
+    public static let revFree: Set<String> = [
+        "fit/answer", "fit/skip", "fit/pause", "fit/retire_dismiss", "garment/pile_action", "suggest/respond",
+        "tryon/update", "tryon/delete", "owner/settings",
     ]
 
     /// Copy with `if_rev` set.

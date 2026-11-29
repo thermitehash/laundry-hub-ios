@@ -38,6 +38,23 @@ final class Router {
     var addCard: PurchaseCard?
     /// Purchase inbox review mode (one card at a time).
     var reviewingPurchases = false
+    /// Home should fetch today's outfit (the morning notification was tapped).
+    var requestToday = false
+    /// Closet shows Tried & returned (v0.3.2).
+    var showTryons = false
+
+    func openTryons() {
+        tab = .closet
+        let wasDeeper = !closetPath.isEmpty || showPurchases
+        closetPath = NavigationPath()
+        showPurchases = false
+        guard wasDeeper else { showTryons = true; return }
+        // Pop to the Closet first; a push in the same update is dropped.
+        Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            showTryons = true
+        }
+    }
 
     func reset() {
         tab = .home
@@ -50,6 +67,8 @@ final class Router {
         addCard = nil
         showPurchases = false
         reviewingPurchases = false
+        requestToday = false
+        showTryons = false
     }
 
     /// Open the Closet with these filters (Home tiles, widgets).
@@ -116,7 +135,23 @@ final class Router {
             if let bin = value("bin") { filters.bins = [bin] }
             drill(filters)
         case "garment": openGarment(url.lastPathComponent)
-        case "scan": scanner.start()
+        case "scan":
+            #if DEBUG
+            // Screenshots and UI tests: `laundryhub://scan?uid=…` answers as if the phone read that tag.
+            if let uid = value("uid"), ProcessInfo.processInfo.arguments.contains("-demo") {
+                Task {
+                    // Wait for the first sync, so the tag is known (as on a real phone).
+                    for _ in 0..<100 {
+                        if let model = scanner.model, model.store.hasData, model.engine?.isConnected == true,
+                           model.engine?.isSyncing == false { break }
+                        try? await Task.sleep(for: .milliseconds(100))
+                    }
+                    await scanner.handle(uid: uid)
+                }
+                return
+            }
+            #endif
+            scanner.start()
         case "add": add(uid: value("uid"))
         case "purchases": openPurchases()
         default: break

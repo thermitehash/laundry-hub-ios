@@ -56,6 +56,8 @@ public enum DecodeIssues {
 
 public enum GarmentState: String, Sendable, CaseIterable {
     case new, putAway = "put_away", inWash = "in_wash", drying
+    /// v0.3.0: taken out of the closet (`out` says whether it's on the pile).
+    case wearing
 }
 
 public enum Station {
@@ -82,6 +84,8 @@ public enum LocationKey: String, Sendable, CaseIterable, Identifiable {
     case closet1 = "closet_1", closet2 = "closet_2", inWash = "in_wash", drying, new, missing
     /// v0.2.8: an untagged garment that's clean (put away, no station has seen it).
     case clean
+    /// v0.3.0: out of the closet (wearing, or on the pile).
+    case wearing
     public var id: String { rawValue }
 
     public var label: String {
@@ -93,6 +97,7 @@ public enum LocationKey: String, Sendable, CaseIterable, Identifiable {
         case .new: "Not placed"
         case .missing: "Missing"
         case .clean: "Clean"
+        case .wearing: "Out"
         }
     }
 
@@ -386,6 +391,8 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
     public var wearCount: Int
     public var lastWorn: String?
     public var wornSince: String?
+    /// v0.3.0–v0.3.4 fields (outings, fit, suggestions, listing, store page, try-ons).
+    public var v3: GarmentV3 = GarmentV3()
 
     public init(
         id: String, uids: [String], name: String, owner: String? = nil, washBin: String, dryType: String,
@@ -452,6 +459,7 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
         case outSince = "out_since"
         case stateSource = "state_source", stateUpdated = "state_updated"
         case stateConfidence = "state_confidence", wearCount = "wear_count", lastWorn = "last_worn", wornSince = "worn_since"
+        case v3
     }
 
     public init(from decoder: any Decoder) throws {
@@ -500,6 +508,8 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
         wearCount = c.lenient(.wearCount, 0)
         lastWorn = c.optional(.lastWorn)
         wornSince = c.optional(.wornSince)
+        // The cache stores the extras under `v3`; the server sends them flat.
+        v3 = c.optional(.v3) ?? (try? GarmentV3(from: decoder)) ?? GarmentV3()
     }
 
     public var isActive: Bool { lifecycle == "active" }
@@ -517,8 +527,17 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
         case .inWash: .inWash
         case .drying: .drying
         case .new: .new
+        case .wearing: .wearing
         }
     }
+
+    /// v0.3.0: out of the closet. `v3.out.pile` = "Out" (could wear again), else "Wearing".
+    public var isOut: Bool { garmentState == .wearing }
+    /// "Wearing" or "Out" (components.md status badge).
+    public var outLabel: String? { isOut ? (v3.out?.pile == true ? "Out" : "Wearing") : nil }
+    /// When it left the closet (`out.since`, or the older `out_since`).
+    public var outSinceText: String? { v3.out?.since ?? outSince }
+    public var isDraft: Bool { lifecycle == Lifecycle.draft }
 
     public var coverThumbURL: String? { photoURLs?.first?.thumb }
 
@@ -641,16 +660,69 @@ public struct Person: Codable, Sendable, Hashable, Identifiable {
     enum CodingKeys: String, CodingKey { case entityID = "entity_id", name }
 }
 
+/// `owners[person]`. v0.3.0 adds fit and the pile reminder, v0.3.1 the schedule.
+/// `weight_entity` and `measurements` are deliberately not decoded: body data
+/// stays in Home Assistant and never reaches this device's cache.
 public struct OwnerSettings: Codable, Sendable, Hashable {
     public var workLabel: String
+    public var fitEnabled: Bool
+    public var child: Bool
+    public var showFitScores: Bool
+    /// Home Assistant already sends this person's notifications somewhere (a notify target is set).
+    public var hasNotifyTarget: Bool
+    public var fitPausedUntil: String?
+    public var pileReminder: PileReminder
+    public var schedule: DaySchedule?
 
-    public init(workLabel: String = "Work") { self.workLabel = workLabel }
+    public init(workLabel: String = "Work", fitEnabled: Bool = false, child: Bool = false, showFitScores: Bool = false,
+                hasNotifyTarget: Bool = false, fitPausedUntil: String? = nil, pileReminder: PileReminder = PileReminder(),
+                schedule: DaySchedule? = nil) {
+        self.workLabel = workLabel
+        self.fitEnabled = fitEnabled
+        self.child = child
+        self.showFitScores = showFitScores
+        self.hasNotifyTarget = hasNotifyTarget
+        self.fitPausedUntil = fitPausedUntil
+        self.pileReminder = pileReminder
+        self.schedule = schedule
+    }
 
-    enum CodingKeys: String, CodingKey { case workLabel = "work_label" }
+    enum CodingKeys: String, CodingKey {
+        case workLabel = "work_label", fitEnabled = "fit_enabled", child, showFitScores = "show_fit_scores"
+        case notify, hasNotifyTarget = "has_notify_target", fitPausedUntil = "fit_paused_until"
+        case pileReminder = "pile_reminder", schedule
+    }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         workLabel = c.lenient(.workLabel, "Work")
+        fitEnabled = c.lenient(.fitEnabled, false)
+        child = c.lenient(.child, false)
+        showFitScores = c.lenient(.showFitScores, false)
+        // The server sends the target's name; only whether one is set is kept.
+        let target: String? = c.optional(.notify)
+        hasNotifyTarget = c.optional(.hasNotifyTarget) ?? (target?.isEmpty == false)
+        fitPausedUntil = c.optional(.fitPausedUntil)
+        pileReminder = c.lenient(.pileReminder, PileReminder())
+        schedule = c.optional(.schedule)
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(workLabel, forKey: .workLabel)
+        try c.encode(fitEnabled, forKey: .fitEnabled)
+        try c.encode(child, forKey: .child)
+        try c.encode(showFitScores, forKey: .showFitScores)
+        try c.encode(hasNotifyTarget, forKey: .hasNotifyTarget)
+        try c.encodeIfPresent(fitPausedUntil, forKey: .fitPausedUntil)
+        try c.encode(pileReminder, forKey: .pileReminder)
+        try c.encodeIfPresent(schedule, forKey: .schedule)
+    }
+
+    /// Fit questions are paused (Pause 30 days).
+    public func isFitPaused(now: Date = .now) -> Bool {
+        guard let until = HADate.parse(fitPausedUntil) else { return false }
+        return until > now
     }
 }
 
@@ -723,6 +795,9 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
     /// v0.2.6: the cut mapped to a fit option, and the size line (tall, petite, plus, maternity).
     public var fit: String?
     public var sizeCut: String?
+    /// v0.3.2: an earlier try-on of the same item, and this card's own try-on.
+    public var triedBefore: TriedBefore?
+    public var tryonID: String?
 
     public init(
         id: String, status: String = "new", store: String? = nil, storeKey: String? = nil,
@@ -777,6 +852,7 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         case photoURLs = "photo_urls", rev, cut, owner, suggestedOwner = "suggested_owner"
         case quantityLocked = "quantity_locked", history, matches, remaining
         case dismissedUnits = "dismissed_units", fit, sizeCut = "size_cut"
+        case triedBefore = "tried_before", tryonID = "tryon_id"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -813,6 +889,8 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         dismissedUnits = c.lenient(.dismissedUnits, 0)
         fit = c.optional(.fit)
         sizeCut = c.optional(.sizeCut)
+        triedBefore = c.optional(.triedBefore)
+        tryonID = c.optional(.tryonID)
         // Before v0.2.6 a matched card was one match of all its units.
         if matches.isEmpty, status == "matched", let garmentID { matches = [PurchaseMatch(garmentID: garmentID, units: units)] }
     }

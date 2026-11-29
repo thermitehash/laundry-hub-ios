@@ -26,12 +26,19 @@
 			path = UITests;
 			sourceTree = "<group>";
 		};
+		95E4EBEED3F4A24F5414492D /* ShareExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = ShareExtension;
+			sourceTree = "<group>";
+		};
 		06E874E7753D7338DCEA7827 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		E8CD20030D436FD3E0A2E391 /* App-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = App-Info.plist; sourceTree = "<group>"; };
 		8A1C06D7605D3B5CCD2EDFC9 /* Widgets-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Widgets-Info.plist; sourceTree = "<group>"; };
 		A7CD09F6D7463E7C9085325E /* LaundryHub.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = LaundryHub.entitlements; sourceTree = "<group>"; };
 		8DCD596080A6F9A76E3B82F7 /* Widgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Widgets.entitlements; sourceTree = "<group>"; };
 		AEBD73DF8A66357193DCD51B /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		E1A3EADFAF470B59B8982C5C /* ShareExtension-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = ShareExtension-Info.plist; sourceTree = "<group>"; };
+		C03382BE6DF2A2C64092D179 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
 		D5B807729C9161D8C6C93C82 /* Config */ = {
 			isa = PBXGroup;
 			children = (
@@ -41,18 +48,22 @@
 				A7CD09F6D7463E7C9085325E /* LaundryHub.entitlements */,
 				8DCD596080A6F9A76E3B82F7 /* Widgets.entitlements */,
 				AEBD73DF8A66357193DCD51B /* PrivacyInfo.xcprivacy */,
+				E1A3EADFAF470B59B8982C5C /* ShareExtension-Info.plist */,
+				C03382BE6DF2A2C64092D179 /* ShareExtension.entitlements */,
 			);
 			path = Config;
 			sourceTree = "<group>";
 		};
 		996AD237BC284D463E664FFE /* LaundryHub.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LaundryHub.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		93096A8554F87E20FFED0946 /* LaundryHubWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LaundryHubWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		D19A380E8D1B60AB2B8E8BE4 /* LaundryHubShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LaundryHubShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		AE9198967288169819E0B4CF /* LaundryHubUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LaundryHubUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		72A79544FC4DD10045022645 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				996AD237BC284D463E664FFE /* LaundryHub.app */,
 				93096A8554F87E20FFED0946 /* LaundryHubWidgets.appex */,
+				D19A380E8D1B60AB2B8E8BE4 /* LaundryHubShare.appex */,
 				AE9198967288169819E0B4CF /* LaundryHubUITests.xctest */,
 			);
 			name = Products;
@@ -66,6 +77,7 @@
 				A5A41521C68A91FEFD5C8725 /* Shared */,
 				4B317CD147FD1A4E63DD8E1F /* Widgets */,
 				A4DB9EB19C4D1B250F03FDB7 /* UITests */,
+				95E4EBEED3F4A24F5414492D /* ShareExtension */,
 				D5B807729C9161D8C6C93C82 /* Config */,
 				0575DD60CF587A09322AD629 /* LaundryKit */,
 				72A79544FC4DD10045022645 /* Products */,
@@ -77,6 +89,8 @@
 			relativePath = Packages/LaundryKit;
 		};
 		085706BCEDADEDE7CAD25515 /* LaundryHubWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 93096A8554F87E20FFED0946 /* LaundryHubWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B4A65B88FB7A53FDAA9A843B /* LaundryHubShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D19A380E8D1B60AB2B8E8BE4 /* LaundryHubShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		C8C4D9A9A69CB5345B936558 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AEBD73DF8A66357193DCD51B /* PrivacyInfo.xcprivacy */; };
 		8D0B7ABDABCA651ADAC44134 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AEBD73DF8A66357193DCD51B /* PrivacyInfo.xcprivacy */; };
 		54E81DDA870BBF139201BA1A /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = AEBD73DF8A66357193DCD51B /* PrivacyInfo.xcprivacy */; };
 		E8D96E8A95283805748F290D /* LaundryAPI */ = {
@@ -231,6 +245,174 @@
 			target = 68F5EC1035FC672A62A83554 /* LaundryHubWidgets */;
 			targetProxy = B3F5442CF85D0A2E06266A84 /* PBXContainerItemProxy */;
 		};
+		B02331E52861F26A7761483B /* LaundryAPI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46FA30A769E70D527B4F7423 /* XCLocalSwiftPackageReference "Packages/LaundryKit" */;
+			productName = LaundryAPI;
+		};
+		336A0A03572D37C1B37A8739 /* LaundryAPI in Frameworks */ = {isa = PBXBuildFile; productRef = B02331E52861F26A7761483B /* LaundryAPI */; };
+		75A6E0C373A6B2123646195D /* HAClient */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46FA30A769E70D527B4F7423 /* XCLocalSwiftPackageReference "Packages/LaundryKit" */;
+			productName = HAClient;
+		};
+		915952BB6A23A3D2FA7BCB04 /* HAClient in Frameworks */ = {isa = PBXBuildFile; productRef = 75A6E0C373A6B2123646195D /* HAClient */; };
+		9AE964BB39B7534691296B6F /* LaundryUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 46FA30A769E70D527B4F7423 /* XCLocalSwiftPackageReference "Packages/LaundryKit" */;
+			productName = LaundryUI;
+		};
+		63E6D7F49AC856A15E02670F /* LaundryUI in Frameworks */ = {isa = PBXBuildFile; productRef = 9AE964BB39B7534691296B6F /* LaundryUI */; };
+		3BA3BC58FA7B51E2839F4494 /* PBXSourcesBuildPhase */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9A74F83DCB278854665BA571 /* PBXFrameworksBuildPhase */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				336A0A03572D37C1B37A8739,
+				915952BB6A23A3D2FA7BCB04,
+				63E6D7F49AC856A15E02670F,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B8D70174F1CAD311B57A6024 /* PBXResourcesBuildPhase */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C8C4D9A9A69CB5345B936558,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		947B3D49C64A4AB96087F5F8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 06E874E7753D7338DCEA7827 /* Base.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/ShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/ShareExtension-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Add to Laundry Hub";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(LH_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1";
+			};
+			name = Debug;
+		};
+		03C133DF795A93F77DFA0F7E /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 06E874E7753D7338DCEA7827 /* Base.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = Config/ShareExtension.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Config/ShareExtension-Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Add to Laundry Hub";
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(LH_BUNDLE_ID).share";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		CE7AEB1C61AAA443025CEC32 /* Build configuration list for LaundryHubShare */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				947B3D49C64A4AB96087F5F8 /* Debug */,
+				03C133DF795A93F77DFA0F7E /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D582A56688F31C07D0F9071F /* LaundryHubShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = CE7AEB1C61AAA443025CEC32 /* Build configuration list for LaundryHubShare */;
+			buildPhases = (
+				3BA3BC58FA7B51E2839F4494,
+				9A74F83DCB278854665BA571,
+				B8D70174F1CAD311B57A6024,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				95E4EBEED3F4A24F5414492D /* ShareExtension */,
+				A5A41521C68A91FEFD5C8725 /* Shared */,
+			);
+			name = LaundryHubShare;
+			packageProductDependencies = (
+				B02331E52861F26A7761483B,
+				75A6E0C373A6B2123646195D,
+				9AE964BB39B7534691296B6F,
+			);
+			productName = LaundryHubShare;
+			productReference = D19A380E8D1B60AB2B8E8BE4 /* LaundryHubShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		42D35AEE37CAE24089D46183 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 46F86FAA6BBF9AC94A7E4595 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = D582A56688F31C07D0F9071F;
+			remoteInfo = LaundryHubShare;
+		};
+		593631915C77669ACE77FCE5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = D582A56688F31C07D0F9071F /* LaundryHubShare */;
+			targetProxy = 42D35AEE37CAE24089D46183 /* PBXContainerItemProxy */;
+		};
+		A298BE05F26FD7C718616F2B /* Check design tokens */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/design/tokens.json",
+				"$(SRCROOT)/design/UPSTREAM",
+				"$(SRCROOT)/scripts/gen_tokens.py",
+				"$(SRCROOT)/Packages/LaundryKit/Sources/LaundryUI/Tokens.generated.swift",
+			);
+			name = "Check design tokens";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+				"$(DERIVED_FILE_DIR)/design-tokens.stamp",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/usr/bin/python3 \"$SRCROOT/scripts/gen_tokens.py\" --check --stamp \"$DERIVED_FILE_DIR/design-tokens.stamp\"
+";
+		};
 		726F9DE96FB8731E08BBFBE7 /* LaundryAPI */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 46FA30A769E70D527B4F7423 /* XCLocalSwiftPackageReference "Packages/LaundryKit" */;
@@ -275,6 +457,7 @@
 			name = "Embed Foundation Extensions";
 			files = (
 				085706BCEDADEDE7CAD25515,
+				B4A65B88FB7A53FDAA9A843B,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -389,6 +572,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = 7D555914229C7803B77027A5 /* Build configuration list for LaundryHub */;
 			buildPhases = (
+				A298BE05F26FD7C718616F2B,
 				6E2F58C16ACE99C807A3A412,
 				9D6FE16C4565AF3AB4E7C733,
 				6A076D98982415F3AB04DFF1,
@@ -398,6 +582,7 @@
 			);
 			dependencies = (
 				B1C010A57663BD2769EDDAE5,
+				593631915C77669ACE77FCE5,
 			);
 			fileSystemSynchronizedGroups = (
 				3ECCD82740D19383DD1C8B8A /* App */,
@@ -589,6 +774,7 @@
 			targets = (
 				8A70EC799232519A583075F3 /* LaundryHub */,
 				68F5EC1035FC672A62A83554 /* LaundryHubWidgets */,
+				D582A56688F31C07D0F9071F /* LaundryHubShare */,
 				3B5FAFE5C355C0C84981FE5A /* LaundryHubUITests */,
 			);
 		};

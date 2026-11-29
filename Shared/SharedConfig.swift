@@ -11,5 +11,7 @@ enum SharedConfig {
     static var defaults: UserDefaults { appGroup.flatMap(UserDefaults.init(suiteName:)) ?? .standard }
 
     static let scanRequestKey = "scanRequestedAt"
+    /// Product links from the Share extension that it couldn't finish (offline, signed out).
+    static let sharedLinksKey = "sharedProductLinks"
     static let scanRequested = Notification.Name("LaundryHubScanRequested")
 }

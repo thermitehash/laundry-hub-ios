@@ -97,9 +97,12 @@ struct UndoToastView: View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Hub.ok)
             Text(toast.message).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
-            Button("Undo") { model.undoLast() }
-                .font(.subheadline.weight(.semibold))
-                .accessibilityIdentifier("undo")
+                .accessibilityIdentifier("toast-message")
+            if let label = toast.actionLabel {
+                Button(label) { model.undoLast() }
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityIdentifier(label == "Undo" ? "undo" : "toast-action")
+            }
         }
         .padding(12)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Hub.radiusControl))

@@ -28,6 +28,7 @@ final class AppModel {
     let router = Router()
     let settings = AppSettings()
     let scanner = ScanController()
+    let notifications = NotificationsController()
     #if DEBUG
     /// Sample data for UI tests and development (`-demo`): an in-process fake
     /// Home Assistant and a memory-only cache. Never in release builds, never
@@ -85,12 +86,15 @@ final class AppModel {
         let outboxPhotos = outboxPhotos
         store.photoURLForOutboxFile = { outboxPhotos.url($0) }
         let sample = isSampleProcess
+        let demoNotifications = ProcessInfo.processInfo.arguments.contains("-demoNotifications")
         store.onChange = { store in
+            if !sample || demoNotifications { AppModel.shared.notifications.replanSoon() }
             guard !sample else { return }  // sample data never reaches the widgets
             WidgetSummary.make(from: store).save(appGroup: SharedConfig.appGroup)
             AppModel.shared.updateIconBadge()
         }
         scanner.model = self
+        notifications.attach(self)
         startNetworkMonitor()
     }
 
@@ -191,6 +195,14 @@ final class AppModel {
             await server.setAPIVersionsSupported([version])  // no longer serves 1
         }
         if arguments.contains("-demoServerTooOld") { await server.setCapabilities([Capability.phoneTap]) }
+        // v0.3 screens: `-demoV3 suggestions,fit,stillwant,out,drafts,linkBusy,listing`; `-demoV028` = an older server.
+        if let scenario = argument("-demoV3") {
+            await DemoData.applyScenario(scenario.split(separator: ",").map(String.init), to: server)
+        }
+        if arguments.contains("-demoV028") {
+            await server.setIntegrationVersion("0.2.8")
+            await server.setCapabilities(DemoData.capabilities.filter { Capability.minimumVersion($0).map { !$0.hasPrefix("0.3") } ?? true })
+        }
         demoServer = server
         // A home address and a remote one, like a real install. `-demoNetwork remote`
         // simulates cellular (home doesn't answer); the default is home Wi-Fi.
@@ -271,6 +283,7 @@ final class AppModel {
         demoServer = nil
         #endif
         keychain.remove(Self.accountKey)
+        notifications.clear()
         diag("auth", "signed out")
         await wipeLocalData()
         router.reset()
@@ -307,6 +320,11 @@ final class AppModel {
 
     func didBecomeActive() {
         scanner.checkPendingRequest()
+        // A product link shared to "Add to Laundry Hub" that couldn't finish there: Add picks it up.
+        if phase == .signedIn, permissions.canSmartAdd, router.addRequest == nil,
+           !(SharedConfig.defaults.stringArray(forKey: SharedConfig.sharedLinksKey) ?? []).isEmpty {
+            router.add(uid: nil)
+        }
         guard let engine else { return }
         if wentToBackground || engine.isSuspended {
             diag("lifecycle", "active after background")
@@ -323,6 +341,8 @@ final class AppModel {
         var garmentID: String
         var replace: Bool
         var until: Date
+        /// v0.3.0: who started it ("Waiting for a tap (Heather)…").
+        var by: String?
     }
 
     /// The server keeps one session; starting another replaces it. Seeded from
@@ -333,15 +353,39 @@ final class AppModel {
         if let session = attachSession, session.garmentID == garmentID, session.until > .now { return session }
         if attachSession == nil, let link = store.meta.link, link.garmentID == garmentID,
            let until = HADate.parse(link.expires), until > .now {
-            return AttachSession(garmentID: garmentID, replace: link.replace, until: until)
+            return AttachSession(garmentID: garmentID, replace: link.replace, until: until, by: link.by)
         }
         return nil
     }
 
-    func startAttach(_ garment: Garment, replace: Bool) async {
-        guard let result = await call(.attachTag(garment.id, replace: replace)) else { return }
-        let until = HADate.parse(result["waiting_until"]?.stringValue) ?? Date().addingTimeInterval(120)
-        attachSession = AttachSession(garmentID: garment.id, replace: replace, until: until)
+    /// Someone else's session on another garment (v0.3.0): "Waiting for Alex to tap a tag on another garment."
+    func otherAttachSession(excluding garmentID: String) -> (by: String?, until: Date)? {
+        guard attachSession == nil || attachSession?.until ?? .distantPast < .now,
+              let link = store.meta.link, link.garmentID != garmentID,
+              let until = HADate.parse(link.expires), until > .now else { return nil }
+        return (link.by, until)
+    }
+
+    /// Starts waiting for the next unknown tap. Returns the server's refusal when
+    /// someone else is linking (v0.3.0 `link_busy`: "Alex is linking a tag — try again in 90s").
+    @discardableResult
+    func startAttach(_ garment: Garment, replace: Bool) async -> String? {
+        guard let engine else { return nil }
+        do {
+            let result = try await engine.call(.attachTag(garment.id, replace: replace))
+            let until = HADate.parse(result["waiting_until"]?.stringValue) ?? Date().addingTimeInterval(120)
+            attachSession = AttachSession(garmentID: garment.id, replace: replace, until: until,
+                                          by: result["by"]?.stringValue ?? store.userName)
+            return nil
+        } catch let error as HAError where error.code == "link_busy" {
+            diag("attach", "refused: someone else is linking")
+            return error.localizedDescription
+        } catch let error as HAError where error == .notConnected {
+            store.addBanner(Banner(kind: .info, message: "This needs a connection to Home Assistant. Try again when you're online."))
+        } catch {
+            store.addBanner(Banner(kind: .error, message: error.localizedDescription))
+        }
+        return nil
     }
 
     func cancelAttach(_ garmentID: String) {
@@ -353,8 +397,8 @@ final class AppModel {
     /// The open session, if any (ours, or the server's `data.link` after a relaunch).
     var anyAttachSession: AttachSession? {
         if let session = attachSession, session.until > .now { return session }
-        if let link = store.meta.link, let until = HADate.parse(link.expires), until > .now {
-            return AttachSession(garmentID: link.garmentID, replace: link.replace, until: until)
+        if let link = store.meta.link, let garmentID = link.garmentID, let until = HADate.parse(link.expires), until > .now {
+            return AttachSession(garmentID: garmentID, replace: link.replace, until: until, by: link.by)
         }
         return nil
     }
@@ -391,6 +435,8 @@ final class AppModel {
         let id = UUID()
         var message: String
         var expires: Date
+        /// "Undo", or another one-tap follow-up ("Add a reason"); nil = just the message.
+        var actionLabel: String? = "Undo"
         static func == (a: UndoToast, b: UndoToast) -> Bool { a.id == b.id }
     }
 
@@ -402,6 +448,17 @@ final class AppModel {
         Task {
             let receipt = await engine.wear(garment.id)
             showUndo("Wore \(garment.name)") { engine.undoWear(receipt) }
+        }
+    }
+
+    /// A toast without Undo (v0.3 actions: "Back in the closet", "Listing written"…).
+    func showToast(_ message: String, seconds: TimeInterval = 4, action: (label: String, run: () -> Void)? = nil) {
+        let toast = UndoToast(message: message, expires: Date().addingTimeInterval(seconds), actionLabel: action?.label)
+        undoToast = toast
+        undoAction = action?.run
+        Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if undoToast?.id == toast.id { undoToast = nil; undoAction = nil }
         }
     }
 

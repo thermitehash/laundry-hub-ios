@@ -25,7 +25,7 @@ struct HomeView: View {
             .padding(Hub.Space.s4)
         }
         .background(Hub.surface)
-        .navigationTitle("Laundry")
+        .navigationTitle("Laundry Hub")
         .refreshable { await model.engine?.refresh() }
     }
 
@@ -60,8 +60,15 @@ struct HomeView: View {
             .font(.subheadline).foregroundStyle(Hub.muted)
             .accessibilityIdentifier("home-summary")
 
+        // home.js order: Purchases, Missing, Today, the oldest fit question, retire, Still want this?
         PurchasesCard(cards: model.store.purchasesToReview(for: model.permissions))
         MissingCard(missing: garments.filter(\.missing), days: model.store.meta.missingAfterDays)
+        TodayCard()
+        let asking = garments.filter { $0.v3.fitQuestion != nil }
+            .sorted { ($0.v3.fitQuestion?.askedAt ?? "") < ($1.v3.fitQuestion?.askedAt ?? "") }
+        if let first = asking.first { FitCard(garment: first) }
+        if let retire = garments.first(where: { $0.v3.retireSuggested }) { RetireCard(garment: retire) }
+        ForEach(garments.filter { $0.v3.stillWant != nil }.prefix(2)) { StillWantCard(garment: $0) }
 
         SectionLabel("Closets")
         LazyVGrid(columns: columns, spacing: 12) {
@@ -71,10 +78,10 @@ struct HomeView: View {
                     model.router.drill(.location(LocationKey(rawValue: closet) ?? .closet1))
                 }
             }
-            if model.permissions.showsOutPile {
-                // v0.3 hook: the server lists `out_state` once it has the out pile.
-                let out = garments.filter { $0.outSince != nil }
-                Tile(name: "Out", items: out, hint: "Nothing out") { model.router.drill(ClosetFilters()) }
+            // v0.3.0: out of the closet (wearing, or on the pile); shown while anything is out.
+            let out = garments.filter(\.isOut)
+            if model.permissions.showsOutPile, !out.isEmpty {
+                Tile(name: "Out", items: out, hint: "Nothing out") { model.router.drill(.location(.wearing)) }
             }
         }
 
@@ -152,8 +159,8 @@ struct MissingCard: View {
                         .frame(width: 40, height: 40)
                         .background(Hub.warnTint, in: Circle())
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Missing · \(missing.count)").font(.headline)
-                        Text("Not seen in \(days) days: \(missing.prefix(3).map(\.name).joined(separator: ", "))\(missing.count > 3 ? "…" : "")")
+                        Text("Missing (not seen in \(days) days) · \(missing.count)").font(.headline)
+                        Text("\(missing.prefix(3).map(\.name).joined(separator: ", "))\(missing.count > 3 ? "…" : "")")
                             .font(.subheadline).foregroundStyle(Hub.muted).multilineTextAlignment(.leading)
                     }
                     Spacer(minLength: 0)

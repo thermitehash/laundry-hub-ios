@@ -10,11 +10,22 @@ struct LaundryHubApp: App {
         BackgroundRefresh.register()
     }
 
+    static var forcedScheme: ColorScheme? {
+        switch UserDefaults.standard.string(forKey: "UIUserInterfaceStyle")?.lowercased() {
+        case "dark": .dark
+        case "light": .light
+        default: nil
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(model)
                 .tint(Hub.accent)
+                // `-UIUserInterfaceStyle dark` (screenshots, UI tests): SwiftUI ignores the
+                // launch argument by itself, so apply it.
+                .preferredColorScheme(Self.forcedScheme)
                 .task { await model.launch() }
                 .onOpenURL { model.router.handle($0, scanner: model.scanner) }
                 .onReceive(NotificationCenter.default.publisher(for: SharedConfig.scanRequested)) { _ in
