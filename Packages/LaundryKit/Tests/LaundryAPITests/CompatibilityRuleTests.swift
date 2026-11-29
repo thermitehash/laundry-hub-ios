@@ -73,10 +73,10 @@ struct CompatibilityRuleTests {
     /// One malformed record no longer empties the whole list.
     @Test func oneBadGarmentDoesNotEmptyTheSnapshot() throws {
         let json = #"{"rev":5,"garments":[{"id":"g1","name":"Shirt","uids":[],"wash_bin":"darks","dry_type":"hang"},{"name":"no id"}]}"#
-        _ = DecodeIssues.drain()
-        let snapshot = try JSONDecoder.laundry.decode(Snapshot.self, from: Data(json.utf8))
+        // Its own tally: other suites decoding in parallel can't change the count.
+        let (snapshot, tally) = try DecodeIssues.collect { try JSONDecoder.laundry.decode(Snapshot.self, from: Data(json.utf8)) }
         #expect(snapshot.garments.map(\.id) == ["g1"])
-        #expect(DecodeIssues.drain().0 == 1)
+        #expect(tally.count == 1)
     }
 
     /// The v0.2.6 card view (purchases.py `view`).

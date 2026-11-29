@@ -150,6 +150,9 @@ extension SyncEngine {
             }
         case "care/rules", "care/rule_delete":
             if let list = result["rules"]?.arrayValue { store.setCareRules(list.compactMap { try? $0.decode(CareRule.self) }) }
+        case "care/undo_learned":
+            // The rule that tap taught is gone (or back as it was).
+            Task { if let rules = try? await self.call(.careRules) { self.applyFeedResult(rules, of: .careRules) } }
         case "care/confirm":
             // A correction teaches a rule: read the list again.
             if result["rule"]?.objectValue != nil {

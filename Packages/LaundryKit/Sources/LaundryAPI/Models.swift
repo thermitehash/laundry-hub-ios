@@ -31,16 +31,55 @@ struct Lossy<T: Decodable>: Decodable {
 }
 
 /// Records skipped by lossy decoding, so the app can log them and offer an update.
+///
+/// A caller that wants only its own decode's tally runs it inside `collect`: the
+/// count is task-local, so parallel decodes (other reads, other test suites) can't
+/// add to it or reset it. Outside `collect` it goes to the process-wide tally.
 public enum DecodeIssues {
+    public final class Tally: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _count = 0
+        private var _lastKind: String?
+        public init() {}
+        public var count: Int { lock.withLock { _count } }
+        public var lastKind: String? { lock.withLock { _lastKind } }
+        func add(_ dropped: Int, _ kind: String) {
+            lock.withLock {
+                _count += dropped
+                _lastKind = kind
+            }
+        }
+    }
+
+    @TaskLocal static var current: Tally?
+
     private static let lock = NSLock()
     nonisolated(unsafe) private static var count = 0
     nonisolated(unsafe) private static var lastKind: String?
 
     static func record(dropped: Int, of kind: String) {
+        if let tally = current {
+            tally.add(dropped, kind)
+            return
+        }
         lock.withLock {
             count += dropped
             lastKind = kind
         }
+    }
+
+    /// Runs `body` with its own tally and returns what it dropped.
+    public static func collect<T>(_ body: () throws -> T) rethrows -> (T, Tally) {
+        let tally = Tally()
+        let value = try $current.withValue(tally) { try body() }
+        return (value, tally)
+    }
+
+    public static func collect<T>(isolation: isolated (any Actor)? = #isolation,
+                                  _ body: () async throws -> T) async rethrows -> (T, Tally) {
+        let tally = Tally()
+        let value = try await $current.withValue(tally, operation: { try await body() }, isolation: isolation)
+        return (value, tally)
     }
 
     /// Takes and resets the tally: (records dropped, last record type).

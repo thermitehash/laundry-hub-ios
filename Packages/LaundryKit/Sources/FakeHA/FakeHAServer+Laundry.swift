@@ -197,10 +197,48 @@ extension FakeHAServer {
         guard g.v3.careToConfirm, g.v3.careSuggestion?.asked != true else { return }
         if let chosenBin, chosenBin != previousBin {
             g.washBin = previousBin
-            _ = try? confirmCare(&g, washBin: chosenBin, dryType: nil, fields: ["wash_bin"])
+            let before = careRules.first { $0.key == careKey(g) }
+            let rule = try? confirmCare(&g, washBin: chosenBin, dryType: nil, fields: ["wash_bin"])
             g.v3.careSuggestion?.undoBin = previousBin
+            if capabilities.contains(Capability.careUndo) {
+                idCounterV3 += 1
+                let event = CareLearned(eventID: "ev\(idCounterV3)", previousBin: previousBin, washBin: chosenBin, ruleID: rule?.id)
+                learnedTaps[event.eventID] = (g.id, before, rule?.id, previousBin)
+                g.v3.careSuggestion?.learned = event
+                lastLearned = event
+            }
         }
         g.v3.careSuggestion?.asked = true
+    }
+
+    /// v0.3.11 `care/undo_learned`: the bin comes back, unconfirmed; the rule the tap
+    /// taught goes (or back as it was). Its own function: the big switch's frame
+    /// would overflow the fake's task stack.
+    @inline(never)
+    func undoLearned(_ p: [String: JSONValue], user: User) throws -> JSONValue {
+        try requireCapability(Capability.careUndo)
+        var g = try writableGarment(p, user)
+        let wanted = p["event_id"]?.stringValue
+        guard let event = g.v3.careSuggestion?.learned, let record = learnedTaps[event.eventID] else {
+            if wanted != nil { throw Failure(code: "unknown_event", message: "That tap can't be undone") }
+            return ["undone": false, "garment": try JSONValue.from(view(g))]
+        }
+        if let wanted, wanted != event.eventID { throw Failure(code: "unknown_event", message: "That tap can't be undone") }
+        g.washBin = record.previousBin
+        var done = g.v3.careDone
+        done.washBin = false
+        g.v3.careConfirmed = done
+        g.v3.careStatus = "to_confirm"
+        g.v3.careSuggestion?.learned = nil
+        g.v3.careSuggestion?.undoBin = nil
+        if let id = record.ruleID, let index = careRules.firstIndex(where: { $0.id == id }) {
+            if let before = record.before { careRules[index] = before } else { careRules.remove(at: index) }
+        }
+        learnedTaps[event.eventID] = nil
+        let saved = bump(g)
+        garments[saved.id] = saved
+        broadcastChanged()
+        return ["undone": true, "garment": try JSONValue.from(view(saved))]
     }
 
     func laundryCare(_ command: LaundryCommand, user: User) throws -> JSONValue? {
@@ -285,6 +323,8 @@ extension FakeHAServer {
             garments[g.id] = g
             broadcastChanged()
             return ["garment": try JSONValue.from(view(g))]
+        case "care/undo_learned":
+            return try undoLearned(p, user: user)
         case "care/rules":
             try requireCapability(Capability.careSuggest)
             return ["rules": try JSONValue.from(careRulesView)]
@@ -364,6 +404,12 @@ extension FakeHAServer {
         return bits.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
+    /// v0.3.12: dry summaries join with " · ", like the bins.
+    func drySummaryView(_ s: DrySettings) -> String {
+        let text = Self.drySummary(s)
+        return capabilities.contains(Capability.powerCandidates) ? text.replacingOccurrences(of: ", ", with: " · ") : text
+    }
+
     func washSettings(_ id: String) -> WashSettings {
         let base = Self.washDefaults(zones[id]?.name ?? "")
         guard let stored = zoneSettings[id], !stored.isEmpty,
@@ -392,7 +438,7 @@ extension FakeHAServer {
         } else {
             let s = drySettings(z.id)
             z.settings = try? JSONValue.from(s)
-            z.summary = Self.drySummary(s)
+            z.summary = drySummaryView(s)
         }
         return z
     }
@@ -435,7 +481,7 @@ extension FakeHAServer {
                 machineTypes.append((s, members))
             } else {
                 takeOut.append(TakeOutGroup(dryType: dryID, name: zones[dryID]?.name ?? "Hang", method: s.method,
-                                            instructions: Self.drySummary(s), count: members.count, garments: members.map(ref)))
+                                            instructions: drySummaryView(s), count: members.count, garments: members.map(ref)))
             }
         }
         var combo = MachineGroup()
@@ -457,6 +503,17 @@ extension FakeHAServer {
             }
             combo = MachineGroup(heat: heat, dryness: level, minutes: machineTypes.map { $0.0.minutes ?? 60 }.max(),
                                  label: "\(Self.heatLabel[heat]!), \(Self.drynessLabel[level]!)", reason: reason)
+        }
+        if atLeast("0.3.13"), !machine.isEmpty {
+            // laundry.py `dry_by_hand`: unless a linked washer takes dryer heat, dryness or time.
+            let settable = washer.mode == "device" && !washer.statusOnly && washer.fallback == nil
+                && ["dry_heat", "dry_level", "dry_time"].contains { WasherConfig.entity(washer.roles, $0) != nil }
+            if !settable {
+                var bits = [Self.heatLabel[combo.heat ?? ""] ?? "", Self.drynessLabel[combo.dryness ?? ""] ?? ""]
+                if let m = combo.minutes { bits.append("\(m) min") }
+                combo.byHand = true
+                combo.handText = "Set drying on the washer: " + bits.filter { !$0.isEmpty }.joined(separator: " · ")
+            }
         }
         combo.count = machine.count
         combo.garments = machine.map(ref)
@@ -612,7 +669,9 @@ extension FakeHAServer {
                 washEnds: HADate.string(now.addingTimeInterval(Double(plan.cycleMinutes * 60))),
                 machineIDs: plan.machine.garments.map(\.id), takeOutIDs: plan.takeOut.groups.flatMap(\.garments).map(\.id),
                 dry: LoadDry(heat: plan.machine.heat, dryness: plan.machine.dryness, minutes: plan.machine.minutes,
-                             label: plan.machine.label, reason: plan.machine.reason), by: user.owner)
+                             label: plan.machine.label, reason: plan.machine.reason,
+                             byHand: atLeast("0.3.13") ? plan.machine.byHand : nil,
+                             handText: atLeast("0.3.13") ? plan.machine.handText : nil), by: user.owner)
             let dryMinutes = record.machineIDs.isEmpty || !record.combo ? 0 : (record.dry.minutes ?? 60)
             record.ends = HADate.string(now.addingTimeInterval(Double((plan.cycleMinutes + dryMinutes) * 60)))
             // A linked washer gets the bin's settings, only while it isn't running.
@@ -621,7 +680,10 @@ extension FakeHAServer {
                 record.applied = [AppliedSetting(role: "water_temperature", value: w.waterTemperature),
                                   AppliedSetting(role: "spin", value: w.spin), AppliedSetting(role: "soil", value: w.soil),
                                   AppliedSetting(role: "detergent", value: w.detergent)]
-                if washer.remoteStart, washerRemoteControl {
+                // 0.3.11: only for an admin who sends confirm_remote_start.
+                let confirmed = !capabilities.contains(Capability.remoteStartAdmin)
+                    || (user.role == .admin && p["confirm_remote_start"]?.boolValue == true)
+                if washer.remoteStart, washerRemoteControl, confirmed {
                     record.applied.append(AppliedSetting(role: "start", value: "start"))
                     washer.status = WasherStatus(running: true, phase: "washing", job: "wash")
                 }
@@ -670,14 +732,37 @@ extension FakeHAServer {
         case "washer/devices":
             try requireCapability(Capability.washerLink)
             try requireAdmin(user)
-            return ["devices": try JSONValue.from(washerDevices.map(\.device))]
+            guard atLeast("0.3.12") else { return ["devices": try JSONValue.from(washerDevices.map(\.device))] }
+            // 0.3.12/0.3.13: candidates best first, the rest under others, or why none.
+            var devices = washerDevices.map { d -> WasherDevice in
+                var device = d.device
+                device.integration = d.detect.profileName
+                device.rolesFilled = d.detect.roles.values.filter { $0 != nil }.count
+                device.rolesTotal = WasherConfig.roleOrder.count
+                device.combo = d.detect.combo
+                return device
+            }.sorted { ($0.rolesFilled ?? 0) > ($1.rolesFilled ?? 0) }
+            for i in devices.indices { devices[i].best = i == 0 }
+            let reason: String? = devices.isEmpty
+                ? "No device in Home Assistant looks like a washer: none has a machine-state or cycle sensor, or washer/dryer in its name, with at least 4 washer features."
+                : nil
+            var answer: [String: JSONValue] = ["devices": try JSONValue.from(devices), "reason": JSONValue(reason),
+                                               "power_sensors": try JSONValue.from(powerMeters)]
+            if atLeast("0.3.13") { answer["others"] = try JSONValue.from(otherDevices) }
+            return .object(answer)
+        case "washer/power_candidates":
+            try requireCapability(Capability.powerCandidates)
+            try requireAdmin(user)
+            return ["sensors": try JSONValue.from(powerMeters)]
         case "washer/detect":
             try requireCapability(Capability.washerLink)
             try requireAdmin(user)
             guard let device = washerDevices.first(where: { $0.device.id == p["device_id"]?.stringValue }) else {
                 throw Failure(code: "unknown_device", message: "That device no longer exists")
             }
-            return try JSONValue.from(device.detect)
+            var detect = device.detect
+            if atLeast("0.3.13") { detect.rolesSummary = Self.rolesSummary(detect.roles) }
+            return try JSONValue.from(detect)
         case "washer/config":
             try requireCapability(Capability.washerLink)
             try requireAdmin(user)
@@ -700,13 +785,28 @@ extension FakeHAServer {
             }
             for (role, value) in p["roles"]?.objectValue ?? [:] {
                 guard WasherConfig.roleOrder.contains(role) else { throw Failure(code: "invalid_role", message: "Unknown role \(role)") }
+                // 0.3.13: one entity per role (machine_state and job_state may share).
+                if atLeast("0.3.13"), let entity = value.stringValue,
+                   let other = washer.roles.first(where: { $0.key != role && $0.value == entity })?.key,
+                   Set([role, other]) != Set(["machine_state", "job_state"]) {
+                    throw Failure(code: "duplicate_role", message: "\(entity) is already \(WasherConfig.defaultRoleLabels[other] ?? other)")
+                }
                 washer.roles[role] = .some(value.stringValue)
             }
             if let v = p["combo"]?.boolValue { washer.combo = v }
             if let v = p["apply_settings"]?.boolValue { washer.applySettings = v }
             if let v = p["remote_start"]?.boolValue { washer.remoteStart = v }
-            if let v = p["power_entity"] { washer.powerEntity = v.stringValue }
+            if let v = p["power_entity"] {
+                // 0.3.12: validated against the live power sensors.
+                if capabilities.contains(Capability.powerCandidates), let id = v.stringValue,
+                   !powerMeters.contains(where: { $0.entityID == id }) {
+                    throw Failure(code: "invalid_power_sensor", message: "\(id) isn't a live power sensor")
+                }
+                washer.powerEntity = v.stringValue
+            }
             if let v = p["power_threshold"]?.doubleValue { washer.powerThreshold = v }
+            if let v = p["power_quiet_minutes"]?.intValue { washer.powerQuietMinutes = v }
+            if let v = p["power_dry_watts"]?.doubleValue { washer.powerDryWatts = v }
             if p.keys.contains(where: { $0 != "id" }) { broadcastChanged() }
             return try JSONValue.from(washerView)
         default:
@@ -719,6 +819,15 @@ extension FakeHAServer {
         w.roleLabels = WasherConfig.defaultRoleLabels
         w.canPause = canPauseWasher
         w.canResume = canResumeWasher
+        if capabilities.contains(Capability.remoteStartAdmin) {
+            w.remoteStartAllowed = w.remoteStart && w.mode == "device" && !w.statusOnly && w.fallback == nil
+        }
+        if capabilities.contains(Capability.assignUnowned) {
+            w.powerQuietMinutes = w.powerQuietMinutes ?? 5
+            w.powerDryWatts = w.powerDryWatts ?? 700
+        }
+        if capabilities.contains(Capability.powerCandidates), w.mode == "power" { w.powerCandidates = powerMeters }
+        if atLeast("0.3.13"), w.deviceID != nil { w.rolesSummary = Self.rolesSummary(w.roles) }
         if capabilities.contains(Capability.washerFallback), w.fallback != nil {
             w.offlineText = WasherConfig.offlineFallbackText
             w.redetect = redetectView
@@ -739,10 +848,32 @@ extension FakeHAServer {
         var w = washerView
         if user.role == .member {
             w = WasherConfig(mode: w.mode, profileName: w.profileName, combo: w.combo, status: w.status,
-                             canPause: w.canPause, canResume: w.canResume, offlineText: w.offlineText)
+                             canPause: w.canPause, canResume: w.canResume, offlineText: w.offlineText,
+                             remoteStartAllowed: w.remoteStartAllowed == nil ? nil : false)
         }
         meta.washer = w
         meta.load = memberLoad(loadRecord.map(loadView), user)
+    }
+
+    /// The integration version is at least `version` (features without a capability).
+    func atLeast(_ version: String) -> Bool {
+        integrationVersion.compare(version, options: .numeric) != .orderedAscending
+    }
+
+    /// laundry.py `roles_summary` (0.3.13); Time remaining is calculated from Completion time.
+    static func rolesSummary(_ roles: [String: String?]) -> RolesSummary {
+        let filled = WasherConfig.roleOrder.filter { WasherConfig.entity(roles, $0) != nil }
+        let label = { (r: String) in WasherConfig.defaultRoleLabels[r] ?? r }
+        var derived: [RolesSummary.Derived] = []
+        if WasherConfig.entity(roles, "time_remaining") == nil, WasherConfig.entity(roles, "completion_time") != nil {
+            derived.append(.init(role: "time_remaining", from: "completion_time", label: label("time_remaining"),
+                                 text: "Calculated from \(label("completion_time"))"))
+        }
+        let derivedRoles = Set(derived.map(\.role))
+        let missing = WasherConfig.roleOrder.filter { WasherConfig.entity(roles, $0) == nil && !derivedRoles.contains($0) }.map(label)
+        let total = WasherConfig.roleOrder.count
+        let text = "\(filled.count) of \(total) roles filled" + (filled.count < total ? " · \(total - filled.count) not available on this washer" : "")
+        return RolesSummary(rolesText: text, rolesFilled: filled.count, rolesTotal: total, rolesMissing: missing, rolesDerived: derived)
     }
 
     /// v0.3.9 `data.me` and `data.unowned_garments`.

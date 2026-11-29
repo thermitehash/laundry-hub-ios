@@ -183,15 +183,21 @@ public actor LaundryClient {
                     if Task.isCancelled { return }
                     attempt = 0
                 } catch let error as HAError where error.isUnauthorized {
+                    if Task.isCancelled { return }
                     setState(.signedOut(error.localizedDescription))
                     return
                 } catch {
+                    // A stop()/reconnect() cancelled this loop: a newer loop owns the state now.
+                    if Task.isCancelled { return }
                     diag("connection", "connect failed: \(error.localizedDescription)", level: .warning)
                     setState(.offline)
                 }
             }
             if case .connected = state, let connection {
                 await connection.waitUntilClosed()
+                // The old socket of a reconnect finished closing: never touch the new one.
+                if Task.isCancelled { return }
+                guard self.connection === connection else { continue }
                 self.connection = nil
                 setState(.offline)
                 continue

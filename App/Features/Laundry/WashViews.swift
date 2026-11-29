@@ -74,6 +74,7 @@ struct WashCard: View {
 /// a washer or power sensor that's available now (never the one that went away).
 struct WasherGoneBanner: View {
     @Environment(AppModel.self) private var model
+    @State private var redetecting = false
 
     var body: some View {
         if let washer = model.store.meta.washer, washer.isDisconnected {
@@ -86,7 +87,10 @@ struct WasherGoneBanner: View {
                     Text("\(name) has been unavailable, so loads use the timer.").font(.footnote).foregroundStyle(Hub.muted)
                 }
                 if model.permissions.canSetUpWasher {
-                    redetect(washer.redetect ?? WasherRedetect())
+                    // The same list as Find washer, plus power sensors; never the washer that went away.
+                    Button("Re-detect") { redetecting = true }
+                        .buttonStyle(.small)
+                        .accessibilityIdentifier("washer-redetect")
                 }
             }
             .padding(10)
@@ -94,28 +98,26 @@ struct WasherGoneBanner: View {
             .background(Hub.warnTint, in: RoundedRectangle(cornerRadius: 10))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("washer-gone")
+            .sheet(isPresented: $redetecting) {
+                NavigationStack { FindWasherSheet(excluding: washer.fallback?.deviceID ?? "", showPower: true) }
+                    .presentationDetents([.medium, .large])
+            }
         }
     }
+}
 
-    @ViewBuilder private func redetect(_ found: WasherRedetect) -> some View {
-        if found.isEmpty {
-            Text("No other washer or power sensor is available right now. Check the washer in Home Assistant; Manual keeps working.")
-                .font(.footnote).foregroundStyle(Hub.muted)
-                .accessibilityIdentifier("washer-redetect-none")
-        } else {
-            Menu {
-                ForEach(found.devices) { device in
-                    Button("Link \(device.name ?? device.detail)") { Task { await model.relinkWasher(device) } }
-                }
-                ForEach(found.powerSensors) { sensor in
-                    Button("Follow \(sensor.name) (power sensor)") { Task { await model.usePowerSensor(sensor) } }
-                }
-            } label: {
-                Text("Re-detect")
-            }
-            .buttonStyle(.small)
-            .accessibilityIdentifier("washer-redetect")
-        }
+/// 0.3.13 `by_hand`: "Set drying on the washer: Low · Less dry · 60 min (this
+/// washer can't take drying settings)". Steps only: nothing implies they were applied.
+struct DryByHandBanner: View {
+    let text: String
+
+    var body: some View {
+        Label("\(text) (this washer can't take drying settings)", systemImage: "hand.point.up.left")
+            .font(.footnote)
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Hub.warnTint, in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityIdentifier("dry-by-hand")
     }
 }
 
@@ -180,7 +182,9 @@ struct LoadCard: View {
                 }
                 if load.machineTotal > 0 {
                     Text(load.machineText).font(.subheadline)
-                    if load.combo, washer?.dryIsInstruction == true, let label = load.dry.label {
+                    if load.dry.byHand == true, let hand = load.dry.handText, !hand.isEmpty {
+                        DryByHandBanner(text: hand)
+                    } else if load.dry.byHand == nil, load.combo, washer?.dryIsInstruction == true, let label = load.dry.label {
                         Text("Set the dryer by hand: \(label)").font(.footnote).foregroundStyle(Hub.muted)
                     }
                     LoadRefStrip(refs: load.machine)
@@ -198,10 +202,17 @@ struct LoadCard: View {
                     Button("Load done") { Task { await model.loadDone("all") } }
                         .buttonStyle(.smallProminent)
                         .accessibilityIdentifier("load-done")
-                    if model.permissions.canPauseLoads, load.canPause || load.canResume {
-                        Button(load.canResume ? "Resume" : "Pause washer") { Task { await model.pauseLoad(resume: load.canResume) } }
+                    // Pause for anyone the server offers it to; Resume only on `can_resume`
+                    // (v0.3.14 makes that admin / remote-start only, server-side).
+                    if model.permissions.canPauseLoads, load.canPause {
+                        Button("Pause washer") { Task { await model.pauseLoad(resume: false) } }
                             .buttonStyle(.small)
                             .accessibilityIdentifier("load-pause")
+                    }
+                    if model.permissions.canPauseLoads, load.canResume {
+                        Button("Resume") { Task { await model.pauseLoad(resume: true) } }
+                            .buttonStyle(.smallProminent)
+                            .accessibilityIdentifier("load-resume")
                     }
                     Button("Cancel") { confirmCancel = true }.font(.subheadline)
                         .accessibilityIdentifier("load-cancel")
@@ -292,7 +303,9 @@ struct WashBinView: View {
                     if !plan.machine.reason.isEmpty {
                         Text(plan.machine.reason).font(.subheadline).foregroundStyle(Hub.muted)
                     }
-                    if plan.combo, washer?.dryIsInstruction ?? true, !plan.machine.label.isEmpty {
+                    if plan.machine.byHand, !plan.machine.handText.isEmpty {
+                        DryByHandBanner(text: plan.machine.handText)
+                    } else if plan.combo, washer?.dryIsInstruction ?? true, !plan.machine.label.isEmpty {
                         Text("Set the dryer by hand: \(plan.machine.label)").font(.footnote).foregroundStyle(Hub.muted)
                     }
                     LoadRefStrip(refs: plan.machine.garments)
@@ -328,25 +341,44 @@ struct WashBinView: View {
             .disabled(starting)
             .accessibilityIdentifier("load-start")
             .confirmationDialog(confirmTitle(washer), isPresented: $confirmStart, titleVisibility: .visible) {
-                Button("Start load") { start(plan) }
+                if remoteStartGated {
+                    // 0.3.11: an admin chooses; without the confirm the machine isn't started.
+                    Button("Start the washer too") { start(plan, remote: true) }
+                    Button("Start load only") { start(plan) }
+                } else {
+                    Button("Start load") { start(plan) }
+                }
             } message: {
                 Text(confirmMessage(washer, plan))
             }
         }
     }
 
-    /// A linked washer may start remotely: always ask first. Manual only starts a timer.
+    /// 0.3.11 (`remote_start_admin`): the server starts the machine only for an
+    /// admin who confirms, so only `remote_start_allowed` asks. Nobody else is asked.
+    private var remoteStartGated: Bool {
+        model.permissions.hasRemoteStartAdmin && model.store.meta.washer?.remoteStartAllowed == true
+    }
+
+    /// Before 0.3.11 a linked washer may start remotely for anyone: always ask first.
+    /// Manual only starts a timer.
     private func needsConfirm(_ washer: WasherConfig?) -> Bool {
+        if model.permissions.hasRemoteStartAdmin { return remoteStartGated }
         guard let washer, washer.mode == "device", !washer.isDisconnected else { return false }  // a fallen-back washer is Manual
         return model.permissions.isAdmin ? (washer.remoteStart || washer.applySettings) : true
     }
 
     private func confirmTitle(_ washer: WasherConfig?) -> String {
-        model.permissions.isAdmin && washer?.remoteStart == true ? "Start the washer now?" : "Start load?"
+        if model.permissions.hasRemoteStartAdmin { return "Start the washer remotely too?" }
+        return model.permissions.isAdmin && washer?.remoteStart == true ? "Start the washer now?" : "Start load?"
     }
 
     private func confirmMessage(_ washer: WasherConfig?, _ plan: LoadPlan) -> String {
         guard let washer else { return "" }
+        if model.permissions.hasRemoteStartAdmin {
+            return (washer.applySettings ? "\(plan.name)'s settings go on the washer while it isn't running. " : "")
+                + "\"Start load only\" follows the load without starting the machine."
+        }
         if !model.permissions.isAdmin {
             return "Laundry Hub puts \(plan.name)'s settings on the washer. If an admin turned on remote start, the washer starts now."
         }
@@ -358,10 +390,10 @@ struct WashBinView: View {
         return parts.joined(separator: " ")
     }
 
-    private func start(_ plan: LoadPlan) {
+    private func start(_ plan: LoadPlan, remote: Bool = false) {
         Task {
             starting = true
-            if await model.startLoad(plan.washBin, name: plan.name) { dismiss() }
+            if await model.startLoad(plan.washBin, name: plan.name, confirmRemoteStart: remote) { dismiss() }
             starting = false
         }
     }

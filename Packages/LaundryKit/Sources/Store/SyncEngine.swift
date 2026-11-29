@@ -71,7 +71,8 @@ public final class SyncEngine {
     @ObservationIgnored public var onWipe: (@MainActor () async -> Void)?
     /// v0.3.7: a phone tap into another bin answered a garment's suggested care
     /// (the app says so, with Undo).
-    @ObservationIgnored public var onCareAnswer: (@MainActor (Garment) -> Void)?
+    /// 0.3.11: the tap's `event_id` (for `care/undo_learned`), when the server sent one.
+    @ObservationIgnored public var onCareAnswer: (@MainActor (Garment, String?) -> Void)?
     /// This build's number, for `hello` and `min_client` (tests override it).
     @ObservationIgnored public var clientBuild: Int? = Compatibility.clientBuild
     @ObservationIgnored private var warnedAboutUpdate = false
@@ -300,8 +301,10 @@ public final class SyncEngine {
         warnAboutUpdate()
     }
 
-    private func checkDecodeIssues(_ context: String) {
-        let (dropped, kind) = DecodeIssues.drain()
+    /// `tally`: what this read's decode dropped (task-local, so overlapping reads
+    /// don't count each other's records).
+    private func checkDecodeIssues(_ context: String, _ tally: DecodeIssues.Tally) {
+        let (dropped, kind) = (tally.count, tally.lastKind)
         guard dropped > 0 else { return }
         diag("compat", "\(context): skipped \(dropped) record(s) of type \(kind ?? "?") this build can't read", level: .warning)
         warnAboutUpdate()
@@ -327,13 +330,15 @@ public final class SyncEngine {
             changesPending = false
             let ok = await read {
                 if let rev = self.store.rev {
-                    let changes = try await self.client.send(.changes(since: rev), as: Changes.self)
+                    let (changes, tally) = try await DecodeIssues.collect {
+                        try await self.client.send(.changes(since: rev), as: Changes.self)
+                    }
                     if changes.reset {
                         diag("sync", "changes since \(rev): reset (server rev \(changes.rev)); reloading")
                         try await self.fullRead()
                     } else {
                         self.store.apply(changes, now: self.now())
-                        self.checkDecodeIssues("changes")
+                        self.checkDecodeIssues("changes", tally)
                         self.scheduleFeedsRefresh()
                         self.scheduleCleanRefresh()
                     }
@@ -363,12 +368,14 @@ public final class SyncEngine {
 
     /// Full `data` load: replaces every cached record (first run, reset, new account).
     public func fullRead() async throws {
-        let snapshot = try await client.send(.data, as: Snapshot.self, timeout: .seconds(60))
+        let (snapshot, tally) = try await DecodeIssues.collect {
+            try await client.send(.data, as: Snapshot.self, timeout: .seconds(60))
+        }
         store.replaceAll(with: snapshot, now: now())
         lastFullReadAt = now()
         lastFeedsAt = now()
         diag("sync", "full load: rev \(snapshot.rev), \(snapshot.garments.count) garments")
-        checkDecodeIssues("data")
+        checkDecodeIssues("data", tally)
         scheduleCleanRefresh(force: true)
     }
 
@@ -495,7 +502,9 @@ public final class SyncEngine {
             if command.name == "tap", let action = command.params["action"]?.stringValue, action.hasPrefix("in_wash:"),
                let undo = garment.v3.careSuggestion?.undoBin, undo != garment.washBin,
                garment.washBin == String(action.dropFirst("in_wash:".count)) {
-                onCareAnswer?(garment)
+                let eventID = result["event_id"]?.stringValue ?? result["learned"]?["event_id"]?.stringValue
+                    ?? garment.v3.careSuggestion?.learned?.eventID
+                onCareAnswer?(garment, eventID)
             }
             if let cardJSON = result["card"], let card = try? cardJSON.decode(PurchaseCard.self) { store.upsert(card) }
         } else if let cardJSON = result["card"], let card = try? cardJSON.decode(PurchaseCard.self) {

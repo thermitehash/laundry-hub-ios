@@ -5,7 +5,7 @@ PROJECT = LaundryHub.xcodeproj
 SCHEME = LaundryHub
 DD = build/DerivedData
 
-.PHONY: test package-test ui-test build screenshots project icon clean archive testflight check-release bump tokens check-tokens
+.PHONY: test package-test ui-test build screenshots side-by-side project icon clean archive testflight check-release bump tokens check-tokens
 
 ## make test: unit + integration tests (package, on the simulator) and the app build
 test: package-test build
@@ -31,6 +31,13 @@ screenshots:
 	$(MAKE) ui-test SIM="iPhone 17"
 	$(MAKE) ui-test SIM="iPhone 18 Pro"
 	scripts/export_screenshots.sh build docs/screenshots
+
+## make side-by-side: the app at 390×844 pt (iPhone 17e) next to the panel's mobile screenshots
+side-by-side:
+	rm -rf build/ui-iPhone-17e.xcresult
+	$(MAKE) ui-test SIM="iPhone 17e"
+	scripts/export_screenshots.sh build docs/screenshots
+	swift scripts/side_by_side.swift docs/screenshots/panel-mobile docs/screenshots iPhone-17e docs/screenshots/side-by-side
 
 ## TestFlight. Needs Config/Local.xcconfig (DEVELOPMENT_TEAM) and Xcode signed in to the Apple account.
 ## The build number is CURRENT_PROJECT_VERSION in Config/Base.xcconfig: `make bump` before each upload.

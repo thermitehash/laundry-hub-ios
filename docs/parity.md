@@ -4,7 +4,7 @@ The app and the Home Assistant panel follow one design spec: the server's
 [`design/tokens.json`](../design/tokens.json) and
 [`design/components.md`](../design/components.md), copied here from
 thermitehash/ha-laundry-hub at the tag in [`design/UPSTREAM`](../design/UPSTREAM)
-(v0.3.9; unchanged since v0.3.4). The panel's own notes are in its `docs/parity.md`.
+(v0.3.13; unchanged since v0.3.4). The panel's own notes are in its `docs/parity.md`.
 
 ## Design tokens
 
@@ -76,7 +76,8 @@ suffix.
 | `35-care-question` | Garment page: "Colors · Hang rod — right?" | v0.3.7, app only |
 | `36-wash-bin` | Wash a bin: settings and the split by dry type | v0.3.8, app only |
 | `37-load` | The load on Home | v0.3.8, app only |
-| `38-washer-settings` | Settings → Washer | v0.3.8, app only |
+| `38-washer-settings` | Settings → Washer (linked washer first, mode chips, options) | v0.3.13, app only |
+| `39-find-washer` | Find washer: best match, "Other devices (N)" | v0.3.13, app only |
 
 27–33 come from `UITests/V3UITests.swift` and 34–38 from `UITests/LaundryUITests.swift`, in
 light and dark, on the demo household with `-demoV3` scenarios. The panel has no shots of its
@@ -139,8 +140,18 @@ free numbers.
 - **The phone-tap Undo is a toast,** not a notification: the tap happens in the app.
 - **"Whose was this?" is a sheet** of household people (you first, preselected) with
   "Tried — returning" to confirm. A member is never asked: they can only pick themselves.
-- **Re-detect after the washer goes offline is a menu** of what the server lists as available
-  (other washers, power sensors), on the banner itself.
+- **Re-detect after the washer goes offline** opens the Find washer sheet (without the washer
+  that went away) with "Or follow a power sensor" below; the panel lists them on the card.
+- **Find washer is a sheet** with a spinner, the best match first and a collapsed "Other devices
+  (N)", as the panel's sheet. Role rows are two lines like the panel's; the entity picker is a
+  standard iOS menu.
+- **Settings → Washer** has the panel's order and wording (linked washer, mode chips with the
+  helper line, options, power fields only with a sensor). Toggles and pickers save on change with
+  "Saved"; number fields save after a short pause or on Return, since iOS has no "change" on blur.
+- **The Closet tab badge** sits off the icon's top-right corner as in the panel; the app draws it
+  into the tab icon because the system badge can't be moved.
+- **Side by side.** `docs/screenshots/side-by-side/` puts the panel's 390×844 screenshot (left)
+  next to the app's on the iPhone 17e simulator, also 390×844 points (right), light and dark.
 - **The Clean (to put away) count** comes from the server's sensor, read over HA's REST API;
   the list behind the tile is the garments this device can see.
 

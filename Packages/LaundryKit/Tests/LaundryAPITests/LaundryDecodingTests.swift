@@ -138,4 +138,45 @@ struct LaundryDecodingTests {
         #expect(LaundryCommand.tryonFromCard("c1", owner: "person.sam").params["owner"] == .string("person.sam"))
         #expect(Compatibility.isKnownErrorCode("cant_pause") && Compatibility.isKnownErrorCode("owner_needed"))
     }
+
+    /// v0.3.10–v0.3.13 shapes, as docs/app-api.md at tag v0.3.13 writes them.
+    @Test func v0313WasherShapes() throws {
+        let washer = try decode(WasherConfig.self, """
+        {"mode": "device", "device_id": "dev1", "device_name": "Washer", "remote_start": true, "remote_start_allowed": true,
+         "power_quiet_minutes": 5, "power_dry_watts": 700, "power_candidates": [],
+         "roles_text": "14 of 19 roles filled · 5 not available on this washer", "roles_filled": 14, "roles_total": 19,
+         "roles_missing": ["Extra rinse", "Dryer heat", "Dryness level", "Dry time"],
+         "roles_derived": [{"role": "time_remaining", "from": "completion_time", "label": "Time remaining",
+                            "text": "Calculated from Completion time"}]}
+        """)
+        #expect(washer.remoteStartAllowed == true && washer.powerDryWatts == 700)
+        #expect(washer.rolesLine == "14 of 19 roles filled · 1 calculated · 4 not available")
+        // Round trip through the cache keeps the summary.
+        let again = try JSONDecoder.laundry.decode(WasherConfig.self, from: JSONEncoder.laundry.encode(washer))
+        #expect(again.rolesSummary == washer.rolesSummary && again.remoteStartAllowed == true)
+        let search = try decode(WasherSearch.self, """
+        {"devices": [{"id": "d1", "name": "Washer", "manufacturer": "Samsung", "model": "WD53", "profile": "smartthings",
+                      "integration": "SmartThings", "roles_filled": 14, "roles_total": 19, "combo": true, "candidate": true, "best": true}],
+         "others": [{"id": "d2", "name": "TV", "integration": "Cast", "roles_filled": 0, "roles_total": 19, "candidate": false}],
+         "reason": null, "power_sensors": [{"entity_id": "sensor.span_laundry", "name": "Laundry", "likely": true, "span": true}]}
+        """)
+        #expect(search.devices.first?.best == true && search.others.first?.candidate == false)
+        #expect(search.powerSensors.first?.isSpan == true, "0.3.11 flags map to source")
+        let candidate = try decode(PowerCandidate.self, #"{"entity_id": "sensor.plug", "name": "Plug", "watts": 412.5, "source": "likely"}"#)
+        #expect(candidate.label == "Plug · 412.5 W")
+        let plan = try decode(LoadPlan.self, """
+        {"wash_bin": "darks", "name": "Darks", "count": 2,
+         "machine": {"count": 2, "label": "Low, Less dry", "by_hand": true, "hand_text": "Set drying on the washer: Low · Less dry · 60 min"}}
+        """)
+        #expect(plan.machine.byHand && plan.machine.handText.hasPrefix("Set drying on the washer"))
+        let load = try decode(Load.self, #"{"id": "l", "wash_bin": "darks", "name": "Darks", "dry": {"by_hand": true, "hand_text": "Set drying"}}"#)
+        #expect(load.dry.byHand == true && load.dry.handText == "Set drying")
+        let suggestion = try decode(CareSuggestion.self, """
+        {"wash_bin": "reds", "undo_bin": "darks", "learned": {"event_id": "01J", "previous_bin": "darks", "wash_bin": "reds", "rule_id": "r1"}}
+        """)
+        #expect(suggestion.learned?.eventID == "01J" && suggestion.learned?.ruleID == "r1")
+        #expect(LaundryCommand.loadStart("darks", confirmRemoteStart: true).params["confirm_remote_start"] == .bool(true))
+        #expect(LaundryCommand.loadStart("darks").params["confirm_remote_start"] == nil)
+        #expect(LaundryCommand.careUndoLearned("g", eventID: "e").params == ["garment_id": "g", "event_id": "e"])
+    }
 }

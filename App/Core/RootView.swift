@@ -23,6 +23,7 @@ struct RootView: View {
 
 struct MainTabs: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         @Bindable var router = model.router
@@ -44,10 +45,18 @@ struct MainTabs: View {
             Tab("Home", systemImage: "house", value: AppTab.home) {
                 NavigationStack(path: $router.homePath) { HomeView().garmentDestinations() }
             }
-            Tab("Closet", systemImage: "square.grid.2x2", value: AppTab.closet) {
+            Tab(value: AppTab.closet) {
                 NavigationStack(path: $router.closetPath) { ClosetView().garmentDestinations() }
+            } label: {
+                let count = model.store.purchasesToReview(for: model.permissions).count
+                if let icon = BadgedTabIcon.image(symbol: "square.grid.2x2.fill", count: count, selected: router.tab == .closet,
+                                                  scheme: colorScheme) {
+                    Label { Text("Closet") } icon: { Image(uiImage: icon).renderingMode(.original) }
+                        .accessibilityValue(count > 0 ? "\(count) purchases to review" : "")
+                } else {
+                    Label("Closet", systemImage: "square.grid.2x2")
+                }
             }
-            .badge(model.store.purchasesToReview(for: model.permissions).count)
             // Under the raised Scan button; same layout for every role.
             Tab(value: AppTab.scan) {
                 Color.clear

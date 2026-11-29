@@ -7,6 +7,9 @@ import LaundryAPI
 /// retention window, `if_rev` conflicts, member permissions and phone taps.
 /// Used by the integration tests and by the app's demo mode.
 public actor FakeHAServer {
+    /// Jobs run on a thread with a large stack (see BigStackExecutor).
+    private let executor = BigStackExecutor(name: "FakeHAServer")
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { executor.asUnownedSerialExecutor() }
     public struct User: Sendable {
         public var token: String
         public var role: Role
@@ -74,6 +77,20 @@ public actor FakeHAServer {
     var washerRemoteControl = false
     var washerPaused = false
     var powerSensors: [WasherRedetect.PowerSensor] = [.init(entityID: "sensor.washer_plug_power", name: "Washer plug power")]
+    // v0.3.10–v0.3.13: live power sensors (SPAN first), other devices, learned taps.
+    var powerMeters: [PowerCandidate] = [
+        PowerCandidate(entityID: "sensor.span_panel_laundry_power", name: "Laundry circuit", watts: 3.2, source: "span"),
+        PowerCandidate(entityID: "sensor.washer_plug_power", name: "Washer plug power", watts: 0.8, source: "likely"),
+        PowerCandidate(entityID: "sensor.fridge_power", name: "Fridge power", watts: 92, source: "other"),
+    ]
+    var otherDevices: [WasherDevice] = [
+        WasherDevice(id: "dev_tv", name: "Living room TV plug", integration: "TP-Link Kasa", rolesFilled: 1, rolesTotal: 19,
+                     candidate: false),
+        WasherDevice(id: "dev_dishwasher", name: "Dishwasher", integration: "Home Connect", rolesFilled: 3, rolesTotal: 19,
+                     candidate: false),
+    ]
+    var learnedTaps: [String: (garment: String, before: FakeCareRule?, ruleID: String?, previousBin: String)] = [:]
+    var lastLearned: CareLearned?
     /// Each member's last unknown phone tap (they may attach only that tag).
     var lastPhoneUnknown: [String: String] = [:]
     let clock: @Sendable () -> Date
@@ -1052,6 +1069,7 @@ public actor FakeHAServer {
         let uid = p["uid"]?.stringValue ?? ""
         let device = p["device_name"]?.stringValue ?? "iPhone"
         let station = "phone:\(device)"
+        lastLearned = nil
         guard let garment = garments.values.first(where: { $0.uids.contains(uid) }) else {
             if p["action"] != nil { throw Failure(code: "tag_not_enrolled", message: "That tag isn't on a garment yet") }
             // v0.2.8: a pending "Attach tag" takes the next unknown tap.
@@ -1081,10 +1099,16 @@ public actor FakeHAServer {
                 throw Failure(code: "invalid_action", message: "\(action) isn't possible for this garment")
             }
             let updated = try applyTapAction(garment, action: action, station: station)
-            return ["uid": .string(uid), "known": true, "garment": try JSONValue.from(view(updated)),
-                    "available_actions": JSONValue(availableActions(updated).map(\.id)), "applied": .string(action),
-                    "event_type": JSONValue(lastTapEvent?.0), "repeat": .bool(lastTapEvent?.1 ?? false),
-                    "rev": .number(Double(rev))]
+            var answer: [String: JSONValue] = ["uid": .string(uid), "known": true, "garment": try JSONValue.from(view(updated)),
+                                     "available_actions": JSONValue(availableActions(updated).map(\.id)), "applied": .string(action),
+                                     "event_type": JSONValue(lastTapEvent?.0), "repeat": .bool(lastTapEvent?.1 ?? false),
+                                     "rev": .number(Double(rev))]
+            if capabilities.contains(Capability.careUndo) {
+                // v0.3.11: `event_id` and `learned` when the tap taught a rule.
+                answer["event_id"] = JSONValue(lastLearned?.eventID)
+                answer["learned"] = try lastLearned.map { try JSONValue.from($0) } ?? .null
+            }
+            return .object(answer)
         }
         return ["uid": .string(uid), "known": true, "garment": try JSONValue.from(view(garment)),
                 "available_actions": JSONValue(availableActions(garment).map(\.id)), "rev": .number(Double(rev))]

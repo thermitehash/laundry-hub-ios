@@ -131,7 +131,13 @@ final class LaundryUITests: XCTestCase {
         reveal(app, element(app, "washer-settings")).tap()
         XCTAssertTrue(element(app, "washer-view").waitForExistence(timeout: 5))
         XCTAssertTrue(text(app, containing: "Samsung SmartThings").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "washer-roles-summary").exists)
         snap(app, "38-washer-settings-\(suffix)")
+
+        // 39: Find washer: the best match first, the rest under "Other devices (2)".
+        app.buttons["washer-find"].tap()
+        XCTAssertTrue(element(app, "washer-best").waitForExistence(timeout: 10))
+        snap(app, "39-find-washer-\(suffix)")
         app.terminate()
     }
 
@@ -220,11 +226,33 @@ final class LaundryUITests: XCTestCase {
         let app = launch(["washer", "load"])
         openWashBin(app)
         reveal(app, app.buttons["load-start"]).tap()
-        XCTAssertTrue(app.staticTexts["Start the washer now?"].waitForExistence(timeout: 5), "never starts without asking")
-        dialogButton(app, "Start load").tap()
+        // 0.3.11: remote start only when an admin confirms; "Start load only" doesn't start the machine.
+        XCTAssertTrue(app.staticTexts["Start the washer remotely too?"].waitForExistence(timeout: 5), "never starts without asking")
+        dialogButton(app, "Start the washer too").tap()
         reveal(app, element(app, "load-card"))
         XCTAssertTrue(element(app, "load-applied").label.contains("started remotely"), element(app, "load-applied").label)
-        XCTAssertTrue(text(app, containing: "Set the dryer by hand").exists, "no dryer entities on this washer")
+        // 0.3.13: drying set by hand on a washer-dryer without dryer entities.
+        let hand = reveal(app, element(app, "dry-by-hand"))
+        XCTAssertTrue(hand.label.contains("Set drying on the washer: Low"), hand.label)
+    }
+
+    func testStartLoadOnlyDoesNotStartTheMachine() {
+        let app = launch(["washer", "load"])
+        openWashBin(app)
+        reveal(app, app.buttons["load-start"]).tap()
+        XCTAssertTrue(app.staticTexts["Start the washer remotely too?"].waitForExistence(timeout: 5))
+        dialogButton(app, "Start load only").tap()
+        reveal(app, element(app, "load-card"))
+        XCTAssertFalse(element(app, "load-applied").label.contains("started remotely"), element(app, "load-applied").label)
+    }
+
+    func testMembersAreNotAskedAboutRemoteStart() {
+        let app = launch(["washer", "load"], extra: ["-member"])
+        openWashBin(app)
+        reveal(app, app.buttons["load-start"]).tap()
+        XCTAssertFalse(app.staticTexts["Start the washer remotely too?"].waitForExistence(timeout: 2),
+                       "remote_start_allowed is false for members: nothing to confirm")
+        reveal(app, element(app, "load-card"))
     }
 
     func testWasherGoneShowsTheBannerAndReDetect() {
@@ -238,14 +266,14 @@ final class LaundryUITests: XCTestCase {
         reveal(app, app.buttons["load-start"]).tap()
         XCTAssertFalse(app.staticTexts["Start the washer now?"].waitForExistence(timeout: 2), "manual: no remote start to confirm")
         reveal(app, element(app, "load-card"))
-        // Re-detect offers only what's available now (a power sensor; never the old washer).
-        let redetect = reveal(app, app.buttons["washer-redetect"])
-        redetect.tap()
-        XCTAssertFalse(app.buttons["Link Washer"].exists, "never the washer that went away")
-        let sensor = app.buttons["Follow Washer plug power (power sensor)"]
-        XCTAssertTrue(sensor.waitForExistence(timeout: 5))
+        // Re-detect: the Find washer list (never the washer that went away) and the power sensors.
+        reveal(app, app.buttons["washer-redetect"]).tap()
+        XCTAssertTrue(element(app, "washer-find-sheet").waitForExistence(timeout: 5))
+        let sensor = app.buttons["redetect-power-sensor.span_panel_laundry_power"]
+        XCTAssertTrue(sensor.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["washer-device-dev_samsung"].exists, "never the washer that went away")
         sensor.tap()
-        XCTAssertTrue(text(app, containing: "Following Washer plug power").waitForExistence(timeout: 5))
+        XCTAssertTrue(text(app, containing: "Using Laundry circuit").waitForExistence(timeout: 5))
         XCTAssertFalse(element(app, "washer-gone").waitForExistence(timeout: 2), "the fallback clears")
     }
 
@@ -259,12 +287,13 @@ final class LaundryUITests: XCTestCase {
         let pause = app.buttons["load-pause"]
         XCTAssertTrue(pause.exists)
         XCTAssertEqual(pause.label, "Pause washer")
+        XCTAssertFalse(app.buttons["load-resume"].exists, "Resume only on can_resume")
         pause.tap()
         XCTAssertTrue(text(app, containing: "Washer paused").waitForExistence(timeout: 5))
-        for _ in 0..<20 where app.buttons["load-pause"].label != "Resume" { _ = app.buttons["load-pause"].waitForExistence(timeout: 0.5) }
-        XCTAssertEqual(app.buttons["load-pause"].label, "Resume")
+        XCTAssertTrue(app.buttons["load-resume"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["load-pause"].exists, "paused: no Pause")
         XCTAssertTrue(element(app, "load-phase").label.contains("Paused"))
-        app.buttons["load-pause"].tap()
+        app.buttons["load-resume"].tap()
         XCTAssertTrue(text(app, containing: "Washer resumed").waitForExistence(timeout: 5))
     }
 
@@ -294,6 +323,77 @@ final class LaundryUITests: XCTestCase {
         XCTAssertTrue(save.isEnabled)
         save.tap()
         XCTAssertTrue(text(app, containing: "Extra rinse").waitForExistence(timeout: 5))
+    }
+
+    // MARK: Washer settings (0.3.12 / 0.3.13, the panel's layout)
+
+    private func openWasher(_ app: XCUIApplication) {
+        app.tabBars.buttons["Settings"].tap()
+        reveal(app, element(app, "washer-settings")).tap()
+        XCTAssertTrue(element(app, "washer-view").waitForExistence(timeout: 5))
+    }
+
+    func testWasherSettingsNeedALinkedWasherFirst() {
+        let app = launch()
+        openWasher(app)
+        XCTAssertTrue(text(app, containing: "No washer linked").exists)
+        XCTAssertFalse(app.buttons["washer-mode-device"].isEnabled, "Linked washer needs a washer")
+        XCTAssertTrue(element(app, "washer-mode-help").label.contains("Start load and Load done by hand"))
+        let apply = reveal(app, app.switches["washer-apply"])
+        XCTAssertFalse(apply.isEnabled)
+        XCTAssertTrue(apply.label.contains("Link a washer first"), apply.label)
+        XCTAssertFalse(app.switches["washer-remote-start"].isEnabled)
+        // Power sensor: the picker (SPAN first, live watts, "None"); levels only with a sensor.
+        app.buttons["washer-mode-power"].tap()
+        XCTAssertTrue(text(app, containing: "Saved").waitForExistence(timeout: 5))
+        let picker = reveal(app, element(app, "washer-power-sensor"))
+        XCTAssertFalse(element(app, "washer-threshold").exists, "Running above only with a sensor")
+        picker.tap()
+        let span = app.buttons.containing(NSPredicate(format: "label CONTAINS 'Laundry circuit · 3.2 W'")).firstMatch
+        XCTAssertTrue(span.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["None"].exists || app.staticTexts["None"].exists)
+        span.tap()
+        XCTAssertTrue(reveal(app, element(app, "washer-threshold")).exists)
+    }
+
+    func testFindWasherBestMatchThenOtherDevicesAndRoles() {
+        let app = launch()
+        openWasher(app)
+        app.buttons["washer-find"].tap()
+        XCTAssertTrue(element(app, "washer-best").waitForExistence(timeout: 10), "Best match first")
+        let others = element(app, "washer-other-devices")
+        XCTAssertTrue(others.label.contains("Other devices (2)"), others.label)
+        XCTAssertFalse(app.buttons["washer-device-dev_tv"].exists, "collapsed")
+        app.buttons["washer-device-dev_samsung"].tap()
+        XCTAssertTrue(text(app, containing: "Linked Washer (Samsung SmartThings)").waitForExistence(timeout: 5))
+        let summary = element(app, "washer-roles-summary")
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+        XCTAssertEqual(summary.label, "13 of 19 roles filled · 1 calculated · 5 not available")
+        app.buttons["washer-roles"].tap()
+        let derived = reveal(app, element(app, "washer-role-time_remaining"))
+        XCTAssertTrue(derived.label.contains("Calculated from Completion time"), derived.label)
+        XCTAssertTrue(reveal(app, element(app, "washer-roles-missing")).label.contains("Not exposed by this washer"))
+    }
+
+    func testFindWasherWithNothingOffersManual() {
+        let app = launch(["noWasher"])
+        openWasher(app)
+        app.buttons["washer-find"].tap()
+        let none = element(app, "washer-none")
+        XCTAssertTrue(none.waitForExistence(timeout: 10))
+        XCTAssertTrue(none.label.contains("No washer found"), none.label)
+        app.buttons["washer-use-manual"].tap()
+        XCTAssertTrue(text(app, containing: "Using Manual mode").waitForExistence(timeout: 5))
+    }
+
+    func testSettingsRowsAreTwoLinesAndOpenOnTap() {
+        let app = launch()
+        app.tabBars.buttons["Settings"].tap()
+        let row = reveal(app, element(app, "zone-dry_dryer"))
+        XCTAssertTrue(row.label.contains(" · "), "dry summaries join with ' · ': \(row.label)")
+        XCTAssertFalse(row.label.contains("Light:"), "no light assigned")
+        row.tap()
+        XCTAssertTrue(app.buttons["zone-save"].waitForExistence(timeout: 5))
     }
 
     func testMembersSeeTheWasherLineButNoSettings() {

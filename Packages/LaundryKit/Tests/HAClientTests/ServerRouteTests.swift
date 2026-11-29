@@ -49,18 +49,33 @@ struct ServerRouteTests {
             ServerRoute.sameEndpoint(base, ServerRouteTests.home) ? network.atHome : true
         })
         let tokens = TokenProvider(account: Account(server: Self.server, credentials: .longLived("admin-token")), persist: { _ in })
-        return LaundryClient(tokens: tokens, transportFactory: FakeWebSocket.factory(fake), http: FakeHTTP(server: fake),
+        return LaundryClient(tokens: tokens, transportFactory: FakeWebSocket.factory(fake, latency: .milliseconds(15)), http: FakeHTTP(server: fake),
                              selector: selector)
     }
 
+    /// Waits for the client's own state changes, not a short wall-clock deadline: a
+    /// starved CI simulator once stalled the whole process ~29 s mid-test (the old
+    /// 10 s polling deadline failed while the client did connect). 90 s is only a
+    /// failsafe for a client that never connects.
     private func waitForRoute(_ client: LaundryClient, _ using: ServerRoute.Using) async throws {
-        let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline {
-            if case .connected(let base) = await client.state,
-               ServerRoute(server: Self.server, connected: base).using == using { return }
-            try await Task.sleep(for: .milliseconds(20))
+        let states = await client.states()
+        let found = await withTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                for await state in states {
+                    if case .connected(let base) = state,
+                       ServerRoute(server: ServerRouteTests.server, connected: base).using == using { return true }
+                }
+                return false
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(90))
+                return false
+            }
+            let first = await group.next() ?? false
+            group.cancelAll()
+            return first
         }
-        Issue.record("never connected via \(using.rawValue); state \(await client.state)")
+        if !found { Issue.record("never connected via \(using.rawValue); state \(await client.state)") }
     }
 
     @Test func homeWiFiUsesHome() async throws {
@@ -90,6 +105,16 @@ struct ServerRouteTests {
         network.atHome = true  // back home: the remote socket would keep working, but home is preferred
         await client.networkChanged()
         try await waitForRoute(client, .home)
+
+        // Leaving and coming back quickly, many times: the old socket closing late
+        // must never knock the new one offline (the CI flake: a cancelled run loop
+        // cleared the new connection when its old socket finished closing).
+        for round in 0..<12 {
+            let away = round % 2 == 0
+            network.atHome = !away
+            await client.networkChanged()
+            try await waitForRoute(client, away ? .remote : .home)
+        }
 
         // No change → no reconnect.
         await client.networkChanged()

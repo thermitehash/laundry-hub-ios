@@ -1,7 +1,7 @@
-# Server contract: Laundry Hub v0.3.0–v0.3.9
+# Server contract: Laundry Hub v0.3.0–v0.3.13
 
 What the app relies on, from thermitehash/ha-laundry-hub `docs/app-api.md` and source at
-**v0.3.9** (tag 61c5904; installed on Heather's HA). Everything is additive to api_version 1; unknown fields are ignored.
+**v0.3.13** (tag e77653a). v0.3.14 hasn't shipped and isn't documented yet: nothing from it is used. Everything is additive to api_version 1; unknown fields are ignored.
 The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) implements these shapes.
 
 | Capability | From | The app uses |
@@ -21,6 +21,10 @@ The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) imp
 | `washer_fallback` | 0.3.9 | `data.washer.fallback`, `offline_text`, `redetect`; plan `instructions`, `offline` |
 | `clean_to_put_away` | 0.3.9 | `GET /api/states/sensor.laundry_hub_clean_to_put_away` (count, `by_person`) |
 | `tryon_assign` | 0.3.9 | `tryon/from_card {owner}`, `owner_needed`; `data.me` |
+| `care_undo` | 0.3.11 | `care/undo_learned {garment_id, event_id}`; tap results' `event_id`, `learned` |
+| `remote_start_admin` | 0.3.11 | `load/start {confirm_remote_start}`; `data.washer.remote_start_allowed` |
+| `power_candidates` | 0.3.12 | `washer/power_candidates`; `data.washer.power_candidates` (power mode) |
+| (none) | 0.3.13 | `washer/devices` `others`, `best`; `roles_text`, `roles_derived`, `roles_missing`; `by_hand`, `hand_text` |
 | `smart_add` | 0.3.4 | `import/preview`, `import/screenshot`, `garment/from_photos`, `import/save`, `garment/refresh_from_link`, `garment/drafts`; `care`, `styling_notes`, `styled_with`, `related_items`, `styled_owned` |
 
 ## v0.3.5
@@ -137,12 +141,31 @@ What the first 1.3 branch guessed, and what v0.3.9 really sends:
 | "(suggested)" | refs' `suggested` | same field; now any unconfirmed care |
 | Whose was this? | waited for a capability | `tryon_assign`, `tryon/from_card {owner}`, `data.me`, `owner_needed` |
 
-## Server wishlist (from 1.3)
+## v0.3.10–v0.3.13: washer parity (app 1.4)
 
-Both are queued for server v0.3.10. The app keeps its current behaviour until they appear, then gates on them:
+- **0.3.10 (`assign_unowned`):** `washer/config` takes `power_quiet_minutes` (default 5) and `power_dry_watts`
+  (default 700); `washer/devices` adds `power_sensors`. The app shows both fields once a power sensor is chosen.
+  `garment/assign_unowned` isn't used yet.
+- **0.3.11 (`care_undo`, `remote_start_admin`, `calibrate_drying`):**
+  - Phone-tap results carry `event_id` and `learned {event_id, previous_bin, wash_bin, rule_id}`; the garment's
+    `care_suggestion.learned` too. Undo sends `care/undo_learned {garment_id, event_id}` (own) → `{undone, garment}`;
+    `unknown_event` for a stale one. The app re-reads care rules afterwards.
+  - `load/start {wash_bin, confirm_remote_start}`: the machine starts only for an admin who confirms.
+    `data.washer.remote_start_allowed` (false for members) decides whether the app asks.
+  - `washer/calibrate` isn't used in 1.4.
+- **0.3.12 (`power_candidates`):** `washer/power_candidates` → `{sensors: [{entity_id, name, watts, source}]}`, SPAN
+  first; `data.washer.power_candidates` while in power mode; `power_entity` is validated (`invalid_power_sensor`,
+  `null` clears). Dry summaries join with " · ". `washer/devices` → `{devices: [{…, integration, roles_filled,
+  roles_total, combo}], reason, power_sensors}`.
+- **0.3.13 (no capability; the app checks the fields):** `washer/devices` adds `others` and each item's `candidate`
+  and `best`. `washer/detect` and a linked washer config add `roles_text`, `roles_filled`, `roles_total`,
+  `roles_missing`, `roles_derived`. One entity per role (`duplicate_role`). Plans' `machine` and loads' `dry` add
+  `by_hand` and `hand_text`.
 
-- `care/undo_learned`: the phone-tap Undo that also removes the learned rule (the tap result will carry an
-  `event_id`). Today the app's Undo sends `care/confirm` with the previous bin and the rule stays.
-- Remote start made admin-only server-side (`remote_start_allowed` per user in the washer status). Today
-  the app asks every user before Start load on a linked washer.
-- Done in v0.3.9: `tryon/from_card` on an unassigned card (`tryon_assign`).
+## Server wishlist
+
+- Shipped in v0.3.11 and used by 1.4: `care/undo_learned` (phone-tap Undo removes the learned rule) and admin-only
+  remote start (`remote_start_allowed`). Done in v0.3.9: `tryon/from_card` on an unassigned card.
+- Waiting for v0.3.14 (named in review; not documented yet, so not used): a `data` field for the Clean (to put away)
+  count, and the "Done, I set it" tick for drying by hand. Resume becomes admin / remote-start only server-side; the
+  app already shows it only on `can_resume`.

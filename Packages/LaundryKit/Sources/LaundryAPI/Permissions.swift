@@ -37,7 +37,7 @@ public enum Policy: String, Sendable {
              // v0.3.7 / v0.3.8: the bulk care screen (own garments only), rules and load plans.
              "care/bulk_confirm", "care/rules", "load/plan": .read
         // v0.3.7: confirm or re-suggest care on their own garments.
-        case "care/confirm", "care/suggest": .own
+        case "care/confirm", "care/suggest", "care/undo_learned": .own
         // v0.3.8: anyone may run a load (members see only their own garments in it).
         case "load/start", "load/done", "load/cancel", "load/pause": .tap
         // v0.2.6 "purchase" policy: members match and dismiss cards assigned to them.
@@ -241,6 +241,12 @@ public struct Permissions: Sendable, Hashable {
     public var hasWasherFallback: Bool { has(Capability.washerFallback) }
     public var hasCleanSensor: Bool { has(Capability.cleanToPutAway) }
     public var canPauseLoads: Bool { hasWasherPause && allows(.loadPause()) }
+    /// 0.3.11: Undo after a phone tap takes the learned rule back too.
+    public var hasCareUndo: Bool { has(Capability.careUndo) }
+    /// 0.3.11: remote start needs an admin's confirmation (`remote_start_allowed`).
+    public var hasRemoteStartAdmin: Bool { has(Capability.remoteStartAdmin) }
+    /// 0.3.12: the power sensor picker.
+    public var hasPowerCandidates: Bool { has(Capability.powerCandidates) }
 
     public func canConfirmCare(_ garment: Garment) -> Bool {
         hasCareSuggest && garment.v3.careToConfirm && allows(.careConfirm(garment.id), garment: garment)

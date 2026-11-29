@@ -258,7 +258,7 @@ final class AppModel {
                 return url
             }
         )
-        engine.onCareAnswer = { [weak self] garment in self?.announceCareAnswer(garment) }
+        engine.onCareAnswer = { [weak self] garment, eventID in self?.announceCareAnswer(garment, eventID: eventID) }
         engine.start()
         phase = .signedIn
         BackgroundRefresh.schedule()
