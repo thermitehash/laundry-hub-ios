@@ -69,6 +69,11 @@ public actor FakeHAServer {
     var washer = WasherConfig()
     var washerDevices: [FakeWasherDevice] = [.samsung]
     var loadRecord: FakeLoad?
+    // v0.3.9: the machine's remote control switch and pause state, and the
+    // power sensors a fallen-back washer can be re-detected with.
+    var washerRemoteControl = false
+    var washerPaused = false
+    var powerSensors: [WasherRedetect.PowerSensor] = [.init(entityID: "sensor.washer_plug_power", name: "Washer plug power")]
     /// Each member's last unknown phone tap (they may attach only that tag).
     var lastPhoneUnknown: [String: String] = [:]
     let clock: @Sendable () -> Date
@@ -930,6 +935,7 @@ public actor FakeHAServer {
         }
         decorateV3(&meta, for: user)
         decorateLaundry(&meta, for: user)
+        decorateV039(&meta, for: user)
         let snapshot = Snapshot(
             rev: rev, garments: visible,
             washBins: zones.values.filter { $0.type == ZoneType.washBin }.sorted { $0.order < $1.order }.map(zoneView),
@@ -1132,6 +1138,15 @@ public actor FakeHAServer {
             let name = url.lastPathComponent
             if let data = photos[name] { return (200, data) }
             return (404, Data())
+        }
+        // HA's REST state read (v0.3.9 creates the clean-to-put-away sensor).
+        if path.hasSuffix("/api/states/\(CleanSensorReading.entityID)"), request.httpMethod ?? "GET" == "GET" {
+            let token = request.value(forHTTPHeaderField: "Authorization")?.replacingOccurrences(of: "Bearer ", with: "") ?? ""
+            guard users[token] != nil else { return (401, Data(#"{"message":"Unauthorized"}"#.utf8)) }
+            guard capabilities.contains(Capability.cleanToPutAway), let data = try? cleanSensorState.data() else {
+                return (404, Data(#"{"message":"Entity not found."}"#.utf8))
+            }
+            return (200, data)
         }
         return (404, Data())
     }

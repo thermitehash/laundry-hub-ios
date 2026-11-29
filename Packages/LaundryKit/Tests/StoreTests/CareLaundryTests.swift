@@ -6,7 +6,8 @@ import Testing
 @testable import Store
 
 /// Laundry Hub v0.3.7 (care suggestions) and v0.3.8 (washer settings, loads, the
-/// washer link) end to end against the fake server, plus v0.3.9's guessed fields.
+/// washer link) end to end against the fake server, plus v0.3.9 (pause, the
+/// offline fallback, the clean sensor and "Whose was this?").
 @Suite("Care, settings, loads and the washer", .serialized)
 @MainActor
 struct CareLaundryTests {
@@ -290,22 +291,157 @@ struct CareLaundryTests {
         await h.stop()
     }
 
-    // MARK: v0.3.9 (guessed fields)
+    // MARK: v0.3.9 (tag v0.3.9)
 
-    @Test func v039FieldsOnlyWhenTheServerSendsThem() async throws {
-        let server = await Self.server()
+    static let caps039 = caps + ["washer_pause", "washer_fallback", "clean_to_put_away", "tryon_assign"]
+
+    static func server039() async -> FakeHAServer {
+        let server = await server(caps: caps039)
+        await server.setIntegrationVersion("0.3.9")
+        return server
+    }
+
+    static func code(_ error: any Error) -> String? {
+        if case .server(let code, _, _)? = error as? HAError { return code }
+        return nil
+    }
+
+    @Test func pauseAndResumeOnlyWhenTheServerOffersThem() async throws {
+        let server = await Self.server039()
         await DemoData.applyScenario(["washer"], to: server)
+        let h = try await Harness(server: server)
+        try await h.start()
+        #expect(h.store.permissions.canPauseLoads)
+        // Remote start on and remote control on: the washer runs, so Pause is offered.
+        var load = try #require(try await h.engine.call(.loadStart("darks"))["load"]?.decode(Load.self))
+        #expect(load.canPause && !load.canResume && !load.paused)
+        load = try #require(try await h.engine.call(.loadPause())["load"]?.decode(Load.self))
+        #expect(load.paused && load.canResume && !load.canPause && load.phaseLabel == "Paused")
+        try await h.until("paused in data") { h.store.meta.load?.canResume == true }
+        load = try #require(try await h.engine.call(.loadPause(resume: true))["load"]?.decode(Load.self))
+        #expect(!load.paused && load.canPause)
+        // Remote control off at the machine: neither is offered, and the server refuses.
+        await server.setMachineStatus(WasherStatus(running: true, phase: "washing", job: "wash"), remoteControl: false)
+        do {
+            _ = try await h.engine.call(.loadPause())
+            Issue.record("expected cant_pause")
+        } catch { #expect(Self.code(error) == "cant_pause") }
+        await h.stop()
+        // A 0.3.8 server never sends the flags: no buttons.
+        let old = try JSONValue.parse(Data(#"{"id":"l1","wash_bin":"darks","name":"Darks","mode":"device","phase":"washing"}"#.utf8))
+            .decode(Load.self)
+        #expect(!old.canPause && !old.canResume)
+    }
+
+    @Test func membersMayPauseTheLoadToo() async throws {
+        let server = await Self.server039()
+        await DemoData.applyScenario(["washer"], to: server)
+        let admin = try await Harness(server: server)
+        try await admin.start()
+        _ = try await admin.engine.call(.loadStart("darks"))
+        await admin.stop()
+        let member = try await Harness(token: "member-token", server: server)
+        try await member.start()
+        #expect(member.store.permissions.canPauseLoads, "load/pause is a tap command")
+        #expect(member.store.meta.load?.canPause == true && member.store.meta.washer?.canPause == true)
+        _ = try await member.engine.call(.loadPause())
+        await member.stop()
+    }
+
+    @Test func offlineFallbackShowsTheBannerAndRedetectsWithLiveDevicesOnly() async throws {
+        let server = await Self.server039()
+        await DemoData.applyScenario(["washer"], to: server)
+        let spare = FakeWasherDevice(device: WasherDevice(id: "dev_lg", name: "Basement washer", manufacturer: "LG"),
+                                     detect: WasherDetect(profile: "lg", profileName: "LG ThinQ"))
+        await server.setWasherDevices([.samsung, spare])
         await server.washerDisappeared()
         let h = try await Harness(server: server)
         try await h.start()
-        #expect(h.store.meta.washer?.isDisconnected == false, "0.3.8 doesn't send `connected`")
+        let washer = try #require(h.store.meta.washer)
+        #expect(washer.isDisconnected && washer.mode == "manual")
+        #expect(washer.bannerText == "Washer not connected — settings shown as instructions")
+        #expect(washer.fallback?.previousMode == "device" && washer.fallback?.deviceID == "dev_samsung")
+        #expect(washer.redetect?.devices.map(\.id) == ["dev_lg"], "never the washer that went away")
+        #expect(washer.redetect?.powerSensors.map(\.entityID) == ["sensor.washer_plug_power"])
+        // The plan carries written steps and says it's offline.
+        let plan = try await h.engine.call(.loadPlan("darks")).decode(LoadPlan.self)
+        #expect(plan.offline && plan.instructions.first == "Cycle: Normal")
+        #expect(plan.instructions.contains("Dry (washer-dryer or dryer): Low, Less dry"))
+        // A load now runs on the timer.
+        let load = try #require(try await h.engine.call(.loadStart("darks"))["load"]?.decode(Load.self))
+        #expect(load.mode == "manual" && load.applied.isEmpty)
+        _ = try await h.engine.call(.loadCancel)
+        // Re-detect with a power sensor: the fallback clears (it never clears on its own).
+        _ = try await h.engine.call(.washerConfig(["mode": .string("power"), "power_entity": .string("sensor.washer_plug_power")]))
+        try await h.until("cleared") { h.store.meta.washer?.isDisconnected == false }
+        #expect(h.store.meta.washer?.mode == "power")
         await h.stop()
-        await server.setCapabilities(Self.caps + ["washer_pause"])
-        await server.setIntegrationVersion("0.3.9")
-        let newer = try await Harness(server: server)
-        try await newer.start()
-        try await newer.until("full read") { newer.store.meta.washer?.isDisconnected == true }
-        #expect(newer.store.permissions.hasWasherPause && newer.store.meta.washer?.mode == "manual")
-        await newer.stop()
+        // Members get the banner text but nothing to re-detect with.
+        await server.setWasher { $0.mode = "device" }
+        await server.washerDisappeared()
+        let member = try await Harness(token: "member-token", server: server)
+        try await member.start()
+        #expect(member.store.meta.washer?.isDisconnected == true && member.store.meta.washer?.redetect == nil)
+        await member.stop()
+    }
+
+    @Test func cleanCountComesFromTheServerSensorWithALocalFallback() async throws {
+        let server = await Self.server039()
+        let h = try await Harness(server: server)
+        try await h.start()
+        _ = try await h.engine.call(.loadStart("darks"))
+        _ = try await h.engine.call(.loadDone("all"))
+        try await h.until("sensor read") { h.store.cleanSensor?.count == 2 }
+        #expect(h.store.cleanToPutAwayCount == 2 && h.store.cleanSensor?.byPerson == ["person.sam": 1, "person.alex": 1])
+        await h.stop()
+        // A member sees their own person's count from `by_person`.
+        let member = try await Harness(token: "member-token", server: server)
+        try await member.start()
+        try await member.until("member sensor") { member.store.cleanSensor != nil }
+        #expect(member.store.cleanToPutAwayCount == 1)
+        await member.stop()
+        // Before 0.3.9 there's no sensor: counted locally.
+        await server.setCapabilities(Self.caps)
+        let old = try await Harness(server: server)
+        try await old.start()
+        await old.engine.refreshCleanSensor()
+        #expect(old.store.cleanSensor == nil && old.store.cleanToPutAwayCount == 2)
+        await old.stop()
+    }
+
+    @Test func whoseWasThisAssignsAnUnassignedCardFirst() async throws {
+        let server = await Self.server039()
+        let h = try await Harness(server: server)
+        try await h.start()
+        #expect(h.store.meta.me == nil, "this admin isn't a household person")
+        let card = try #require(h.store.purchaseCard("c1"))
+        #expect(h.store.permissions.canTryOnReturn(card) && !h.store.permissions.needsAssignBeforeTryOn(card))
+        do {
+            _ = try await h.engine.call(.tryonFromCard("c1"))
+            Issue.record("expected owner_needed")
+        } catch { #expect(Self.code(error) == "owner_needed") }
+        let result = try await h.engine.call(.tryonFromCard("c1", owner: "person.sam"))
+        #expect(result["card"]?["owner"]?.stringValue == "person.sam")
+        #expect(result["tryon"]?["owner"]?.stringValue == "person.sam")
+        await h.stop()
+        // A member: `data.me` is their person, and they can only say it was theirs.
+        let member = try await Harness(token: "member-token", server: server)
+        try await member.start()
+        #expect(member.store.meta.me == "person.alex")
+        let p = Permissions(role: .member, owner: "person.alex", capabilities: Self.caps039, wardrobeEnabled: true)
+        #expect(p.canTryOnReturn(PurchaseCard(id: "x", store: "S", storeKey: "s", currency: "USD", name: "X")))
+        await member.stop()
+        // Before 0.3.9: assign it first.
+        let old = Permissions(role: .admin, owner: nil, capabilities: Self.caps, wardrobeEnabled: true)
+        #expect(!old.canTryOnReturn(card) && old.needsAssignBeforeTryOn(card))
+    }
+
+    @Test func unownedGarmentsAreCounted() async throws {
+        let server = await Self.server039()
+        await server.externalEdit("g1") { $0.owner = nil }
+        let h = try await Harness(server: server)
+        try await h.start()
+        #expect(h.store.meta.unownedGarments == 1)
+        await h.stop()
     }
 }

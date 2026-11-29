@@ -90,6 +90,8 @@ public final class SyncEngine {
     // v0.3 feeds (suggestions, stats, try-ons, settings, drafts): not in `changes`.
     @ObservationIgnored var feedsTask: Task<Void, Never>?
     @ObservationIgnored var loadTask: Task<Void, Never>?
+    @ObservationIgnored var cleanTask: Task<Void, Never>?
+    @ObservationIgnored var lastCleanIDs: Set<String>?
     @ObservationIgnored var lastFeedsAt: Date?
     @ObservationIgnored var lastFullReadAt: Date?
     /// How often a connect re-reads the whole snapshot when the server has v0.3
@@ -275,6 +277,7 @@ public final class SyncEngine {
             if let tap = event.tap { store.recordLiveTap(tap) }
             if let changes = event.changes {
                 store.apply(changes, now: now())
+                scheduleCleanRefresh()
             } else if event.changed || (event.rev ?? 0) > (store.rev ?? 0) {
                 await syncChanges()
             }
@@ -332,6 +335,7 @@ public final class SyncEngine {
                         self.store.apply(changes, now: self.now())
                         self.checkDecodeIssues("changes")
                         self.scheduleFeedsRefresh()
+                        self.scheduleCleanRefresh()
                     }
                 } else {
                     try await self.fullRead()
@@ -365,6 +369,7 @@ public final class SyncEngine {
         lastFeedsAt = now()
         diag("sync", "full load: rev \(snapshot.rev), \(snapshot.garments.count) garments")
         checkDecodeIssues("data")
+        scheduleCleanRefresh(force: true)
     }
 
     /// Settings → Reset local data: wipe everything except the sign-in, then reload.

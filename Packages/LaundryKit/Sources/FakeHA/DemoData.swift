@@ -208,8 +208,8 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
-        // The demo shows everything the app can do, v0.3.8 features included.
-        await server.setIntegrationVersion("0.3.8")
+        // The demo shows everything the app can do, v0.3.9 features included.
+        await server.setIntegrationVersion("0.3.9")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities(capabilities)
@@ -217,8 +217,13 @@ public enum DemoData {
         return server
     }
 
-    /// Every capability Laundry Hub 0.3.8 lists with the wardrobe and purchases on.
-    public static let capabilities = [
+    /// Every capability Laundry Hub 0.3.9 lists with the wardrobe and purchases on.
+    public static let capabilities = capabilities038 + [
+        Capability.washerPause, Capability.washerFallback, Capability.cleanToPutAway, Capability.tryonAssign,
+    ]
+
+    /// What 0.3.8 listed (the `v038` scenario: the app's fallbacks for older servers).
+    public static let capabilities038 = [
         Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport, Capability.aiDescribe,
         Capability.purchases, Capability.memberEnroll, Capability.purchaseGroups, Capability.purchaseAssign,
         Capability.untaggedGarments, Capability.wearLog, Capability.wearTracking, Capability.fit, Capability.suggestions,
@@ -333,14 +338,18 @@ public enum DemoData {
                     w.roles = samsung.detect.roles
                     w.combo = true
                     w.remoteStart = true
-                    w.status = WasherStatus(running: false, phase: "idle", job: "none", remoteControl: true)
                 }
-            case "v039":
-                // v0.3.9 (in progress, guessed names): pause/resume and the washer-gone fallback.
-                await server.setIntegrationVersion("0.3.9")
-                await server.setCapabilities(capabilities + [Capability.washerPause])
+                await server.setMachineStatus(WasherStatus(running: false, phase: "idle", job: "none"), remoteControl: true)
+            case "washerRunning":
+                // A Darks load on the linked washer, started remotely: Pause is offered.
+                await applyScenario(["washer", "load"], to: server, now: now)
+                _ = try? await server.handle(.loadStart("bin_darks"), user: .init(token: "demo", role: .admin, name: "Alex"))
+            case "v038":
+                // A 0.3.8 server: no pause, fallback, clean sensor or "Whose was this?".
+                await server.setIntegrationVersion("0.3.8")
+                await server.setCapabilities(capabilities038)
             case "washerGone":
-                await applyScenario(["washer", "v039"], to: server, now: now)
+                await applyScenario(["washer"], to: server, now: now)
                 await server.washerDisappeared()
             default: break
             }

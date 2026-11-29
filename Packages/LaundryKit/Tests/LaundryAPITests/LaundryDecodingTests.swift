@@ -62,7 +62,7 @@ struct LaundryDecodingTests {
         #expect(meta.careRules.first?.text == "red → Reds" && meta.careRules.first?.dryType == nil)
         let washer = try #require(meta.washer)
         #expect(washer.memberLine == "Washer: device · washer-dryer" && washer.status?.nowText == "Now: rinse")
-        #expect(washer.roles.isEmpty && !washer.isDisconnected, "0.3.8 sends no `connected`")
+        #expect(washer.roles.isEmpty && !washer.isDisconnected, "0.3.8 sends no `fallback`")
         let load = try #require(meta.load)
         #expect(load.machineTotal == 9 && load.takeOutTotal == 3 && load.takeOutText == nil)
         #expect(load.machineText == "Dry in machine: 9 (Low, Normal dry)")
@@ -99,5 +99,43 @@ struct LaundryDecodingTests {
         #expect(member.allows(.loadStart("darks")) && !member.allows(.zoneSettings("darks", [:])) && !member.allows(.washerConfig()))
         #expect(LaundryCommand.revFree.contains("care/confirm"))
         #expect(LaundryCommand.careConfirm("g", fields: [.washBin, .dryType]).params["fields"] == nil, "both = the default")
+    }
+
+    /// v0.3.9 shapes, as docs/app-api.md at tag v0.3.9 writes them.
+    @Test func v039WasherLoadPlanAndSnapshotFields() throws {
+        let meta = try decode(SnapshotMeta.self, """
+        {"me": "person.heather", "unowned_garments": 3,
+         "washer": {"mode": "manual", "combo": true, "can_pause": false, "can_resume": false,
+                    "fallback": {"since": "2026-11-29T10:00:00+00:00", "previous_mode": "device",
+                                 "device_name": "Washer", "device_id": "dev1"},
+                    "offline_text": "Washer not connected — settings shown as instructions",
+                    "redetect": {"devices": [{"id": "dev2", "name": "New washer", "manufacturer": "LG", "model": null, "profile": "lg"}],
+                                 "power_sensors": [{"entity_id": "sensor.plug_power", "name": "Plug power"}]}},
+         "load": {"id": "L1", "wash_bin": "darks", "name": "Darks", "mode": "device", "phase": "washing",
+                  "can_pause": false, "can_resume": true, "paused": true},
+         "owners": {"person.heather": {"owner": "person.heather", "work_label": "Work"}}}
+        """)
+        #expect(meta.me == "person.heather" && meta.unownedGarments == 3)
+        let washer = try #require(meta.washer)
+        #expect(washer.isDisconnected && washer.bannerText == "Washer not connected — settings shown as instructions")
+        #expect(washer.fallback?.deviceName == "Washer" && washer.redetect?.devices.first?.id == "dev2")
+        #expect(washer.redetect?.powerSensors.first?.name == "Plug power")
+        let load = try #require(meta.load)
+        #expect(load.canResume && load.paused && load.phaseLabel == "Paused")
+        #expect(meta.owners["person.heather"]?.workLabel == "Work")
+        let plan = try decode(LoadPlan.self, """
+        {"wash_bin": "darks", "name": "Darks", "count": 2, "instructions": ["Cycle: Normal", "Spin: Medium"], "offline": true}
+        """)
+        #expect(plan.offline && plan.instructions == ["Cycle: Normal", "Spin: Medium"])
+        let sensor = try #require(CleanSensorReading(state: try JSONValue.parse(Data("""
+        {"entity_id": "sensor.laundry_hub_clean_to_put_away", "state": "4",
+         "attributes": {"garments": ["Grey hoodie"], "by_person": {"person.heather": 3}, "truncated": false}}
+        """.utf8))))
+        #expect(sensor.count == 4 && sensor.byPerson == ["person.heather": 3] && sensor.names == ["Grey hoodie"])
+        #expect(CleanSensorReading(state: ["state": "unavailable"]) == nil)
+        #expect(LaundryCommand.loadPause(resume: true).params["resume"] == .bool(true))
+        #expect(LaundryCommand.loadPause().params.isEmpty)
+        #expect(LaundryCommand.tryonFromCard("c1", owner: "person.sam").params["owner"] == .string("person.sam"))
+        #expect(Compatibility.isKnownErrorCode("cant_pause") && Compatibility.isKnownErrorCode("owner_needed"))
     }
 }

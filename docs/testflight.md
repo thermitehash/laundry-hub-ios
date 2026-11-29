@@ -38,7 +38,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.1 (2) | 2026-11-28 | Items 1–6 (first-use fixes, untagged garments, Wore it), checked against server v0.2.8. Internal testing only. |
 | 1.1 (3) | 2026-11-28 | Add a garment gets Cancel and a discard prompt (nothing is saved before Save); Settings shows Home, Remote and the address in use, updated live. Internal testing only. |
 | 1.2 (4) | 2026-11-29 | Laundry Hub 0.3 features: wearing and the pile, fit check-ins, today's outfit with the forecast, still want this?, wardrobe stats, tried & returned, smart add, drafts and the "Add to Laundry Hub" share extension; design tokens from the server. Internal testing only. |
-| 1.3 (5) | | Care suggestions (Confirm care, the bulk screen, care rules), washer settings per bin and dry type, Wash a bin with the split by dry type, loads (manual timer, power sensor or a linked washer) and Settings → Washer. Internal testing only. |
+| 1.3 (5) | | Care suggestions (Confirm care, the bulk screen, care rules), washer settings per bin and dry type, Wash a bin with the split by dry type, loads (manual timer, power sensor or a linked washer), Settings → Washer, and server v0.3.9's Pause / Resume, offline fallback, Clean (to put away) count and "Whose was this?". Internal testing only. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
 
@@ -88,4 +88,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - [ ] 1.3: A phone tap into another bin on a "Confirm care" garment: "Got it: … goes in … from now on." and Undo.
 - [ ] 1.3: The first laundry tap's "… — right?" notification: Yes confirms, Change opens the garment (app closed too).
 - [ ] 1.3: A manual load's "take out before drying" notification at the wash-phase estimate, then Load done → Clean (to put away).
-- [ ] 1.3: After Dec 15 (SmartThings removed): the "Washer not connected" banner once v0.3.9 is installed, and Manual still works.
+- [ ] 1.3: Pause washer / Resume on a running Samsung load with remote control on (the buttons only appear then; members too).
+- [ ] 1.3: Home → Clean (to put away) shows the same count as `sensor.laundry_hub_clean_to_put_away` (a member: their own count).
+- [ ] 1.3: "Tried — returning" on an unassigned purchase card asks "Whose was this?"; the card moves to that person's Tried & returned.
+- [ ] 1.3: After Dec 15 (SmartThings removed): 10 minutes later the "Washer not connected — settings shown as instructions" banner, the plan's written steps, Manual loads, and Re-detect offering only live devices / power sensors.

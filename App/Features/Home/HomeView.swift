@@ -95,9 +95,11 @@ struct HomeView: View {
                  footnote: oldest.map { "Oldest: \(Format.ago($0))" }) {
                 model.router.drill(.location(.drying))
             }
-            // v0.3.8: machine-dried by a load, waiting to be put away.
-            if model.permissions.hasLoads {
-                Tile(name: LocationKey.toPutAway.label, items: model.store.cleanToPutAway, hint: "Nothing to put away") {
+            // v0.3.8: machine-dried by a load, waiting to be put away. The count is
+            // the server's sensor on 0.3.9, counted here on older servers.
+            if model.permissions.hasLoads || model.permissions.hasCleanSensor {
+                Tile(name: LocationKey.toPutAway.label, items: model.store.cleanToPutAway,
+                     count: model.store.cleanToPutAwayCount, hint: "Nothing to put away") {
                     model.router.drill(.location(.toPutAway))
                 }
             }
@@ -189,6 +191,8 @@ struct MissingCard: View {
 struct Tile: View {
     let name: String
     let items: [Garment]
+    /// The number shown, when the server counts more than this device sees.
+    var count: Int?
     var strip: [Int]?
     var hint: String
     var footnote: String?
@@ -201,7 +205,7 @@ struct Tile: View {
                     if let strip { ZoneDot(strip, size: 12) }
                     Text(name).font(.headline).foregroundStyle(Hub.ink).lineLimit(2)
                     Spacer(minLength: 4)
-                    Text("\(items.count)").font(.title2.weight(.bold)).foregroundStyle(Hub.accent).monospacedDigit()
+                    Text("\(count ?? items.count)").font(.title2.weight(.bold)).foregroundStyle(Hub.accent).monospacedDigit()
                 }
                 if items.isEmpty {
                     Text(hint).font(.subheadline).foregroundStyle(Hub.muted)

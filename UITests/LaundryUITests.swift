@@ -1,7 +1,8 @@
 import XCTest
 
-/// Laundry Hub v0.3.7 care suggestions and v0.3.8 washer settings, loads and the
-/// washer link on the demo household (`-demoV3 care,load,loadRunning,washer,washerGone`).
+/// Laundry Hub v0.3.7 care suggestions, v0.3.8 washer settings, loads and the
+/// washer link, and v0.3.9's pause, offline fallback, clean count and "Whose was
+/// this?" on the demo household (`-demoV3 care,load,loadRunning,washer,washerRunning,washerGone,v038`).
 /// Screenshots 34–38 are app screens the panel shows inside 1-home / 4-settings / 5-detail.
 final class LaundryUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
@@ -181,8 +182,8 @@ final class LaundryUITests: XCTestCase {
         reveal(again, element(again, "care-rule-rule1"))
     }
 
-    func testReviewNewGarmentDecideLaterAndAssignFirst() {
-        let app = launch(["care"])
+    func testReviewNewGarmentDecideLaterAndAssignFirstOnOlderServers() {
+        let app = launch(["care", "v038"])
         app.tabBars.buttons["Closet"].tap()
         app.buttons["chip-purchases"].tap()
         app.buttons["purchases-review"].tap()
@@ -229,24 +230,55 @@ final class LaundryUITests: XCTestCase {
     func testWasherGoneShowsTheBannerAndReDetect() {
         let app = launch(["washerGone", "load"])
         reveal(app, element(app, "washer-gone"))
-        XCTAssertTrue(app.buttons["washer-redetect"].exists)
+        XCTAssertTrue(element(app, "washer-gone-text").label.contains("Washer not connected — settings shown as instructions"))
         openWashBin(app)
-        XCTAssertTrue(text(app, containing: "Set these on the washer by hand").exists)
+        // 0.3.9: the plan's written steps.
+        let steps = reveal(app, element(app, "plan-instructions"))
+        XCTAssertTrue(steps.label.contains("Cycle: Normal"), steps.label)
         reveal(app, app.buttons["load-start"]).tap()
         XCTAssertFalse(app.staticTexts["Start the washer now?"].waitForExistence(timeout: 2), "manual: no remote start to confirm")
         reveal(app, element(app, "load-card"))
+        // Re-detect offers only what's available now (a power sensor; never the old washer).
+        let redetect = reveal(app, app.buttons["washer-redetect"])
+        redetect.tap()
+        XCTAssertFalse(app.buttons["Link Washer"].exists, "never the washer that went away")
+        let sensor = app.buttons["Follow Washer plug power (power sensor)"]
+        XCTAssertTrue(sensor.waitForExistence(timeout: 5))
+        sensor.tap()
+        XCTAssertTrue(text(app, containing: "Following Washer plug power").waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "washer-gone").waitForExistence(timeout: 2), "the fallback clears")
     }
 
-    func testPauseOnlyWithV039AndRemoteControl() {
-        var app = launch(["washer", "loadRunning"])
+    func testPauseAndResumeWhenTheServerOffersThem() {
+        var app = launch(["washer", "loadRunning", "v038"])
         reveal(app, element(app, "load-card"))
         XCTAssertFalse(app.buttons["load-pause"].exists, "0.3.8 has no pause")
         app.terminate()
-        app = launch(["washer", "v039", "loadRunning"])
+        app = launch(["washerRunning"])
         reveal(app, element(app, "load-card"))
-        XCTAssertTrue(app.buttons["load-pause"].exists)
-        app.buttons["load-pause"].tap()
+        let pause = app.buttons["load-pause"]
+        XCTAssertTrue(pause.exists)
+        XCTAssertEqual(pause.label, "Pause washer")
+        pause.tap()
         XCTAssertTrue(text(app, containing: "Washer paused").waitForExistence(timeout: 5))
+        for _ in 0..<20 where app.buttons["load-pause"].label != "Resume" { _ = app.buttons["load-pause"].waitForExistence(timeout: 0.5) }
+        XCTAssertEqual(app.buttons["load-pause"].label, "Resume")
+        XCTAssertTrue(element(app, "load-phase").label.contains("Paused"))
+        app.buttons["load-pause"].tap()
+        XCTAssertTrue(text(app, containing: "Washer resumed").waitForExistence(timeout: 5))
+    }
+
+    func testWhoseWasThisOnAnUnassignedCard() {
+        let app = launch()
+        app.tabBars.buttons["Closet"].tap()
+        app.buttons["chip-purchases"].tap()
+        reveal(app, app.buttons["tried-returning-c1"]).tap()
+        XCTAssertTrue(element(app, "whose-was-this").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["whose-confirm"].isEnabled, "this admin isn't a household person: choose first")
+        app.buttons["whose-person.sam"].tap()
+        XCTAssertTrue(app.buttons["whose-confirm"].isEnabled)
+        app.buttons["whose-confirm"].tap()
+        XCTAssertTrue(app.staticTexts["Added to Tried & returned"].waitForExistence(timeout: 5))
     }
 
     // MARK: Settings (0.3.8)

@@ -452,10 +452,15 @@ public struct LoadPlan: Codable, Sendable, Hashable {
     public var combo: Bool
     public var machine: MachineGroup
     public var takeOut: TakeOutPlan
+    /// 0.3.9: the settings as written steps ("Cycle: Normal", "Spin: Medium", …).
+    public var instructions: [String]
+    /// 0.3.9: the washer fell back to Manual (show the steps, not "put on the washer").
+    public var offline: Bool
 
     public init(washBin: String, name: String, count: Int, wash: WashSettings = WashSettings(), washSummary: String = "",
                 notes: String = "", cycleMinutes: Int = 60, suggested: Int = 0, combo: Bool = false,
-                machine: MachineGroup = MachineGroup(), takeOut: TakeOutPlan = TakeOutPlan()) {
+                machine: MachineGroup = MachineGroup(), takeOut: TakeOutPlan = TakeOutPlan(),
+                instructions: [String] = [], offline: Bool = false) {
         self.washBin = washBin
         self.name = name
         self.count = count
@@ -467,11 +472,13 @@ public struct LoadPlan: Codable, Sendable, Hashable {
         self.combo = combo
         self.machine = machine
         self.takeOut = takeOut
+        self.instructions = instructions
+        self.offline = offline
     }
 
     enum CodingKeys: String, CodingKey {
         case washBin = "wash_bin", name, count, wash, washSummary = "wash_summary", notes, cycleMinutes = "cycle_minutes"
-        case suggested, combo, machine, takeOut = "take_out"
+        case suggested, combo, machine, takeOut = "take_out", instructions, offline
     }
 
     public init(from decoder: any Decoder) throws {
@@ -487,6 +494,8 @@ public struct LoadPlan: Codable, Sendable, Hashable {
         combo = c.lenient(.combo, false)
         machine = c.lenient(.machine, MachineGroup())
         takeOut = c.lenient(.takeOut, TakeOutPlan())
+        instructions = c.lenient(.instructions, [])
+        offline = c.lenient(.offline, false)
     }
 
     /// home.js: "Normal · Cold · Medium spin · Detergent standard · about 60 min".
@@ -537,22 +546,15 @@ public struct WasherStatus: Codable, Sendable, Hashable {
     public var phase: String?
     public var job: String?
     public var ends: String?
-    /// 0.3.9 (guessed): the washer allows remote control right now.
-    public var remoteControl: Bool?
-    /// 0.3.9 (guessed): the machine is paused.
-    public var paused: Bool?
 
-    public init(running: Bool? = nil, phase: String? = nil, job: String? = nil, ends: String? = nil,
-                remoteControl: Bool? = nil, paused: Bool? = nil) {
+    public init(running: Bool? = nil, phase: String? = nil, job: String? = nil, ends: String? = nil) {
         self.running = running
         self.phase = phase
         self.job = job
         self.ends = ends
-        self.remoteControl = remoteControl
-        self.paused = paused
     }
 
-    enum CodingKeys: String, CodingKey { case running, phase, job, ends, remoteControl = "remote_control", paused }
+    enum CodingKeys: String, CodingKey { case running, phase, job, ends }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -560,8 +562,6 @@ public struct WasherStatus: Codable, Sendable, Hashable {
         phase = c.optional(.phase)
         job = c.optional(.job)
         ends = c.optional(.ends)
-        remoteControl = c.optional(.remoteControl)
-        paused = c.optional(.paused)
     }
 
     /// settings.js "Now: rinse".
@@ -593,12 +593,18 @@ public struct Load: Codable, Sendable, Hashable, Identifiable {
     public var takeOutCount: Int?
     public var status: WasherStatus?
     public var by: String?
+    /// 0.3.9 (`washer_pause`): Pause / Resume are offered (the server checks linked,
+    /// remote control on, running or paused). Missing on older servers: no buttons.
+    public var canPause: Bool
+    public var canResume: Bool
+    public var paused: Bool
 
     public init(id: String, washBin: String, name: String, mode: String = "manual", combo: Bool = false,
                 phase: String = "washing", started: String? = nil, washEnds: String? = nil, ends: String? = nil,
                 finished: String? = nil, dry: LoadDry = LoadDry(), applied: [AppliedSetting] = [], machine: [LoadRef] = [],
                 takeOut: [LoadRef] = [], takeOutText: String? = nil, machineCount: Int? = nil, takeOutCount: Int? = nil,
-                status: WasherStatus? = nil, by: String? = nil) {
+                status: WasherStatus? = nil, by: String? = nil, canPause: Bool = false, canResume: Bool = false,
+                paused: Bool = false) {
         self.id = id
         self.washBin = washBin
         self.name = name
@@ -618,12 +624,15 @@ public struct Load: Codable, Sendable, Hashable, Identifiable {
         self.takeOutCount = takeOutCount
         self.status = status
         self.by = by
+        self.canPause = canPause
+        self.canResume = canResume
+        self.paused = paused
     }
 
     enum CodingKeys: String, CodingKey {
         case id, washBin = "wash_bin", name, mode, combo, phase, started, washEnds = "wash_ends", ends, finished, dry, applied
         case machine, takeOut = "take_out", takeOutText = "take_out_text", machineCount = "machine_count"
-        case takeOutCount = "take_out_count", status, by
+        case takeOutCount = "take_out_count", status, by, canPause = "can_pause", canResume = "can_resume", paused
     }
 
     public init(from decoder: any Decoder) throws {
@@ -647,6 +656,9 @@ public struct Load: Codable, Sendable, Hashable, Identifiable {
         takeOutCount = c.optional(.takeOutCount)
         status = c.optional(.status)
         by = c.optional(.by)
+        canPause = c.lenient(.canPause, false)
+        canResume = c.lenient(.canResume, false)
+        paused = c.lenient(.paused, false)
     }
 
     public var isRunning: Bool { phase != "done" }
@@ -655,7 +667,8 @@ public struct Load: Codable, Sendable, Hashable, Identifiable {
 
     /// home.js PHASE_LABEL.
     public var phaseLabel: String {
-        switch phase {
+        if paused, isRunning { return "Paused" }
+        return switch phase {
         case "washing": "Washing"
         case "drying": "Drying"
         case "done": "Done"
@@ -706,14 +719,24 @@ public struct WasherConfig: Codable, Sendable, Hashable {
     public var powerThreshold: Double
     public var roleLabels: [String: String]
     public var status: WasherStatus?
-    /// 0.3.9 (guessed): false once the linked washer's entities are gone; the
-    /// server then follows loads in Manual mode.
-    public var connected: Bool?
+    /// 0.3.9 (`washer_pause`): Pause / Resume offered right now.
+    public var canPause: Bool
+    public var canResume: Bool
+    /// 0.3.9 (`washer_fallback`): every washer entity was unavailable for 10
+    /// minutes, so the server switched to Manual. Cleared by any change to the
+    /// mode, device or roles; never on its own.
+    public var fallback: WasherFallback?
+    /// "Washer not connected — settings shown as instructions" (members get it too).
+    public var offlineText: String?
+    /// Live washers and power sensors to re-detect with (admins, while fallen back).
+    public var redetect: WasherRedetect?
 
     public init(mode: String = "manual", deviceID: String? = nil, deviceName: String? = nil, profile: String? = nil,
                 profileName: String? = nil, statusOnly: Bool = false, roles: [String: String?] = [:], combo: Bool = false,
                 applySettings: Bool = true, remoteStart: Bool = false, powerEntity: String? = nil, powerThreshold: Double = 5,
-                roleLabels: [String: String] = [:], status: WasherStatus? = nil, connected: Bool? = nil) {
+                roleLabels: [String: String] = [:], status: WasherStatus? = nil, canPause: Bool = false,
+                canResume: Bool = false, fallback: WasherFallback? = nil, offlineText: String? = nil,
+                redetect: WasherRedetect? = nil) {
         self.mode = mode
         self.deviceID = deviceID
         self.deviceName = deviceName
@@ -728,13 +751,18 @@ public struct WasherConfig: Codable, Sendable, Hashable {
         self.powerThreshold = powerThreshold
         self.roleLabels = roleLabels
         self.status = status
-        self.connected = connected
+        self.canPause = canPause
+        self.canResume = canResume
+        self.fallback = fallback
+        self.offlineText = offlineText
+        self.redetect = redetect
     }
 
     enum CodingKeys: String, CodingKey {
         case mode, deviceID = "device_id", deviceName = "device_name", profile, profileName = "profile_name"
         case statusOnly = "status_only", roles, combo, applySettings = "apply_settings", remoteStart = "remote_start"
-        case powerEntity = "power_entity", powerThreshold = "power_threshold", roleLabels = "role_labels", status, connected
+        case powerEntity = "power_entity", powerThreshold = "power_threshold", roleLabels = "role_labels", status
+        case canPause = "can_pause", canResume = "can_resume", fallback, offlineText = "offline_text", redetect
     }
 
     public init(from decoder: any Decoder) throws {
@@ -753,7 +781,11 @@ public struct WasherConfig: Codable, Sendable, Hashable {
         powerThreshold = c.lenient(.powerThreshold, 5)
         roleLabels = c.lenient(.roleLabels, [:])
         status = c.optional(.status)
-        connected = c.optional(.connected)
+        canPause = c.lenient(.canPause, false)
+        canResume = c.lenient(.canResume, false)
+        fallback = c.optional(.fallback)
+        offlineText = c.optional(.offlineText)
+        redetect = c.optional(.redetect)
     }
 
     /// The 19 roles in the server's order (appliance.py `ROLES`).
@@ -778,13 +810,81 @@ public struct WasherConfig: Codable, Sendable, Hashable {
     /// The washer has no dryer heat/dryness entities (Heather's Samsung): the
     /// machine-dry choice is an instruction to set by hand.
     public var dryIsInstruction: Bool { !isLinked || (entity(for: "dry_heat") == nil && entity(for: "dry_level") == nil) }
-    /// Remote control is on at the machine (the role's entity, or 0.3.9's status flag).
-    public var remoteControlAllowed: Bool { status?.remoteControl ?? false }
-    /// 0.3.9: the washer's entities disappeared; the server fell back to Manual.
-    public var isDisconnected: Bool { connected == false }
+    /// 0.3.9: the server fell back to Manual because the washer went away.
+    public var isDisconnected: Bool { fallback != nil || offlineText != nil }
+    public static let offlineFallbackText = "Washer not connected — settings shown as instructions"
+    public var bannerText: String { offlineText ?? Self.offlineFallbackText }
 
     /// settings.js member line: "Washer: manual · washer-dryer".
     public var memberLine: String { "Washer: \(mode)\(combo ? " · washer-dryer" : "")" }
+}
+
+/// `data.washer.fallback` (0.3.9): `{since, previous_mode, device_name, device_id}`.
+public struct WasherFallback: Codable, Sendable, Hashable {
+    public var since: String?
+    public var previousMode: String?
+    public var deviceName: String?
+    public var deviceID: String?
+
+    public init(since: String? = nil, previousMode: String? = nil, deviceName: String? = nil, deviceID: String? = nil) {
+        self.since = since
+        self.previousMode = previousMode
+        self.deviceName = deviceName
+        self.deviceID = deviceID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case since, previousMode = "previous_mode", deviceName = "device_name", deviceID = "device_id"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        since = c.optional(.since)
+        previousMode = c.optional(.previousMode)
+        deviceName = c.optional(.deviceName)
+        deviceID = c.optional(.deviceID)
+    }
+}
+
+/// `data.washer.redetect` (0.3.9): available washers (never the one that went
+/// away) and power sensors.
+public struct WasherRedetect: Codable, Sendable, Hashable {
+    public struct PowerSensor: Codable, Sendable, Hashable, Identifiable {
+        public var entityID: String
+        public var name: String
+        public var id: String { entityID }
+
+        public init(entityID: String, name: String) {
+            self.entityID = entityID
+            self.name = name
+        }
+
+        enum CodingKeys: String, CodingKey { case entityID = "entity_id", name }
+
+        public init(from decoder: any Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            entityID = try c.decode(String.self, forKey: .entityID)
+            name = c.lenient(.name, entityID)
+        }
+    }
+
+    public var devices: [WasherDevice]
+    public var powerSensors: [PowerSensor]
+
+    public init(devices: [WasherDevice] = [], powerSensors: [PowerSensor] = []) {
+        self.devices = devices
+        self.powerSensors = powerSensors
+    }
+
+    enum CodingKeys: String, CodingKey { case devices, powerSensors = "power_sensors" }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        devices = c.lossy(.devices)
+        powerSensors = c.lossy(.powerSensors)
+    }
+
+    public var isEmpty: Bool { devices.isEmpty && powerSensors.isEmpty }
 }
 
 /// `washer/devices`.
@@ -859,5 +959,36 @@ public struct WasherDetect: Codable, Sendable, Hashable {
         combo = c.lenient(.combo, false)
         device = c.optional(.device)
         entities = c.lossy(.entities)
+    }
+}
+
+// MARK: - Clean, not put away (0.3.9 `clean_to_put_away`)
+
+/// `GET /api/states/sensor.laundry_hub_clean_to_put_away`: the count, with
+/// attributes `garments` (names, capped), `by_person` and `truncated`.
+public struct CleanSensorReading: Sendable, Hashable {
+    public static let entityID = "sensor.laundry_hub_clean_to_put_away"
+    public var count: Int
+    public var byPerson: [String: Int]
+    public var names: [String]
+    public var truncated: Bool
+
+    public init(count: Int, byPerson: [String: Int] = [:], names: [String] = [], truncated: Bool = false) {
+        self.count = count
+        self.byPerson = byPerson
+        self.names = names
+        self.truncated = truncated
+    }
+
+    /// From HA's state object; nil when the sensor is unavailable or unknown.
+    public init?(state json: JSONValue) {
+        guard let state = json["state"]?.stringValue, let count = Int(state) ?? Double(state).map({ Int($0) }) else {
+            return nil
+        }
+        let attributes = json["attributes"]
+        self.count = count
+        byPerson = (attributes?["by_person"]?.objectValue ?? [:]).compactMapValues { $0.intValue }
+        names = (attributes?["garments"]?.arrayValue ?? []).compactMap(\.stringValue)
+        truncated = attributes?["truncated"]?.boolValue ?? false
     }
 }

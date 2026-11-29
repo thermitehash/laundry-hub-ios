@@ -68,20 +68,25 @@ struct WashCard: View {
     }
 }
 
-/// "Washer not connected — settings shown as instructions" (0.3.9), with Re-detect for admins.
+/// "Washer not connected — settings shown as instructions" (0.3.9 `offline_text`).
+/// The server switched to Manual after 10 minutes with every washer entity
+/// unavailable, and never switches back on its own: an admin re-detects with
+/// a washer or power sensor that's available now (never the one that went away).
 struct WasherGoneBanner: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        if model.store.meta.washer?.isDisconnected == true {
+        if let washer = model.store.meta.washer, washer.isDisconnected {
             VStack(alignment: .leading, spacing: 6) {
-                Label("Washer not connected — settings shown as instructions", systemImage: "exclamationmark.triangle.fill")
+                Label(washer.bannerText, systemImage: "exclamationmark.triangle.fill")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Hub.warn)
+                    .accessibilityIdentifier("washer-gone-text")
+                if let name = washer.fallback?.deviceName, !name.isEmpty {
+                    Text("\(name) has been unavailable, so loads use the timer.").font(.footnote).foregroundStyle(Hub.muted)
+                }
                 if model.permissions.canSetUpWasher {
-                    Button("Re-detect") { Task { await model.redetectWasher() } }
-                        .buttonStyle(.small)
-                        .accessibilityIdentifier("washer-redetect")
+                    redetect(washer.redetect ?? WasherRedetect())
                 }
             }
             .padding(10)
@@ -89,6 +94,27 @@ struct WasherGoneBanner: View {
             .background(Hub.warnTint, in: RoundedRectangle(cornerRadius: 10))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("washer-gone")
+        }
+    }
+
+    @ViewBuilder private func redetect(_ found: WasherRedetect) -> some View {
+        if found.isEmpty {
+            Text("No other washer or power sensor is available right now. Check the washer in Home Assistant; Manual keeps working.")
+                .font(.footnote).foregroundStyle(Hub.muted)
+                .accessibilityIdentifier("washer-redetect-none")
+        } else {
+            Menu {
+                ForEach(found.devices) { device in
+                    Button("Link \(device.name ?? device.detail)") { Task { await model.relinkWasher(device) } }
+                }
+                ForEach(found.powerSensors) { sensor in
+                    Button("Follow \(sensor.name) (power sensor)") { Task { await model.usePowerSensor(sensor) } }
+                }
+            } label: {
+                Text("Re-detect")
+            }
+            .buttonStyle(.small)
+            .accessibilityIdentifier("washer-redetect")
         }
     }
 }
@@ -142,7 +168,7 @@ struct LoadCard: View {
                 Text(load.modeLabel).font(.footnote).foregroundStyle(Hub.muted)
                 WasherGoneBanner()
                 if let status = load.status ?? (load.mode == "device" ? washer?.status : nil), let now = status.nowText {
-                    Text(status.paused == true ? "Paused · \(now)" : now).font(.footnote).foregroundStyle(Hub.muted)
+                    Text(now).font(.footnote).foregroundStyle(Hub.muted)
                         .accessibilityIdentifier("load-status")
                 }
                 if !load.applied.isEmpty {
@@ -172,9 +198,8 @@ struct LoadCard: View {
                     Button("Load done") { Task { await model.loadDone("all") } }
                         .buttonStyle(.smallProminent)
                         .accessibilityIdentifier("load-done")
-                    if canPause(washer) {
-                        let paused = washer?.status?.paused == true
-                        Button(paused ? "Resume" : "Pause washer") { Task { await model.pauseLoad(!paused) } }
+                    if model.permissions.canPauseLoads, load.canPause || load.canResume {
+                        Button(load.canResume ? "Resume" : "Pause washer") { Task { await model.pauseLoad(resume: load.canResume) } }
                             .buttonStyle(.small)
                             .accessibilityIdentifier("load-pause")
                     }
@@ -191,12 +216,6 @@ struct LoadCard: View {
         } message: {
             Text("Garments stay where they are. The washer isn't stopped.")
         }
-    }
-
-    /// 0.3.9: a linked washer, remote control on, an admin.
-    private func canPause(_ washer: WasherConfig?) -> Bool {
-        model.permissions.hasWasherPause && model.permissions.isAdmin && load.mode == "device"
-            && washer?.remoteControlAllowed == true && washer?.isDisconnected != true
     }
 }
 
@@ -246,8 +265,20 @@ struct WashBinView: View {
                 Text("Washer settings").font(.headline)
                 Text(plan.settingsLine).font(.subheadline).accessibilityIdentifier("wash-settings")
                 if !plan.notes.isEmpty { Text(plan.notes).font(.footnote).foregroundStyle(Hub.muted) }
-                if washer?.isLinked != true || washer?.isDisconnected == true {
-                    Text("Set these on the washer by hand.").font(.footnote).foregroundStyle(Hub.muted)
+                if washer?.isLinked != true || washer?.isDisconnected == true || plan.offline {
+                    if plan.instructions.isEmpty {
+                        Text("Set these on the washer by hand.").font(.footnote).foregroundStyle(Hub.muted)
+                    } else {
+                        // 0.3.9: the settings as written steps.
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Set on the washer by hand:").font(.footnote.weight(.semibold))
+                            ForEach(plan.instructions, id: \.self) { line in
+                                Text("• \(line)").font(.footnote).foregroundStyle(Hub.muted)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("plan-instructions")
+                    }
                 } else if washer?.applySettings == true {
                     Text("Start load puts these on the washer while it isn't running.").font(.footnote).foregroundStyle(Hub.muted)
                 }
@@ -306,7 +337,7 @@ struct WashBinView: View {
 
     /// A linked washer may start remotely: always ask first. Manual only starts a timer.
     private func needsConfirm(_ washer: WasherConfig?) -> Bool {
-        guard let washer, washer.mode == "device", !washer.isDisconnected else { return false }
+        guard let washer, washer.mode == "device", !washer.isDisconnected else { return false }  // a fallen-back washer is Manual
         return model.permissions.isAdmin ? (washer.remoteStart || washer.applySettings) : true
     }
 
@@ -322,9 +353,7 @@ struct WashBinView: View {
         var parts: [String] = []
         if washer.applySettings { parts.append("Laundry Hub puts \(plan.name)'s settings on the washer while it isn't running.") }
         if washer.remoteStart {
-            parts.append(washer.remoteControlAllowed || washer.status?.remoteControl == nil
-                         ? "Then it starts the washer remotely, if the washer allows remote control."
-                         : "Remote control is off on the washer, so press Start on the machine.")
+            parts.append("Then it starts the washer remotely, if remote control is on at the washer.")
         }
         return parts.joined(separator: " ")
     }

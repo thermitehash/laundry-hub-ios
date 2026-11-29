@@ -305,6 +305,15 @@ extension FakeHAServer {
             guard let cardID = p["card_id"]?.stringValue, var card = cards[cardID] else {
                 throw Failure(code: "not_found", message: "Card not found")
             }
+            if card.owner == nil, capabilities.contains(Capability.tryonAssign) {
+                // v0.3.9: assigned first, to `owner` (admins) or the acting person.
+                let wanted = p["owner"]?.stringValue ?? user.owner
+                if user.role == .member, wanted != user.owner {
+                    throw Failure(code: "unauthorized", message: "You can only say a purchase was yours")
+                }
+                guard let wanted else { throw Failure(code: "owner_needed", message: "Whose was this? Choose the person it was for") }
+                card.owner = wanted
+            }
             if user.role == .member, card.owner != user.owner { throw Failure(code: "unauthorized", message: "Unauthorized") }
             idCounterV3 += 1
             let item = TryOn(id: "t\(idCounterV3)", owner: card.owner, at: HADate.string(clock()), source: "card",

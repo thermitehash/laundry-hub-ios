@@ -4,7 +4,7 @@ The app and the Home Assistant panel follow one design spec: the server's
 [`design/tokens.json`](../design/tokens.json) and
 [`design/components.md`](../design/components.md), copied here from
 thermitehash/ha-laundry-hub at the tag in [`design/UPSTREAM`](../design/UPSTREAM)
-(v0.3.8; unchanged since v0.3.4). The panel's own notes are in its `docs/parity.md`.
+(v0.3.9; unchanged since v0.3.4). The panel's own notes are in its `docs/parity.md`.
 
 ## Design tokens
 
@@ -137,4 +137,10 @@ free numbers.
 - **Washer settings and dry types are edited in the app** (admins), with Save only when
   something changed. The panel does the same in its Settings.
 - **The phone-tap Undo is a toast,** not a notification: the tap happens in the app.
+- **"Whose was this?" is a sheet** of household people (you first, preselected) with
+  "Tried — returning" to confirm. A member is never asked: they can only pick themselves.
+- **Re-detect after the washer goes offline is a menu** of what the server lists as available
+  (other washers, power sensors), on the banner itself.
+- **The Clean (to put away) count** comes from the server's sensor, read over HA's REST API;
+  the list behind the tile is the garments this device can see.
 

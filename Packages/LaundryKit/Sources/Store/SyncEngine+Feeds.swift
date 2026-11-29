@@ -83,6 +83,34 @@ extension SyncEngine {
         }
     }
 
+    /// v0.3.9: the "Clean (to put away)" count comes from the server's sensor
+    /// (`GET /api/states/…`, which members can read too). Read after a full
+    /// load, and when the garments this device sees enter or leave that state.
+    func scheduleCleanRefresh(force: Bool = false) {
+        guard store.permissions.hasCleanSensor else { return }
+        let ids = Set(store.cleanToPutAway.map(\.id))
+        guard force || ids != lastCleanIDs || store.cleanSensor == nil else { return }
+        lastCleanIDs = ids
+        cleanTask?.cancel()
+        cleanTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            await self?.refreshCleanSensor()
+        }
+    }
+
+    public func refreshCleanSensor() async {
+        guard isConnected, compatibility.isCompatible else { return }
+        do {
+            let state = try await client.entityState(CleanSensorReading.entityID)
+            store.setCleanSensor(CleanSensorReading(state: state))
+        } catch {
+            // Missing or not readable: count locally.
+            diag("sync", "clean sensor: \(error.localizedDescription)")
+            store.setCleanSensor(nil)
+        }
+    }
+
     public func refreshDrafts() async {
         guard let result = try? await call(.drafts("list")) else { return }
         applyFeedResult(result, of: .drafts("list"))

@@ -1,8 +1,7 @@
 # Server contract: Laundry Hub v0.3.0–v0.3.9
 
-What the app relies on, from thermitehash/ha-laundry-hub `docs/app-api.md` at **v0.3.8**
-(Heather runs v0.3.5). v0.3.9 is in progress: its fields below are guesses, gated so nothing
-shows until the server sends them. Everything is additive to api_version 1; unknown fields are ignored.
+What the app relies on, from thermitehash/ha-laundry-hub `docs/app-api.md` and source at
+**v0.3.9** (tag 61c5904; installed on Heather's HA). Everything is additive to api_version 1; unknown fields are ignored.
 The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) implements these shapes.
 
 | Capability | From | The app uses |
@@ -18,6 +17,10 @@ The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) imp
 | `wash_settings` | 0.3.8 | zone `settings` and `summary`; `zone/settings` |
 | `loads` | 0.3.8 | `load/plan`, `load/start`, `load/done`, `load/cancel`; `data.load` |
 | `washer_link` | 0.3.8 | `washer/devices`, `washer/detect`, `washer/config`; `data.washer` |
+| `washer_pause` | 0.3.9 | `load/pause {resume?}`; `can_pause`, `can_resume`, `paused` |
+| `washer_fallback` | 0.3.9 | `data.washer.fallback`, `offline_text`, `redetect`; plan `instructions`, `offline` |
+| `clean_to_put_away` | 0.3.9 | `GET /api/states/sensor.laundry_hub_clean_to_put_away` (count, `by_person`) |
+| `tryon_assign` | 0.3.9 | `tryon/from_card {owner}`, `owner_needed`; `data.me` |
 | `smart_add` | 0.3.4 | `import/preview`, `import/screenshot`, `garment/from_photos`, `import/save`, `garment/refresh_from_link`, `garment/drafts`; `care`, `styling_notes`, `styled_with`, `related_items`, `styled_owned` |
 
 ## v0.3.5
@@ -97,24 +100,49 @@ The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) imp
 - `changes` carries neither the load nor the washer: the app re-reads `data` while a load
   runs (at most every 20 s, on `changed` events).
 
-## v0.3.9 (in progress; guessed names, all optional)
+## v0.3.9: pause, offline fallback, clean to put away, try-on owner
 
-| Feature | What the app looks for | Without it |
+Capabilities `washer_pause`, `washer_fallback`, `clean_to_put_away` (always listed on 0.3.9) and
+`tryon_assign` (with the wardrobe on).
+
+- **Pause / Resume:** `load/pause {resume?: bool}` (tap) → `{load}`; `cant_pause` otherwise. The server
+  uses the washer's own operating option (pause / run). `data.load` and `data.washer` carry `can_pause` /
+  `can_resume` (members too); `data.load.paused`. The app shows the button only while one is true and
+  re-reads `data` after a press.
+- **Offline fallback:** after 10 minutes with every mapped washer entity unavailable, `mode` becomes
+  `manual` and `data.washer` gains `fallback {since, previous_mode, device_name, device_id}`,
+  `offline_text` (members get it too) and `redetect {devices, power_sensors: [{entity_id, name}]}`
+  (available ones only, never the old washer). Re-detect: `washer/config {device_id}` or
+  `{mode: "power", power_entity}`. Any change to mode, device or roles clears it; it never clears itself.
+- **Plan:** `instructions` (written steps) and `offline`. Refs' `suggested` is true while any of the
+  garment's care is unconfirmed (0.3.8: the dry type only).
+- **Clean (to put away):** `sensor.laundry_hub_clean_to_put_away` (state = count; attributes `garments`,
+  `by_person`, `truncated`). It isn't in `data`, so the app reads `GET /api/states/<entity_id>` with its
+  token. Admins: the count; members: `by_person[their person]`. No capability or unreadable: counted locally.
+- **Try-on from an unassigned card:** `tryon/from_card {card_id, owner?}`. The card is assigned first, to
+  `owner` (admins) or the acting person. Members only themselves (`unauthorized`); an admin who isn't a
+  household person must pass `owner` (`owner_needed`). `data.me` = the acting person or `null`.
+- `owner/settings` and `data.owners[...]` include `owner`. `data.unowned_garments` counts active
+  garments without an owner (they get no stats sensors). Stats sensors exist per garment owner.
+- The station "check" blink is server-side only.
+
+What the first 1.3 branch guessed, and what v0.3.9 really sends:
+
+| Feature | Guessed | v0.3.9 |
 | --- | --- | --- |
-| Pause washer / Resume | capability `washer_pause`; `load/pause`, `load/resume`; `data.washer.status.remote_control`, `.paused` | No buttons |
-| Clean (to put away) tile | nothing new: garments `put_away` at `laundry` (the sensor's meaning) | The tile already works on 0.3.8 |
-| "(suggested)" in notifications and the Wash a bin list | refs' `suggested` (0.3.8) | Already shown |
-| Washer gone → Manual | `data.washer.connected: false` (mode switched to `manual`) | No banner |
-
-"Re-detect" uses 0.3.8 commands: `washer/detect` on the saved device, then `washer/config`
-with its roles and `mode: device`.
+| Pause / Resume | `load/pause`, `load/resume`; `status.remote_control`, `status.paused`; admin-only | `load/pause {resume}`; `can_pause`, `can_resume`, `paused`; tap policy |
+| Washer gone | `data.washer.connected: false` | `fallback`, `offline_text`, `redetect` |
+| Re-detect | `washer/detect` on the saved device | `redetect` lists; `washer/config {device_id}` or `{mode: power, power_entity}` |
+| Clean (to put away) | counted locally | `sensor.laundry_hub_clean_to_put_away` (REST) |
+| "(suggested)" | refs' `suggested` | same field; now any unconfirmed care |
+| Whose was this? | waited for a capability | `tryon_assign`, `tryon/from_card {owner}`, `data.me`, `owner_needed` |
 
 ## Server wishlist (from 1.3)
 
-- A command for the phone-tap Undo (today it's only the `LH_CARE|<id>|undo` notification
-  action, which also forgets the rule).
-- `load/start` starts a washer remotely for members too when remote start is on. The app always
-  asks first; the server could make remote start admin-only.
-- `tryon/from_card` on an unassigned card: assign the acting person (queued). The app shows
-  "Assign it first" until then.
+Both are queued for server v0.3.10. The app keeps its current behaviour until they appear, then gates on them:
 
+- `care/undo_learned`: the phone-tap Undo that also removes the learned rule (the tap result will carry an
+  `event_id`). Today the app's Undo sends `care/confirm` with the previous bin and the rule stays.
+- Remote start made admin-only server-side (`remote_start_allowed` per user in the washer status). Today
+  the app asks every user before Start load on a linked washer.
+- Done in v0.3.9: `tryon/from_card` on an unassigned card (`tryon_assign`).

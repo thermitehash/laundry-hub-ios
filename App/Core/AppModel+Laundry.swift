@@ -94,9 +94,13 @@ extension AppModel {
         notifications.replanSoon()
     }
 
-    /// 0.3.9: "Pause washer" / "Resume" (a linked washer with remote control on).
-    func pauseLoad(_ pause: Bool) async {
-        if await call(pause ? .loadPause : .loadResume) != nil { showToast(pause ? "Washer paused" : "Washer resumed") }
+    /// 0.3.9: "Pause washer" / "Resume", using the washer's own operating option.
+    /// Offered only while the server says `can_pause` / `can_resume`; never automatic.
+    func pauseLoad(resume: Bool) async {
+        if await call(.loadPause(resume: resume)) != nil {
+            showToast(resume ? "Washer resumed" : "Washer paused")
+            try? await engine?.fullRead()  // can_pause / can_resume only come with `data`
+        }
     }
 
     // MARK: The washer link (0.3.8, admin)
@@ -118,11 +122,20 @@ extension AppModel {
         return true
     }
 
-    /// "Re-detect": find the linked washer's entities again and save the roles.
-    func redetectWasher() async {
-        guard let device = store.meta.washer?.deviceID, let found = await detectWasher(device) else { return }
-        let roles = found.roles.mapValues { $0.map(JSONValue.string) ?? .null }
-        await configureWasher(["roles": .object(roles), "mode": .string("device")], toast: "Washer found again")
-        try? await engine?.fullRead()
+    /// 0.3.9 Re-detect after the fallback: link a washer that's available now
+    /// (a new `device_id` fills the roles from detection) or follow a power sensor.
+    /// Either clears the fallback on the server.
+    func relinkWasher(_ device: WasherDevice) async {
+        if await configureWasher(["device_id": .string(device.id), "mode": .string("device")],
+                                 toast: "Linked \(device.name ?? "the washer")") {
+            try? await engine?.fullRead()
+        }
+    }
+
+    func usePowerSensor(_ sensor: WasherRedetect.PowerSensor) async {
+        if await configureWasher(["mode": .string("power"), "power_entity": .string(sensor.entityID)],
+                                 toast: "Following \(sensor.name)") {
+            try? await engine?.fullRead()
+        }
     }
 }

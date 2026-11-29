@@ -37,10 +37,13 @@ final class V3UITests: XCTestCase {
         XCTAssertTrue(element.waitForExistence(timeout: 4), "\(element) exists", file: file, line: line)
         var tries = 0
         while !element.isHittable, tries < 8 {
-            app.swipeUp()
+            // Scroll toward it: a full swipe can carry a row past the middle and under the bars.
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            let up = element.frame.midY > app.frame.midY
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: up ? -220 : 220)))
             tries += 1
         }
-        XCTAssertTrue(element.isHittable, "\(element) on screen", file: file, line: line)
+        XCTAssertTrue(element.isHittable, "\(element) on screen at \(element.frame) in \(app.frame)", file: file, line: line)
         return element
     }
 
@@ -223,10 +226,10 @@ final class V3UITests: XCTestCase {
     }
 
     func testTriedReturningFromAPurchaseCard() {
-        let app = launch()
+        let app = launch(["v038"])
         app.tabBars.buttons["Closet"].tap()
         app.buttons["chip-purchases"].tap()
-        // c3 is Riley's: a try-on is filed under the card's person (unassigned cards can't be).
+        // c3 is Riley's: before 0.3.9 a try-on is filed under the card's person (unassigned cards can't be).
         XCTAssertFalse(app.buttons["tried-returning-c1"].exists, "unassigned card: assign it first")
         reveal(app, app.buttons["tried-returning-c3"]).tap()
         XCTAssertTrue(app.staticTexts["Added to Tried & returned"].waitForExistence(timeout: 5))
@@ -298,6 +301,6 @@ final class V3UITests: XCTestCase {
         reveal(app, element(app, "stats-worn"))
         reveal(app, app.switches["fit-enabled"])
         reveal(app, app.switches["pile-reminder"])
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'never appear in notifications'")).firstMatch.exists)
+        reveal(app, app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'never appear in notifications'")).firstMatch)
     }
 }

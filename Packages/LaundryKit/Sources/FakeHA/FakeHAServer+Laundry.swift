@@ -2,8 +2,8 @@ import Foundation
 import LaundryAPI
 
 /// v0.3.7 care suggestions and v0.3.8 washer settings, the washer link and loads,
-/// following the server's care.py and laundry.py. v0.3.9's pause/resume and the
-/// washer-gone fallback use the names guessed in docs/server-contract-v0.3.md.
+/// following the server's care.py and laundry.py, plus v0.3.9's pause/resume, the
+/// washer-gone fallback and "Clean (to put away)".
 extension FakeHAServer {
     // MARK: Test hooks
 
@@ -29,16 +29,58 @@ extension FakeHAServer {
     }
 
     /// The linked washer reports its machine state (device mode).
-    public func setMachineStatus(_ status: WasherStatus) {
+    public func setMachineStatus(_ status: WasherStatus, remoteControl: Bool? = nil) {
         washer.status = status
+        if let remoteControl { washerRemoteControl = remoteControl }
+        if status.running != true { washerPaused = false }
         broadcastChanged()
     }
 
-    /// v0.3.9: the washer's entities disappeared (Heather drops SmartThings).
+    /// v0.3.9: every washer entity was unavailable for 10 minutes (laundry.py
+    /// `_fall_back`): Manual mode, a running device load continues on the timer.
     public func washerDisappeared() {
-        washer.connected = false
+        guard washer.mode == "device", washer.fallback == nil else { return }
+        washer.fallback = WasherFallback(since: HADate.string(clock()), previousMode: washer.mode,
+                                         deviceName: washer.deviceName, deviceID: washer.deviceID)
         washer.mode = "manual"
+        washer.status = nil
+        washerPaused = false
+        if var record = loadRecord, record.phase != "done", record.mode == "device" {
+            record.mode = "manual"
+            loadRecord = record
+        }
         broadcastChanged()
+    }
+
+    var isV039: Bool {
+        [Capability.washerPause, Capability.washerFallback, Capability.cleanToPutAway, Capability.tryonAssign]
+            .contains(where: capabilities.contains)
+    }
+
+    /// laundry.py `can_pause` / `can_resume`: linked, not status-only, not fallen
+    /// back, remote control on, running (or paused).
+    var washerControllable: Bool {
+        capabilities.contains(Capability.washerPause) && washer.mode == "device" && washer.deviceID != nil
+            && !washer.statusOnly && washer.fallback == nil && washerRemoteControl
+    }
+    var canPauseWasher: Bool { washerControllable && washer.status?.running == true && !washerPaused }
+    var canResumeWasher: Bool { washerControllable && washerPaused }
+
+    /// laundry.py `_candidates`: other washers and power sensors (never the old one).
+    var redetectView: WasherRedetect {
+        let old = washer.fallback?.deviceID
+        return WasherRedetect(devices: washerDevices.map(\.device).filter { $0.id != old }, powerSensors: powerSensors)
+    }
+
+    /// `sensor.laundry_hub_clean_to_put_away` as HA's state object.
+    var cleanSensorState: JSONValue {
+        let clean = garments.values.filter { $0.isActive && $0.state == GarmentState.putAway.rawValue && $0.location == Station.laundry }
+            .sorted { $0.name.lowercased() < $1.name.lowercased() }
+        var people: [String: JSONValue] = [:]
+        for g in clean { if let owner = g.owner { people[owner] = .number((people[owner]?.doubleValue ?? 0) + 1) } }
+        return ["entity_id": .string(CleanSensorReading.entityID), "state": .string(String(clean.count)),
+                "attributes": ["garments": .array(clean.prefix(20).map { .string($0.name) }), "by_person": .object(people),
+                               "truncated": .bool(clean.count > 20)]]
     }
 
     public var currentLoad: Load? { loadRecord.map(loadView) }
@@ -368,8 +410,10 @@ extension FakeHAServer {
     // MARK: Plans and loads
 
     func ref(_ g: Garment) -> LoadRef {
+        // v0.3.9: suggested while any of its care is unconfirmed (it was the dry type only).
         LoadRef(id: g.id, name: g.name, owner: g.owner, dryType: g.dryType, photo: g.photos.first,
-                photoURL: g.photos.first.map { signed(thumbName($0)) }, suggested: !g.v3.careDone.dryType)
+                photoURL: g.photos.first.map { signed(thumbName($0)) },
+                suggested: isV039 ? !(g.v3.careDone.washBin && g.v3.careDone.dryType) : !g.v3.careDone.dryType)
     }
 
     func plan(_ binID: String) throws -> LoadPlan {
@@ -423,12 +467,33 @@ extension FakeHAServer {
         }
         let takeCount = counts.reduce(0) { $0 + $1.1 }
         let takeLabel = counts.map { "\(WashScale.methodWord($0.0)) \($0.1)" }.joined(separator: ", ")
+        let fallback = capabilities.contains(Capability.washerFallback)
         return LoadPlan(washBin: binID, name: zone.name, count: items.count, wash: wash, washSummary: Self.washSummary(wash),
                         notes: wash.notes, cycleMinutes: wash.cycleMinutes,
                         suggested: items.filter(\.v3.careToConfirm).count, combo: washer.combo, machine: combo,
                         takeOut: TakeOutPlan(count: takeCount, label: takeLabel,
                                              text: "Take out before drying: \(takeCount)" + (takeLabel.isEmpty ? "" : " — \(takeLabel)"),
-                                             groups: takeOut))
+                                             groups: takeOut),
+                        instructions: fallback ? Self.instructions(wash, dry: machine.isEmpty ? nil : combo) : [],
+                        offline: fallback && washer.fallback != nil)
+    }
+
+    /// laundry.py `instructions`: the bin's settings as steps to set by hand.
+    static func instructions(_ wash: WashSettings, dry: MachineGroup?) -> [String] {
+        func word(_ value: String?) -> String {
+            guard let value, !value.isEmpty else { return "—" }
+            let text = value.replacingOccurrences(of: "_", with: " ")
+            return text.prefix(1).uppercased() + text.dropFirst()
+        }
+        var lines = ["Cycle: \(wash.cycle.isEmpty ? "Normal" : wash.cycle)", "Water temperature: \(word(wash.waterTemperature))",
+                     "Spin: \(word(wash.spin))", "Soil level: \(word(wash.soil))", "Detergent: \(word(wash.detergent))",
+                     "Softener / bleach compartment: \(word(wash.softener))"]
+        let extras = [(wash.bubbleSoak, "bubble soak"), (wash.extraRinse, "extra rinse"), (wash.wrinklePrevent, "wrinkle prevent")]
+            .filter(\.0).map(\.1)
+        lines.append(extras.isEmpty ? "Options: none" : "Options: \(extras.joined(separator: ", "))")
+        if let dry, !dry.label.isEmpty { lines.append("Dry (washer-dryer or dryer): \(dry.label)") }
+        if !wash.notes.isEmpty { lines.append("Before washing: \(wash.notes)") }
+        return lines
     }
 
     func memberPlan(_ plan: LoadPlan, _ user: User) -> LoadPlan {
@@ -456,7 +521,8 @@ extension FakeHAServer {
              finished: record.finished, dry: record.dry, applied: record.applied,
              machine: record.machineIDs.compactMap { garments[$0] }.map(ref),
              takeOut: record.takeOutIDs.compactMap { garments[$0] }.map(ref), takeOutText: takeOutText(record),
-             status: record.mode == "device" || record.mode == "power" ? washer.status : nil, by: record.by)
+             status: record.mode == "device" || record.mode == "power" ? washer.status : nil, by: record.by,
+             canPause: canPauseWasher, canResume: canResumeWasher, paused: washerPaused)
     }
 
     func memberLoad(_ load: Load?, _ user: User) -> Load? {
@@ -555,9 +621,9 @@ extension FakeHAServer {
                 record.applied = [AppliedSetting(role: "water_temperature", value: w.waterTemperature),
                                   AppliedSetting(role: "spin", value: w.spin), AppliedSetting(role: "soil", value: w.soil),
                                   AppliedSetting(role: "detergent", value: w.detergent)]
-                if washer.remoteStart, washer.status?.remoteControl == true {
+                if washer.remoteStart, washerRemoteControl {
                     record.applied.append(AppliedSetting(role: "start", value: "start"))
-                    washer.status = WasherStatus(running: true, phase: "washing", job: "wash", remoteControl: true)
+                    washer.status = WasherStatus(running: true, phase: "washing", job: "wash")
                 }
             }
             loadRecord = record
@@ -579,17 +645,20 @@ extension FakeHAServer {
             loadRecord = nil
             broadcastChanged()
             return ["load": .null]
-        case "load/pause", "load/resume":
+        case "load/pause":
+            // v0.3.9: the washer's own operating option (pause / run). Tap policy.
             try requireCapability(Capability.washerPause)
-            try requireAdmin(user)
-            guard let record = loadRecord, record.phase != "done", record.mode == "device" else {
-                throw Failure(code: "no_load", message: "No load is running")
+            let resume = p["resume"]?.boolValue ?? false
+            guard resume ? canResumeWasher : canPauseWasher else {
+                throw Failure(code: "cant_pause", message: !washerControllable ? "The washer isn't linked with remote control on"
+                              : resume ? "The washer isn't paused" : "The washer isn't running")
             }
+            washerPaused = !resume
             var status = washer.status ?? WasherStatus()
-            status.paused = command.name == "load/pause"
+            status.job = resume ? "wash" : "paused"
             washer.status = status
             broadcastChanged()
-            return ["load": try JSONValue.from(loadView(record))]
+            return ["load": try JSONValue.from(memberLoad(loadRecord.map(loadView), user))]
         default:
             return try laundryWasher(command, user: user)
         }
@@ -612,6 +681,8 @@ extension FakeHAServer {
         case "washer/config":
             try requireCapability(Capability.washerLink)
             try requireAdmin(user)
+            // v0.3.9: any change to the mode, device or roles clears the fallback.
+            if p["mode"] != nil || p["device_id"] != nil || p["roles"] != nil { washer.fallback = nil }
             if let mode = p["mode"]?.stringValue {
                 guard ["manual", "device", "power", "off"].contains(mode) else { throw Failure(code: "invalid_mode", message: "\(mode) isn't a washer mode") }
                 washer.mode = mode
@@ -625,7 +696,7 @@ extension FakeHAServer {
                 washer.statusOnly = device.detect.statusOnly
                 washer.roles = device.detect.roles
                 washer.combo = device.detect.combo
-                washer.connected = true
+                if p["mode"] == nil { washer.mode = "device" }
             }
             for (role, value) in p["roles"]?.objectValue ?? [:] {
                 guard WasherConfig.roleOrder.contains(role) else { throw Failure(code: "invalid_role", message: "Unknown role \(role)") }
@@ -646,7 +717,14 @@ extension FakeHAServer {
     var washerView: WasherConfig {
         var w = washer
         w.roleLabels = WasherConfig.defaultRoleLabels
-        if !capabilities.contains(Capability.washerPause) { w.connected = nil; w.status?.remoteControl = nil; w.status?.paused = nil }
+        w.canPause = canPauseWasher
+        w.canResume = canResumeWasher
+        if capabilities.contains(Capability.washerFallback), w.fallback != nil {
+            w.offlineText = WasherConfig.offlineFallbackText
+            w.redetect = redetectView
+        } else {
+            w.fallback = nil
+        }
         return w
     }
 
@@ -660,10 +738,18 @@ extension FakeHAServer {
         }
         var w = washerView
         if user.role == .member {
-            w = WasherConfig(mode: w.mode, profileName: w.profileName, combo: w.combo, status: w.status, connected: w.connected)
+            w = WasherConfig(mode: w.mode, profileName: w.profileName, combo: w.combo, status: w.status,
+                             canPause: w.canPause, canResume: w.canResume, offlineText: w.offlineText)
         }
         meta.washer = w
         meta.load = memberLoad(loadRecord.map(loadView), user)
+    }
+
+    /// v0.3.9 `data.me` and `data.unowned_garments`.
+    func decorateV039(_ meta: inout SnapshotMeta, for user: User) {
+        guard isV039 else { return }
+        meta.me = user.owner
+        meta.unownedGarments = garments.values.filter { $0.owner == nil && $0.isActive && !$0.isDraft }.count
     }
 }
 

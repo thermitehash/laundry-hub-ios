@@ -43,6 +43,8 @@ public final class LaundryStore {
     public var banners: [Banner] = []
     /// Live taps from `subscribe` (newest first), for Add and the scan sheet.
     public private(set) var liveTaps: [LiveTap] = []
+    /// v0.3.9: `sensor.laundry_hub_clean_to_put_away` as last read (not cached).
+    public private(set) var cleanSensor: CleanSensorReading?
 
     @ObservationIgnored let context: ModelContext
     @ObservationIgnored private var server = CatalogState()
@@ -327,6 +329,20 @@ public final class LaundryStore {
     public var cleanToPutAway: [Garment] {
         garments.filter { $0.isActive && $0.state == GarmentState.putAway.rawValue && $0.location == Station.laundry }
     }
+
+    /// The "Clean (to put away)" count: the server's sensor when it has one
+    /// (0.3.9: household-wide for admins, `by_person` for a member), otherwise
+    /// counted from the garments this device has.
+    public var cleanToPutAwayCount: Int {
+        guard let sensor = cleanSensor, permissions.hasCleanSensor else { return cleanToPutAway.count }
+        if apiInfo?.role == .member { return apiInfo?.owner.flatMap { sensor.byPerson[$0] } ?? 0 }
+        return sensor.count
+    }
+
+    public func setCleanSensor(_ reading: CleanSensorReading?) {
+        guard reading != cleanSensor else { return }
+        cleanSensor = reading
+    }
     public func setOwnerSettings(_ settings: OwnerSettings, for owner: String) {
         updateFeeds { $0.owners[owner] = settings }
     }
@@ -554,6 +570,7 @@ public final class LaundryStore {
         apiInfo = nil
         banners = []
         liveTaps = []
+        cleanSensor = nil
         recompute()
     }
 }

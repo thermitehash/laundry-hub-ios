@@ -52,6 +52,9 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
     splits the load by each garment's dry type, with the gentlest heat and what to take out before drying; a timer,
     a smart-plug power sensor or a linked washer (Settings → Washer). Start load always asks before a washer can start
     remotely. After a load, machine-dried garments show under "Clean (to put away)".
+  - **0.3.9:** Pause washer / Resume when the washer allows it; "Washer not connected — settings shown as
+    instructions" with the steps written out and Re-detect; the server's Clean (to put away) count; and "Whose was
+    this?" when an unassigned purchase was tried and returned.
 - **Compatibility:** if Home Assistant's Laundry Hub is newer than the app understands, or too old for it, a full
   screen says which one to update (Retry checks again). Unknown responses never crash the app.
 - **Diagnostics:** Settings → Sync shows server, user, revisions, last sync and last error, with **Reset local
