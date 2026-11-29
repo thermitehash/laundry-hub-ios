@@ -434,6 +434,10 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
        `DecodeIssues.collect { … }` keeps a task-local tally, used by the test and by the sync engine's reads.
      - Also fixed while adding tests: the fake server ran out of stack (SIGBUS) on the cooperative pool's 512 KB
        threads; the fake actor now runs on its own executor with an 8 MB stack.
+     - A third one showed up in PR #7's CI: `UntaggedTests.attachMoveReplaceAndRemoveTags` timed out after a 13 s
+       process stall (visible as a gap in the log). Same cause, so the shared fix: the store harness's `until` and
+       the sign-in test's `wait` count only time the process was running (each 10 ms poll adds at most 50 ms), with a
+       wall-clock failsafe of at least 120 s for a real hang.
 124. **Side-by-side screenshots.** The panel's 390×844 mobile screenshots (tag v0.3.13) are copied to
      `docs/screenshots/panel-mobile/`; the app's are taken on the iPhone 17e simulator (390×844 points) and placed next
      to each in `docs/screenshots/side-by-side/<name>-<light|dark>.png` (panel left, app right).

@@ -19,10 +19,16 @@ struct SignInTests {
     }
 
     func wait(_ what: String, _ condition: @MainActor () -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        // Running time only (CI stalls the process for seconds at a time), with a wall-clock failsafe.
+        var waited: Double = 0
+        let failsafe = Date().addingTimeInterval(120)
+        var last = Date()
         while !condition() {
-            guard Date() < deadline else { throw CancellationError() }
+            guard waited < 5, Date() < failsafe else { throw CancellationError() }
             try await Task.sleep(for: .milliseconds(10))
+            let now = Date()
+            waited += min(now.timeIntervalSince(last), 0.05)
+            last = now
         }
     }
 
