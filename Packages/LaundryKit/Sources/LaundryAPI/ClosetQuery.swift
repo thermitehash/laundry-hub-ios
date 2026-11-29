@@ -9,7 +9,17 @@ public struct ClosetFilters: Sendable, Hashable, Codable {
     public var needsPhoto = false
     public var needsReview = false
     public var archived = false
+    /// v0.3.1: only these lifecycles (the Archived filter: donated, sold, for sale, returned, stored).
+    public var lifecycles: [String] = []
     public var purchases = false
+    /// The Archived chip: everything that left the active closet.
+    public static var archivedOnly: ClosetFilters {
+        var f = ClosetFilters()
+        f.archived = true
+        f.lifecycles = Lifecycle.archived.map(\.rawValue) + [Lifecycle.stored.rawValue]
+        return f
+    }
+
     /// v0.2.8: true = tagged only, false = no tag only, nil = both.
     public var tagged: Bool?
     /// Taxonomy facets: field → wanted values. Scale fields hold "lo-hi".
@@ -34,7 +44,7 @@ public struct ClosetFilters: Sendable, Hashable, Codable {
 
     public var isEmpty: Bool {
         query.isEmpty && owners.isEmpty && locations.isEmpty && bins.isEmpty && !needsPhoto && !needsReview
-            && !archived && tax.isEmpty
+            && !archived && lifecycles.isEmpty && tax.isEmpty
     }
 
     public func range(_ field: String) -> ClosedRange<Int>? {
@@ -115,7 +125,8 @@ public struct ClosetQuery: Sendable {
 
     /// closet.js `matches`, optionally ignoring one facet (for chip counts).
     public func matches(_ g: Garment, _ f: ClosetFilters, skip: String? = nil) -> Bool {
-        if !f.archived, !g.isActive { return false }
+        if !f.archived, f.lifecycles.isEmpty, !g.isActive { return false }
+        if !f.lifecycles.isEmpty, !f.lifecycles.contains(g.lifecycle) { return false }
         if skip != "owner", !f.owners.isEmpty, !f.owners.contains(g.owner ?? "__none") { return false }
         if skip != "location", !f.locations.isEmpty {
             var keys = [g.locationKey.rawValue]

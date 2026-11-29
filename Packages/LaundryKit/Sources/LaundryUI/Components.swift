@@ -50,6 +50,7 @@ public struct StateChip: View {
         self.zoneName = zoneName
     }
 
+    /// components.md "Status badge": In Closet 1, In wash · Darks, Drying · Hang rod, Wearing, Out, Missing.
     var label: String {
         if garment.missing { return "Missing" }
         switch garment.garmentState {
@@ -57,16 +58,30 @@ public struct StateChip: View {
         case .inWash: return zoneName.map { "In wash · \($0)" } ?? "In wash"
         case .drying: return zoneName.map { "Drying · \($0)" } ?? "Drying"
         case .new: return "Not placed"
+        case .wearing: return garment.outLabel ?? "Wearing"
         }
     }
 
     var symbol: String {
         if garment.missing { return "exclamationmark.triangle.fill" }
         switch garment.garmentState {
-        case .putAway: return garment.location == nil && !garment.isTagged ? "sparkles" : "cabinet"
-        case .inWash: return "washer"
-        case .drying: return "wind"
-        case .new: return "tag"
+        case .putAway: return garment.location == nil && !garment.isTagged ? Hub.Icon.sparkle : Hub.Icon.wardrobe
+        case .inWash: return Hub.Icon.wash
+        case .drying: return Hub.Icon.drying
+        case .new: return Hub.Icon.tag
+        case .wearing: return Hub.Icon.wearing
+        }
+    }
+
+    /// The state colour from tokens.json (`state.*`).
+    var color: Color {
+        if garment.missing { return Hub.State.missing }
+        switch garment.garmentState {
+        case .putAway: return Hub.State.putAway
+        case .inWash: return Hub.State.inWash
+        case .drying: return Hub.State.drying
+        case .new: return Hub.State.new
+        case .wearing: return Hub.State.wearing
         }
     }
 
@@ -75,8 +90,8 @@ public struct StateChip: View {
             .font(.footnote.weight(.semibold))
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .foregroundStyle(garment.missing ? Hub.warn : Hub.accent)
-            .background(garment.missing ? Hub.warnTint : Hub.accentTint, in: Capsule())
+            .foregroundStyle(color)
+            .background(color.opacity(0.14), in: Capsule())
             .accessibilityLabel("Location: \(label)")
     }
 }

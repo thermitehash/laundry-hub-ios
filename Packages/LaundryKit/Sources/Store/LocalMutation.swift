@@ -116,6 +116,25 @@ public enum LocalMutation {
             case "drying":
                 g.state = GarmentState.drying.rawValue
                 g.location = Station.laundry
+            // v0.3.0 phone wear actions.
+            case "wore":
+                if g.wornSince == nil || !(g.v3.out?.wearLogged ?? false) { g.wearCount += 1 }
+                g.lastWorn = HADate.string(now)
+                g.wornSince = g.lastWorn
+                if g.isOut { g.v3.out?.wearLogged = true }
+                state.garments[g.id] = g
+                return
+            case "wearing", "out":
+                let pile = tapAction.kind == "out"
+                let fromCloset = !g.isOut
+                g.state = GarmentState.wearing.rawValue
+                g.location = nil
+                g.v3.out = OutInfo(since: g.v3.out?.since ?? HADate.string(now), pile: pile,
+                                   wearLogged: (g.v3.out?.wearLogged ?? false) || (pile && fromCloset))
+                if pile, fromCloset {
+                    g.wearCount += 1
+                    g.lastWorn = HADate.string(now)
+                }
             default: return
             }
             let time = HADate.string(now)
@@ -217,6 +236,61 @@ public enum LocalMutation {
                                           orderRef: card.orderRef, source: "email")
                 state.garments[id] = g
             }
+
+        // v0.3.0: an out garment back to its closet or into the laundry.
+        case "garment/pile_action":
+            guard let id, var g = state.garments[id], g.isOut else { return }
+            if p["action"]?.stringValue == "laundry" {
+                g.state = GarmentState.inWash.rawValue
+                g.location = g.isTagged ? Station.laundry : nil
+            } else {
+                g.state = GarmentState.putAway.rawValue
+                g.location = g.isTagged ? (g.lastSeen?.station.flatMap { Station.closets.contains($0) ? $0 : nil } ?? Station.closet1) : nil
+            }
+            g.v3.out = nil
+            g.wornSince = nil
+            state.garments[id] = g
+
+        // v0.3.0: an answered or skipped question goes away (the server may ask the details next).
+        case "fit/answer", "fit/skip":
+            guard let id, var g = state.garments[id] else { return }
+            g.v3.fitQuestion = nil
+            state.garments[id] = g
+        case "fit/retire_dismiss":
+            guard let id, var g = state.garments[id] else { return }
+            g.v3.retireSuggested = false
+            state.garments[id] = g
+
+        // v0.3.1: Keep / Store / Donate / Sell, and the status chips.
+        case "garment/still_want":
+            guard let id, var g = state.garments[id] else { return }
+            g.v3.stillWant = nil
+            switch p["choice"]?.stringValue {
+            case "store": g.lifecycle = Lifecycle.stored.rawValue
+            case "donate": g.lifecycle = Lifecycle.donated.rawValue; g.uids = []
+            case "sell": g.lifecycle = Lifecycle.forSale.rawValue
+            default: g.v3.skipCount = 0
+            }
+            g.v3.lifecycleChanged = HADate.string(now)
+            state.garments[id] = g
+        case "garment/lifecycle":
+            guard let id, var g = state.garments[id], let value = p["lifecycle"]?.stringValue.flatMap(Lifecycle.init) else { return }
+            g.lifecycle = value.rawValue
+            if value.freesTags { g.uids = [] }
+            g.v3.lifecycleChanged = HADate.string(now)
+            state.garments[id] = g
+
+        // v0.3.2: "Returned it" frees the tags.
+        case "garment/returned":
+            guard let id, var g = state.garments[id] else { return }
+            g.lifecycle = Lifecycle.returned.rawValue
+            g.uids = []
+            g.v3.lifecycleChanged = HADate.string(now)
+            state.garments[id] = g
+        case "tryon/from_card":
+            guard let cardID = command.cardID, var card = state.cards[cardID] else { return }
+            card.status = "archived"
+            state.cards[cardID] = card
 
         default:
             break  // server-only effects (describe, import, flash…)

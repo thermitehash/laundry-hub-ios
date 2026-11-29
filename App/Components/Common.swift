@@ -33,6 +33,8 @@ struct Chip: View {
     var dot: [Int]?
     var hex: String?
     var isOn = false
+    /// A filter chip shows ✕ when on; a choice (status) doesn't.
+    var clears = true
     var action: () -> Void
 
     var body: some View {
@@ -42,7 +44,7 @@ struct Chip: View {
                 if let hex { Circle().fill(Color(hexString: hex)).overlay(Circle().strokeBorder(.primary.opacity(0.2))).frame(width: 10, height: 10) }
                 Text(label)
                 if let count { Text("\(count)").foregroundStyle(isOn ? Hub.onAccent.opacity(0.85) : Hub.muted) }
-                if isOn { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+                if isOn, clears { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
             }
             .font(.subheadline.weight(.medium))
             .padding(.horizontal, 12)

@@ -12,6 +12,7 @@ struct GarmentDetailView: View {
     @State private var confirmDelete = false
     @State private var describing = false
     @State private var page = 0
+    @State private var refreshing = false
 
     var body: some View {
         if let garment = model.store.garment(garmentID) {
@@ -27,11 +28,16 @@ struct GarmentDetailView: View {
             VStack(alignment: .leading, spacing: Hub.Space.s4) {
                 carousel(g)
                 header(g)
+                // components.md "Garment page section order".
                 GarmentQuickActions(garment: g)
                 actions(g)
+                LifecycleSection(garment: g)
                 if model.store.wardrobeEnabled { description(g) }
                 details(g)
-                if model.store.wardrobeEnabled { purchase(g) }
+                if model.store.wardrobeEnabled {
+                    purchase(g)
+                    StorePageSection(garment: g)
+                }
                 GarmentTagSection(garment: g)
                 recentTaps(g)
             }
@@ -136,6 +142,7 @@ struct GarmentDetailView: View {
             HStack(spacing: 8) {
                 Text(g.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
                 if !g.isTagged, model.permissions.hasUntagged { NoTagBadge() }
+                OutBadge(garment: g)
             }
             let zone = g.garmentState == .inWash ? model.store.zoneName(g.washBin) : g.garmentState == .drying ? model.store.zoneName(g.dryType) : nil
             StateChip(g, zoneName: zone)
@@ -282,11 +289,11 @@ struct GarmentDetailView: View {
 
     @ViewBuilder private func purchase(_ g: Garment) -> some View {
         let p = model.permissions
-        if g.purchase?.isEmpty == false || p.canEditField("purchase", of: g) {
+        if g.purchase?.isEmpty == false || p.canEditField("purchase", of: g) || g.v3.care != nil {
             HubCard {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        SectionLabel("Purchase")
+                        SectionLabel("Purchase & fit")
                         Spacer()
                         if p.canEditField("purchase", of: g) { Button("Edit") { editor = .purchase }.font(.subheadline) }
                     }
@@ -298,6 +305,19 @@ struct GarmentDetailView: View {
                         if let link = purchase.productURL, let url = URL(string: link) { Link("Product page", destination: url).font(.subheadline) }
                     } else {
                         Text("No purchase details").font(.subheadline).foregroundStyle(Hub.muted)
+                    }
+                    if let care = g.v3.care, !care.isEmpty { row("Care", care, edit: nil) }
+                    if p.canRefreshFromLink(g) {
+                        Button(refreshing ? "Reading…" : "Refresh from link") {
+                            refreshing = true
+                            Task {
+                                _ = await model.refreshFromLink(g)
+                                refreshing = false
+                            }
+                        }
+                        .buttonStyle(.small)
+                        .disabled(refreshing)
+                        .accessibilityIdentifier("refresh-from-link")
                     }
                 }
             }
@@ -313,7 +333,7 @@ struct GarmentDetailView: View {
                         HStack {
                             Image(systemName: TapAction(id: tap.event).symbol).foregroundStyle(Hub.accent).frame(width: 24)
                             VStack(alignment: .leading) {
-                                Text(LocationKey(rawValue: tap.event)?.label ?? tap.event.replacingOccurrences(of: "_", with: " ").capitalized)
+                                Text(Self.eventLabel(tap.event))
                                 Text(Station.label(tap.station)).font(.footnote).foregroundStyle(Hub.muted)
                             }
                             Spacer()
@@ -323,6 +343,20 @@ struct GarmentDetailView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// detail.js `EVENT_LABEL`.
+    static func eventLabel(_ event: String) -> String {
+        switch event {
+        case "in_wash": "Into the wash"
+        case "drying": "To drying"
+        case "put_away": "Put away"
+        case "unknown": "Tapped"
+        case "wearing": "Taken out"
+        case "pile": "On the pile"
+        case "wore": "Wore it"
+        default: event.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 

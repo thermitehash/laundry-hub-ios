@@ -17,6 +17,7 @@ struct ClosetView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 chipRow(filters)
+                if !filters.lifecycles.isEmpty { lifecycleChips(filters) }
                 activeTaxChips(filters)
                 let review = model.store.wardrobeEnabled ? list.filter(\.needsReview).count : 0
                 Text("\(list.count) garment\(list.count == 1 ? "" : "s")\(review > 0 ? " · \(review) need review" : "")")
@@ -82,6 +83,7 @@ struct ClosetView: View {
             Text("Their tags become unknown again. This can't be undone.")
         }
         .navigationDestination(isPresented: $router.showPurchases) { PurchasesView() }
+        .navigationDestination(isPresented: $router.showTryons) { TryonsView() }
         .refreshable { await model.engine?.refresh() }
     }
 
@@ -140,11 +142,44 @@ struct ClosetView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("chip-filters")
                 }
+                // v0.3.2: Tried & returned (closet.js `toggleTryons`).
+                if model.permissions.hasTryons {
+                    let count = model.store.meta.tryons.values.reduce(0) { $0 + $1.count }
+                    Chip(label: "Tried & returned", count: count > 0 ? count : nil) { model.router.openTryons() }
+                        .accessibilityIdentifier("chip-tryons")
+                }
                 if store.garments.contains(where: { !$0.isActive }) {
-                    Chip(label: "Archived", isOn: f.archived) { model.router.closetFilters.archived.toggle() }
+                    Chip(label: "Archived", isOn: f.archived || !f.lifecycles.isEmpty) {
+                        let on = f.archived || !f.lifecycles.isEmpty
+                        var next = model.router.closetFilters
+                        next.archived = !on
+                        next.lifecycles = on ? [] : ClosetFilters.archivedOnly.lifecycles
+                        model.router.closetFilters = next
+                    }
+                    .accessibilityIdentifier("chip-archived")
                 }
             }
             .padding(.vertical, 2)
+        }
+        .scrollClipDisabled()
+    }
+
+    /// Archived: donated / sold / for sale / returned (and stored).
+    private func lifecycleChips(_ f: ClosetFilters) -> some View {
+        let all = Lifecycle.archived + [.stored]
+        let onlyOne = f.lifecycles.count == 1
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(all) { value in
+                    let count = model.store.garments.filter { $0.lifecycle == value.rawValue }.count
+                    Chip(label: value.label, count: count, isOn: onlyOne && f.lifecycles == [value.rawValue], clears: false) {
+                        // Tap one to see only it; tap it again for all archived.
+                        model.router.closetFilters.lifecycles = onlyOne && f.lifecycles == [value.rawValue]
+                            ? ClosetFilters.archivedOnly.lifecycles : [value.rawValue]
+                    }
+                    .accessibilityIdentifier("chip-lifecycle-\(value.rawValue)")
+                }
+            }
         }
         .scrollClipDisabled()
     }

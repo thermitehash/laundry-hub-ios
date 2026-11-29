@@ -24,12 +24,12 @@ public actor FakeHAServer {
     }
 
     // Records
-    public private(set) var garments: [String: Garment] = [:]
-    public private(set) var zones: [String: Zone] = [:]
-    public private(set) var unknownTags: [String: UnknownTag] = [:]
-    public private(set) var cards: [String: PurchaseCard] = [:]
-    public private(set) var tombstones: [Tombstone] = []
-    public private(set) var rev = 0
+    public internal(set) var garments: [String: Garment] = [:]
+    public internal(set) var zones: [String: Zone] = [:]
+    public internal(set) var unknownTags: [String: UnknownTag] = [:]
+    public internal(set) var cards: [String: PurchaseCard] = [:]
+    public internal(set) var tombstones: [Tombstone] = []
+    public internal(set) var rev = 0
     /// Oldest `since_rev` still answerable; older ones get `{reset: true}`.
     public var minimumRev = 0
     public var meta: SnapshotMeta
@@ -40,27 +40,32 @@ public actor FakeHAServer {
     public var apiVersionsSupported: [Int]?
     /// Commands that fail with this error code (unknown-code tests).
     public var forcedErrors: [String: String] = [:]
-    private var sockets: [UUID: @Sendable () -> Void] = [:]
+    var sockets: [UUID: @Sendable () -> Void] = [:]
     public var integrationInstalled = true
     public var capabilities = [Capability.phoneTap, Capability.changes, Capability.ifRev, Capability.urlImport,
                                Capability.aiDescribe, Capability.purchases]
-    public private(set) var photos: [String: Data] = [:]
-    public private(set) var commandLog: [LaundryCommand] = []
+    public internal(set) var photos: [String: Data] = [:]
+    public internal(set) var commandLog: [LaundryCommand] = []
     public var refreshTokens: [String: String] = [:]  // refresh → user token
     public var authCodes: [String: String] = [:]      // code → user token
     /// When set, every command fails with this transient error (offline simulation).
     public var failAllCommands = false
-    private var users: [String: User] = [:]
-    private var subscribers: [UUID: Subscriber] = [:]
-    private var idCounter = 0
-    private var importPreviews: [String: ImportPreview] = [:]
-    private var lastTapEvent: (String, Bool)?
+    var users: [String: User] = [:]
+    var subscribers: [UUID: Subscriber] = [:]
+    var idCounter = 0
+    var importPreviews: [String: ImportPreview] = [:]
+    var lastTapEvent: (String, Bool)?
     /// v0.2.8: wear log per garment, and the pending "Attach tag" link.
-    public private(set) var wears: [String: [(id: String, at: String, source: String)]] = [:]
-    private var pendingLink: (garmentID: String, replace: Bool, expires: Date, owner: String?)?
+    public internal(set) var wears: [String: [(id: String, at: String, source: String)]] = [:]
+    // v0.3 state (FakeHAServer+V3.swift)
+    var tryonRecords: [String: TryOn] = [:]
+    var importBlocked = false
+    var smartPreviews: [String: SmartPreview] = [:]
+    var idCounterV3 = 0
+    var pendingLink: (garmentID: String, replace: Bool, expires: Date, owner: String?, by: String?, token: String?)?
     /// Each member's last unknown phone tap (they may attach only that tag).
-    private var lastPhoneUnknown: [String: String] = [:]
-    private let clock: @Sendable () -> Date
+    var lastPhoneUnknown: [String: String] = [:]
+    let clock: @Sendable () -> Date
 
     struct Subscriber {
         var id: Int
@@ -176,7 +181,7 @@ public actor FakeHAServer {
         for key in keys { subscribers[key] = nil }
     }
 
-    private func broadcast(_ event: JSONValue, visibleTo owner: String? = nil) {
+    func broadcast(_ event: JSONValue, visibleTo owner: String? = nil) {
         for subscriber in subscribers.values {
             if subscriber.user.role == .member, let owner, subscriber.user.owner != owner { continue }
             let message: JSONValue = ["id": .number(Double(subscriber.id)), "type": "event", "event": event]
@@ -184,18 +189,18 @@ public actor FakeHAServer {
         }
     }
 
-    private func broadcastChanged() {
+    func broadcastChanged() {
         broadcast(["changed": true, "rev": .number(Double(rev))])
     }
 
     // MARK: Revisions
 
-    private func nextRev() -> Int {
+    func nextRev() -> Int {
         rev += 1
         return rev
     }
 
-    private func bump(_ garment: Garment) -> Garment {
+    func bump(_ garment: Garment) -> Garment {
         var copy = garment
         copy.rev = nextRev()
         copy.updatedAt = HADate.string(clock())
@@ -203,29 +208,29 @@ public actor FakeHAServer {
         return copy
     }
 
-    private func bump(_ zone: Zone) -> Zone {
+    func bump(_ zone: Zone) -> Zone {
         var copy = zone
         copy.rev = nextRev()
         return copy
     }
 
-    private func bump(_ tag: UnknownTag) -> UnknownTag {
+    func bump(_ tag: UnknownTag) -> UnknownTag {
         var copy = tag
         copy.rev = nextRev()
         return copy
     }
 
-    private func bump(_ card: PurchaseCard) -> PurchaseCard {
+    func bump(_ card: PurchaseCard) -> PurchaseCard {
         var copy = card
         copy.rev = nextRev()
         return copy
     }
 
-    private func tombstone(_ id: String, _ kind: RecordKind) {
+    func tombstone(_ id: String, _ kind: RecordKind) {
         tombstones.append(Tombstone(id: id, kind: kind, rev: nextRev()))
     }
 
-    private func isMissing(_ garment: Garment) -> Bool {
+    func isMissing(_ garment: Garment) -> Bool {
         guard garment.isTagged else { return false }  // v0.2.8: untagged garments are never missing
         let reference = HADate.parse(garment.lastSeen?.time) ?? HADate.parse(garment.created) ?? clock()
         return clock().timeIntervalSince(reference) >= Double(meta.missingAfterDays) * 86_400
@@ -242,7 +247,7 @@ public actor FakeHAServer {
     }
 
     /// Bulk `if_revs: {garment_id: rev}` and card `if_rev`.
-    private func checkIfRevs(_ command: LaundryCommand) throws {
+    func checkIfRevs(_ command: LaundryCommand) throws {
         if let revs = command.params["if_revs"]?.objectValue {
             for (id, value) in revs {
                 if let garment = garments[id], let expected = value.intValue, expected != garment.rev {
@@ -402,10 +407,16 @@ public actor FakeHAServer {
             var garment = try writableGarment(p, user)
             let replace = p["replace"]?.boolValue ?? false
             guard let uid = p["uid"]?.stringValue, !uid.isEmpty else {
+                // v0.3.0: one session at a time; someone else's open session refuses a second.
+                if let link = pendingLink, link.expires > clock(), let token = link.token, token != user.token {
+                    let seconds = Int(link.expires.timeIntervalSince(clock()).rounded(.up))
+                    let name = link.by ?? "Someone"
+                    throw Failure(code: "link_busy", message: "\(name) is linking a tag — try again in \(seconds)s")
+                }
                 let expires = clock().addingTimeInterval(120)
-                pendingLink = (garment.id, replace, expires, user.role == .member ? user.owner : nil)
+                pendingLink = (garment.id, replace, expires, user.role == .member ? user.owner : nil, user.name, user.token)
                 broadcastChanged()
-                return ["linked": false, "waiting_until": .string(HADate.string(expires))]
+                return ["linked": false, "waiting_until": .string(HADate.string(expires)), "by": .string(user.name)]
             }
             if var other = garments.values.first(where: { $0.uids.contains(uid) && $0.id != garment.id }) {
                 guard p["move"]?.boolValue == true else {
@@ -805,21 +816,22 @@ public actor FakeHAServer {
             return ["new_cards": 0, "updated_cards": 0]
 
         default:
+            if let answer = try handleV3(command, user: user) { return answer }
             throw Failure(code: "unknown_command", message: "Unknown command.")
         }
     }
 
     // MARK: Helpers
 
-    private func requireAdmin(_ user: User) throws {
+    func requireAdmin(_ user: User) throws {
         guard user.role == .admin else { throw Failure(code: "unauthorized", message: "Unauthorized") }
     }
 
-    private func canSee(_ garment: Garment, _ user: User) -> Bool {
+    func canSee(_ garment: Garment, _ user: User) -> Bool {
         user.role == .admin || (user.owner != nil && garment.owner == user.owner)
     }
 
-    private func visibleGarment(_ p: [String: JSONValue], _ user: User) throws -> Garment {
+    func visibleGarment(_ p: [String: JSONValue], _ user: User) throws -> Garment {
         guard let id = p["garment_id"]?.stringValue,
               let garment = garments[id] ?? garments.values.first(where: { $0.name == id })
         else { throw Failure(code: "garment_not_found", message: "Garment not found") }
@@ -828,7 +840,7 @@ public actor FakeHAServer {
     }
 
     /// Visible, and `if_rev` (when sent) still matches.
-    private func writableGarment(_ p: [String: JSONValue], _ user: User) throws -> Garment {
+    func writableGarment(_ p: [String: JSONValue], _ user: User) throws -> Garment {
         let garment = try visibleGarment(p, user)
         if let ifRev = p["if_rev"]?.intValue, ifRev != garment.rev {
             throw Failure(code: "conflict", message: "\(garment.name) changed on Home Assistant",
@@ -837,38 +849,38 @@ public actor FakeHAServer {
         return garment
     }
 
-    private func save(_ garment: Garment) throws -> JSONValue {
+    func save(_ garment: Garment) throws -> JSONValue {
         let saved = bump(garment)
         garments[saved.id] = saved
         broadcastChanged()
         return try JSONValue.from(view(saved))
     }
 
-    private func needsReview(_ garment: Garment) -> Bool {
+    func needsReview(_ garment: Garment) -> Bool {
         guard let d = garment.description else { return true }
         return d.type == nil || d.colors?.isEmpty != false
     }
 
-    private func thumbName(_ name: String) -> String {
+    func thumbName(_ name: String) -> String {
         let stem = name.split(separator: ".").dropLast().joined(separator: ".")
         return "\(stem).thumb.jpg"
     }
 
-    private func signed(_ name: String) -> String { "/api/laundry_hub/photos/\(name)?authSig=fake" }
+    func signed(_ name: String) -> String { "/api/laundry_hub/photos/\(name)?authSig=fake" }
 
-    private func view(_ garment: Garment) -> Garment {
+    func view(_ garment: Garment) -> Garment {
         var copy = garment
         copy.missing = isMissing(garment)
         copy.photoURLs = garment.photos.map { PhotoURL(name: $0, full: signed($0), thumb: signed(thumbName($0))) }
         return copy
     }
 
-    private func assignedTo(_ user: User) -> [PurchaseCard] {
+    func assignedTo(_ user: User) -> [PurchaseCard] {
         guard capabilities.contains(Capability.purchaseAssign), let owner = user.owner else { return [] }
         return cards.values.filter { $0.owner == owner }.sorted { $0.id < $1.id }.map(signedCard)
     }
 
-    private func signedCard(_ card: PurchaseCard) -> PurchaseCard {
+    func signedCard(_ card: PurchaseCard) -> PurchaseCard {
         var copy = card
         copy.remaining = max(0, card.units - card.matchedUnits - card.dismissedUnits)
         if card.history.isEmpty {
@@ -880,7 +892,7 @@ public actor FakeHAServer {
     }
 
     func snapshotJSON(for user: User) throws -> JSONValue {
-        let visible = garments.values.filter { canSee($0, user) }.sorted { $0.id < $1.id }.map(view)
+        let visible = garments.values.filter { canSee($0, user) && !$0.isDraft }.sorted { $0.id < $1.id }.map(view)
         var meta = meta
         if user.role == .admin, var purchases = meta.purchases {
             purchases.cards = cards.values.filter(\.isWaiting).sorted { $0.id < $1.id }.map(signedCard)
@@ -902,11 +914,15 @@ public actor FakeHAServer {
             meta.lastUnknown = nil
         }
         meta.role = user.role
-        if let link = pendingLink, link.expires > clock(), user.role == .admin || link.owner == user.owner {
-            meta.link = TagLinkWait(garmentID: link.garmentID, replace: link.replace, expires: HADate.string(link.expires))
+        if let link = pendingLink, link.expires > clock() {
+            // Members see someone else's session without the garment (v0.3.0).
+            let own = user.role == .admin || link.token == user.token || (link.owner != nil && link.owner == user.owner)
+            meta.link = TagLinkWait(garmentID: own ? link.garmentID : nil, replace: own && link.replace,
+                                    expires: HADate.string(link.expires), by: link.by)
         } else {
             meta.link = nil
         }
+        decorateV3(&meta, for: user)
         let snapshot = Snapshot(
             rev: rev, garments: visible,
             washBins: zones.values.filter { $0.type == ZoneType.washBin }.sorted { $0.order < $1.order },
@@ -922,7 +938,7 @@ public actor FakeHAServer {
         let isAdmin = user.role == .admin
         let changes = Changes(
             rev: rev,
-            garments: garments.values.filter { ($0.rev ?? 0) > since && canSee($0, user) }.map(view),
+            garments: garments.values.filter { ($0.rev ?? 0) > since && canSee($0, user) && !$0.isDraft }.map(view),
             zones: zones.values.filter { ($0.rev ?? 0) > since },
             unknownTags: isAdmin ? unknownTags.values.filter { ($0.rev ?? 0) > since } : [],
             purchaseCards: isAdmin ? cards.values.filter { ($0.rev ?? 0) > since }.map(signedCard)
@@ -935,17 +951,20 @@ public actor FakeHAServer {
         return try JSONValue.from(changes)
     }
 
-    private func availableActions(_ garment: Garment) -> [TapAction] {
+    func availableActions(_ garment: Garment) -> [TapAction] {
         var actions: [TapAction] = []
         for closet in Station.closets where !(garment.state == "put_away" && garment.location == closet) {
             actions.append(TapAction(id: "put_away:\(closet)"))
         }
         if garment.state != "in_wash" { actions.append(TapAction(id: "in_wash:\(garment.washBin)")) }
         if garment.state != "drying" { actions.append(TapAction(id: "drying:\(garment.dryType)")) }
+        if capabilities.contains(Capability.wearTracking) {
+            actions += [TapAction(id: "wore"), TapAction(id: "wearing"), TapAction(id: "out")]
+        }
         return actions
     }
 
-    private func recordUnknown(uid: String, station: String) {
+    func recordUnknown(uid: String, station: String) {
         let now = HADate.string(clock())
         var tag = unknownTags[uid] ?? UnknownTag(uid: uid, firstSeen: now, count: 0)
         tag.lastSeen = now
@@ -959,7 +978,7 @@ public actor FakeHAServer {
     }
 
     @discardableResult
-    private func applyTapAction(_ garment: Garment, action: String, station: String) throws -> Garment {
+    func applyTapAction(_ garment: Garment, action: String, station: String) throws -> Garment {
         var g = garment
         let parts = action.split(separator: ":", maxSplits: 1).map(String.init)
         let kind = parts.first ?? ""
@@ -983,9 +1002,12 @@ public actor FakeHAServer {
             if let target, zones[target]?.type == ZoneType.dryType { g.dryType = target }
             g.lastLaundryTap = HADate.string(clock())
             event = "drying"
+        case "wore", "wearing", "out":
+            event = applyWearAction(&g, kind)
         default:
             throw Failure(code: "invalid_action", message: "Unknown action \(action)")
         }
+        if kind != "wearing", kind != "out", kind != "wore" { g.v3.out = nil }
         let now = HADate.string(clock())
         let isRepeat = g.state == garment.state && g.location == garment.location
         lastTapEvent = (event, isRepeat)
@@ -1001,7 +1023,7 @@ public actor FakeHAServer {
         return g
     }
 
-    private func tap(_ p: [String: JSONValue], user: User) throws -> JSONValue {
+    func tap(_ p: [String: JSONValue], user: User) throws -> JSONValue {
         guard capabilities.contains(Capability.phoneTap) else {
             throw Failure(code: "unknown_command", message: "Unknown command.")
         }

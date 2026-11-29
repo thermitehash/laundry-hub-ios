@@ -34,6 +34,8 @@ struct AddView: View {
     @State private var fromCard: PurchaseCard?
     /// v0.2.8: a wardrobe-only garment (no NFC tag). Members always add these.
     @State private var noTag = false
+    /// A link typed in "Or add from a link or photos".
+    @State private var smartInput = false
 
     enum Step: Int { case tag = 1, basics, wardrobe, saved }
 
@@ -49,7 +51,7 @@ struct AddView: View {
     /// A photo, a typed tag ID, or any field changed from how the form opened.
     var hasEntries: Bool {
         guard !isSaved else { return false }
-        if !photos.isEmpty || !typedUID.trimmingCharacters(in: .whitespaces).isEmpty { return true }
+        if !photos.isEmpty || !typedUID.trimmingCharacters(in: .whitespaces).isEmpty || smartInput { return true }
         if let baseline, baseline != draft { return true }
         return false
     }
@@ -93,7 +95,15 @@ struct AddView: View {
     private var flow: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Hub.Space.s4) {
-                if let fromCard, step != .saved { FromCardBanner(card: fromCard) { self.fromCard = nil } }
+                if let fromCard, step != .saved {
+                    FromCardBanner(card: fromCard) { self.fromCard = nil }
+                    // v0.3.2: "Tried before" and the brand's size notes, before it's added.
+                    if let tried = fromCard.triedBefore { TriedBeforeBadge(tried: tried) }
+                    if let brand = fromCard.brand {
+                        let notes = model.store.meta.tryons.values.flatMap { $0.notes(forBrand: brand) }
+                        SizeNotesBadge(brand: brand, notes: notes)
+                    }
+                }
                 StepHeader(step: step.rawValue, total: model.store.wardrobeEnabled ? 4 : 3)
                 switch step {
                 case .tag: tagStep
@@ -200,6 +210,16 @@ struct AddView: View {
             noTagStep
         } else {
             tapTagStep
+        }
+        if fromCard == nil {
+            // v0.3.4: a link, a screenshot, photos first, or up to 20 photos as drafts.
+            SmartAddCard(onSaved: { garment in
+                photos = []
+                smartInput = false
+                dismiss()
+                model.showToast("Added \(garment.name)", seconds: 6,
+                                action: (label: "View", run: { [model] in model.router.openGarment(garment.id) }))
+            }, hasInput: $smartInput)
         }
     }
 

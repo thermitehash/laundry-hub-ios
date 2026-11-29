@@ -37,6 +37,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.0 (202611280529) | 2026-11-27 | First TestFlight build. Internal testers added. |
 | 1.1 (2) | 2026-11-28 | Items 1–6 (first-use fixes, untagged garments, Wore it), checked against server v0.2.8. Internal testing only. |
 | 1.1 (3) | 2026-11-28 | Add a garment gets Cancel and a discard prompt (nothing is saved before Save); Settings shows Home, Remote and the address in use, updated live. Internal testing only. |
+| 1.2 (4) | 2026-11-29 | Laundry Hub 0.3 features: wearing and the pile, fit check-ins, today's outfit with the forecast, still want this?, wardrobe stats, tried & returned, smart add, drafts and the "Add to Laundry Hub" share extension; design tokens from the server. Internal testing only. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
 
@@ -78,3 +79,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - [ ] Control Center control and the lock-screen widget start a scan.
 - [ ] Airplane mode: edit, tap, add; back online → everything arrives, and a conflicting panel edit shows the banner.
 - [ ] A member (household HA user) sees only their garments; admin actions are hidden.
+- [ ] 1.2: "Tried — returning" on an assigned card shows up under that person in Tried & returned (unassigned cards can't be returned).
+- [ ] 1.2: Settings → Wear & fit reads and saves the person's settings (fit, child, scores, pile reminder, today's outfit).
+- [ ] 1.2: Notification buttons (fit answer, Back to closet, Wear this) work when the app was closed (iOS starts it in the background).
+- [ ] 1.2: Share a product page from Safari → Add to Laundry Hub → the preview → Add garment.

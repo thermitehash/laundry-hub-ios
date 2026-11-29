@@ -80,6 +80,12 @@ struct SettingsView: View {
                 Text("Taps show up in recent taps as “iPhone (\(settings.deviceName))”. iOS reads plain tags only while the app is open: press Scan (or the Control Center control), then hold the tag near the top of the phone. Continuous mode stops after a minute without a tap.")
             }
 
+            // v0.3: stats, wear & fit, this phone's notifications, and what the server has.
+            WardrobeStatsSection()
+            WearFitSettingsSection()
+            NotificationsSection()
+            ServerFeaturesSection()
+
             Section("Wash bins") {
                 ForEach(store.washBins) { zone in zoneRow(zone) }
             }

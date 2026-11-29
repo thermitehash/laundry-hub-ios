@@ -25,6 +25,32 @@ public enum Capability {
     public static let wearLog = "wear_log"
     // v0.3 (UI hooks only)
     public static let outState = "out_state"
+    /// v0.3.0: outings (`wearing`), station wears, the pile, phone wore/wearing/out.
+    public static let wearTracking = "wear_tracking"
+    /// v0.3.0: fit questions (opt-in per person).
+    public static let fit = "fit"
+    /// v0.3.1: today's outfit suggestions and wear stats.
+    public static let suggestions = "suggestions"
+    /// v0.3.1: "Still want this?", lifecycle, listings.
+    public static let donateSell = "donate_sell"
+    /// v0.3.2: try-ons and returns.
+    public static let tryons = "tryons"
+    /// v0.3.4: link, screenshot and photo-first adding, drafts.
+    public static let smartAdd = "smart_add"
+
+    /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
+    public static func minimumVersion(_ capability: String) -> String? {
+        switch capability {
+        case wearTracking, fit: "0.3.0"
+        case suggestions, donateSell: "0.3.1"
+        case tryons: "0.3.2"
+        case smartAdd: "0.3.4"
+        case untaggedGarments, wearLog: "0.2.8"
+        case purchaseGroups, purchaseAssign: "0.2.6"
+        case memberEnroll: "0.2.4"
+        default: nil
+        }
+    }
 }
 
 public enum Role: String, Codable, Sendable {
@@ -150,6 +176,14 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     public var role: Role?
     /// v0.2.8: an "Attach tag" waiting for the next unknown tap.
     public var link: TagLinkWait?
+    /// v0.3.1+: the latest suggestion, wear stats and Tried & returned, per person.
+    public var suggestions: [String: Suggestion] = [:]
+    public var stats: [String: WardrobeStats] = [:]
+    public var tryons: [String: TryonSummary] = [:]
+    /// v0.3.4: bulk-add drafts (never in `garments` until kept).
+    public var drafts: [Garment] = []
+    /// v0.3.6: the weather entity suggestions use, and its forecast types.
+    public var weather: WeatherSource?
 
     public init(
         stations: [String] = Station.all, lastUnknown: JSONValue? = nil, missingAfterDays: Int = 14,
@@ -173,7 +207,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     enum CodingKeys: String, CodingKey {
         case stations, lastUnknown = "last_unknown", missingAfterDays = "missing_after_days"
         case entryID = "entry_id", version, stationHealth = "station_health", owners, wardrobe, taxonomy
-        case purchases, persons, role, link
+        case purchases, persons, role, link, suggestions, stats, tryons, drafts, weather
     }
 
     public init(from decoder: any Decoder) throws {
@@ -191,6 +225,17 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         purchases = c.optional(.purchases)
         persons = c.lenient(.persons, [])
         link = c.optional(.link)
+        suggestions = Self.lossyMap(c, .suggestions)
+        stats = Self.lossyMap(c, .stats)
+        tryons = Self.lossyMap(c, .tryons)
+        drafts = c.lossy(.drafts)
+        weather = c.optional(.weather)
+    }
+
+    /// A per-person map where one malformed entry is skipped.
+    static func lossyMap<T: Decodable>(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> [String: T] {
+        guard let raw = try? c.decodeIfPresent([String: Lossy<T>].self, forKey: key) else { return [:] }
+        return raw.compactMapValues(\.value)
     }
 
     /// Merge the non-nil parts of a partial meta (from `changes`).
@@ -204,6 +249,9 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         if let value = partial.persons { persons = value }
         if let value = partial.version { version = value }
         if let value = partial.purchases { purchases = value }
+        if let value = partial.suggestions { suggestions = value }
+        if let value = partial.stats { stats = value }
+        if let value = partial.tryons { tryons = value }
     }
 
     private struct PartialMeta: Decodable {
@@ -215,33 +263,41 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         var persons: [Person]?
         var version: String?
         var purchases: PurchasesInfo?
+        var suggestions: [String: Suggestion]?
+        var stats: [String: WardrobeStats]?
+        var tryons: [String: TryonSummary]?
 
         enum CodingKeys: String, CodingKey {
             case missingAfterDays = "missing_after_days", stationHealth = "station_health", owners
-            case wardrobe, taxonomy, persons, version, purchases
+            case wardrobe, taxonomy, persons, version, purchases, suggestions, stats, tryons
         }
     }
 }
 
 /// `data.link` (v0.2.8): `{garment_id, replace, expires}` while a garment waits for a tap.
+/// v0.3.0 adds `by` (who started it). A member sees someone else's session with
+/// `garment_id: null`: only "waiting for <name>", not which garment.
 public struct TagLinkWait: Codable, Sendable, Hashable {
-    public var garmentID: String
+    public var garmentID: String?
     public var replace: Bool
     public var expires: String?
+    public var by: String?
 
-    public init(garmentID: String, replace: Bool = false, expires: String? = nil) {
+    public init(garmentID: String?, replace: Bool = false, expires: String? = nil, by: String? = nil) {
         self.garmentID = garmentID
         self.replace = replace
         self.expires = expires
+        self.by = by
     }
 
-    enum CodingKeys: String, CodingKey { case garmentID = "garment_id", replace, expires }
+    enum CodingKeys: String, CodingKey { case garmentID = "garment_id", replace, expires, by }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        garmentID = try c.decode(String.self, forKey: .garmentID)
+        garmentID = c.optional(.garmentID)
         replace = c.lenient(.replace, false)
         expires = c.optional(.expires)
+        by = c.optional(.by)
     }
 }
 
@@ -341,7 +397,7 @@ public struct Changes: Codable, Sendable, Hashable {
 // MARK: - Taps
 
 /// One of `available_actions`: `put_away:<closet>`, `in_wash:<bin>`,
-/// `drying:<dry_type>` (v0.3 adds `wearing`, `out`).
+/// `drying:<dry_type>`; v0.3.0 adds `wore`, `wearing` and `out`.
 public struct TapAction: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var label: String?
@@ -363,6 +419,8 @@ public struct TapAction: Codable, Sendable, Hashable, Identifiable {
     }
 
     public var kind: String { String(id.split(separator: ":", maxSplits: 1).first ?? "") }
+    /// v0.3.0 wear actions (shown apart from the moves).
+    public var isWearAction: Bool { ["wore", "wearing", "out"].contains(kind) }
     public var target: String? {
         let parts = id.split(separator: ":", maxSplits: 1)
         return parts.count > 1 ? String(parts[1]) : nil
@@ -376,8 +434,9 @@ public struct TapAction: Codable, Sendable, Hashable, Identifiable {
         case "put_away": return "Put away in \(Station.label(target))"
         case "in_wash": return "Into \(zoneName)"
         case "drying": return zoneName.isEmpty ? "Drying" : zoneName
+        case "wore": return "Wore it"
         case "wearing": return "Wearing"
-        case "out": return "Out pile"
+        case "out": return "Out (could wear again)"
         default: return id
         }
     }
@@ -387,7 +446,8 @@ public struct TapAction: Codable, Sendable, Hashable, Identifiable {
         case "put_away": "cabinet"
         case "in_wash": "washer"
         case "drying": "wind"
-        case "wearing": "tshirt"
+        case "wore": "checkmark.circle"
+        case "wearing": "figure.walk"
         case "out": "tray"
         default: "hand.tap"
         }

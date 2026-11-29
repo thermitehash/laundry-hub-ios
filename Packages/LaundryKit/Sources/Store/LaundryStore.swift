@@ -283,6 +283,47 @@ public final class LaundryStore {
         meta.link = nil
     }
 
+    // MARK: v0.3 per-person feeds (suggestions, stats, try-ons, settings, drafts)
+
+    /// Stores a feed answered by a direct call (`suggest/get`, `stats/get`, …) so it's
+    /// there offline and after a relaunch. `changes` doesn't carry these.
+    public func updateFeeds(_ change: (inout SnapshotMeta) -> Void) {
+        var copy = meta
+        change(&copy)
+        guard copy != meta else { return }
+        meta = copy
+        metaRow(create: true)?.meta = try? JSONEncoder.laundry.encode(copy)
+        save()
+        onChange?(self)  // notifications follow settings and suggestions
+    }
+
+    public func setSuggestion(_ suggestion: Suggestion, for owner: String) {
+        updateFeeds { $0.suggestions[owner] = suggestion }
+    }
+
+    public func setStats(_ stats: WardrobeStats, for owner: String) { updateFeeds { $0.stats[owner] = stats } }
+    public func setTryons(_ summary: TryonSummary, for owner: String) { updateFeeds { $0.tryons[owner] = summary } }
+    public func setDrafts(_ drafts: [Garment]) { updateFeeds { $0.drafts = drafts } }
+    public func setOwnerSettings(_ settings: OwnerSettings, for owner: String) {
+        updateFeeds { $0.owners[owner] = settings }
+    }
+
+    /// The people whose v0.3 feeds to show: a member's own person, or every person an admin can see.
+    public var feedOwners: [String] {
+        if let owner = apiInfo?.owner, apiInfo?.role == .member { return [owner] }
+        var owners = Set(meta.owners.keys)
+        owners.formUnion(garments.compactMap(\.owner))
+        let persons = meta.persons.map(\.entityID)
+        return owners.sorted { a, b in
+            let ia = persons.firstIndex(of: a) ?? Int.max, ib = persons.firstIndex(of: b) ?? Int.max
+            return ia != ib ? ia < ib : a < b
+        }
+    }
+
+    public func ownerSettings(_ owner: String?) -> OwnerSettings {
+        owner.flatMap { meta.owners[$0] } ?? OwnerSettings()
+    }
+
     public func forgetUnknownTag(_ uid: String) {
         guard server.unknownTags[uid] != nil else { return }
         delete(.unknownTag, uid)
@@ -307,6 +348,11 @@ public final class LaundryStore {
     }
 
     private func write(_ g: Garment) {
+        // v0.3.4: drafts live in `meta.drafts` until kept; they never appear as garments.
+        guard !g.isDraft else {
+            if server.garments[g.id] != nil { delete(.garment, g.id) }
+            return
+        }
         server.garments[g.id] = g
         writeRecord(.garment, g.id, g.rev, g)
     }
@@ -362,6 +408,9 @@ public final class LaundryStore {
 
     /// Current server rev of a record the command targets (the `if_rev` base).
     public func serverRev(for command: LaundryCommand) -> Int? {
+        // Answers and outing moves don't depend on the rest of the record (a fit
+        // answer from a notification shouldn't fail because a tap moved the rev).
+        if LaundryCommand.revFree.contains(command.name) { return nil }
         if command.name == "tap", let uid = command.params["uid"]?.stringValue {
             return server.garments.values.first { $0.uids.contains(uid) }?.rev
         }

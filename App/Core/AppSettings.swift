@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import Store
 
 /// Phone-only preferences (kept in the App Group so intents see them).
 @MainActor
@@ -25,6 +26,15 @@ final class AppSettings {
         }
     }
 
+    /// v0.3 notifications from this phone (fit, pile reminder, today's outfit, returns).
+    /// Automatic: only for people Home Assistant doesn't already notify.
+    var notificationMode: NotificationMode {
+        didSet {
+            defaults.set(notificationMode.rawValue, forKey: "notificationMode")
+            AppModel.shared.notifications.replan(requestPermission: notificationMode != .off)
+        }
+    }
+
     @ObservationIgnored private let defaults = SharedConfig.defaults
 
     init() {
@@ -32,6 +42,7 @@ final class AppSettings {
         defaultTapAction = defaults.string(forKey: "defaultTapAction") ?? ""
         continuousScan = defaults.bool(forKey: "continuousScan")
         iconBadge = defaults.bool(forKey: "iconBadge")
+        notificationMode = defaults.string(forKey: "notificationMode").flatMap(NotificationMode.init) ?? .automatic
     }
 
     static let tapActionChoices: [(id: String, label: String)] = [

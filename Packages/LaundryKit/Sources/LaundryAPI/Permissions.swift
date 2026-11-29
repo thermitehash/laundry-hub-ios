@@ -26,9 +26,16 @@ public enum Policy: String, Sendable {
              "photo/upload", "photo/delete", "photo/remove", "photo/reorder",
              // v0.2.8: tags and wears on their own garments.
              "garment/manual_state", "garment/attach_tag", "garment/attach_cancel", "garment/remove_tag",
-             "garment/wear", "garment/wear_undo": .own
+             "garment/wear", "garment/wear_undo",
+             // v0.3: outings, fit, keep/sell, returns and refresh on their own garments.
+             "garment/pile_action", "fit/answer", "fit/skip", "fit/retire_dismiss", "garment/still_want",
+             "garment/lifecycle", "garment/listing", "garment/returned", "garment/refresh_from_link": .own
+        // v0.3: per-person reads and writes (members: their own person, filtered by the server).
+        case "fit/pause", "owner/settings", "suggest/get", "suggest/respond", "stats/get", "tryon/list",
+             "tryon/update", "tryon/delete", "tryon/add", "tryon/read_label", "import/preview", "import/screenshot",
+             "garment/from_photos", "import/save", "garment/drafts": .read
         // v0.2.6 "purchase" policy: members match and dismiss cards assigned to them.
-        case "purchases/match", "purchases/dismiss": .assigned
+        case "purchases/match", "purchases/dismiss", "tryon/from_card", "purchases/new_garment": .assigned
         default: .admin
         }
     }
@@ -169,6 +176,40 @@ public struct Permissions: Sendable, Hashable {
         isAdmin || (owns(garment) && canPhoneTap)
     }
 
-    public var showsOutPile: Bool { capabilities.contains(Capability.outState) }
+    public var showsOutPile: Bool { capabilities.contains(Capability.outState) || hasWearTracking }
     public var showsWearLog: Bool { capabilities.contains(Capability.wearLog) }
+
+    // MARK: v0.3 features, each gated on its capability
+
+    public func has(_ capability: String) -> Bool { capabilities.contains(capability) }
+    public var hasWearTracking: Bool { has(Capability.wearTracking) }
+    public var hasFit: Bool { has(Capability.fit) }
+    /// Suggestions, stats, donate/sell, try-ons and smart add need the wardrobe on too.
+    public var hasSuggestions: Bool { wardrobeEnabled && has(Capability.suggestions) }
+    public var hasDonateSell: Bool { wardrobeEnabled && has(Capability.donateSell) }
+    public var hasTryons: Bool { wardrobeEnabled && has(Capability.tryons) }
+    public var hasSmartAdd: Bool { wardrobeEnabled && has(Capability.smartAdd) }
+
+    /// Back to closet / To laundry on an out garment.
+    public func canPileAction(_ garment: Garment) -> Bool {
+        hasWearTracking && garment.isOut && allows(.pileAction(garment.id, "closet"), garment: garment)
+    }
+
+    public func canAnswerFit(_ garment: Garment) -> Bool { hasFit && allows(.fitSkip(garment.id), garment: garment) }
+    public func canChangeLifecycle(_ garment: Garment) -> Bool {
+        hasDonateSell && allows(.lifecycle(garment.id, .stored), garment: garment)
+    }
+
+    public func canReturn(_ garment: Garment) -> Bool { hasTryons && allows(.garmentReturned(garment.id), garment: garment) }
+    /// "Tried — returning" on a purchase card.
+    /// The server files a card's try-on under the card's person, so an unassigned card can't be listed: assign it first.
+    public func canTryOnReturn(_ card: PurchaseCard) -> Bool {
+        hasTryons && card.owner != nil && allows(.tryonFromCard(card.id), card: card)
+    }
+    public func canRefreshFromLink(_ garment: Garment) -> Bool {
+        hasSmartAdd && garment.purchase?.productURL != nil && allows(.refreshFromLink(garment.id), garment: garment)
+    }
+
+    /// Smart add makes untagged garments: admins, or members with an owner.
+    public var canSmartAdd: Bool { hasSmartAdd && (isAdmin || owner != nil) }
 }

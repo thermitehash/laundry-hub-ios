@@ -84,6 +84,13 @@ public final class SyncEngine {
     @ObservationIgnored private var changesPending = false
     @ObservationIgnored private let now: @Sendable () -> Date
     @ObservationIgnored public var photoStore: OutboxPhotoStore?
+    // v0.3 feeds (suggestions, stats, try-ons, settings, drafts): not in `changes`.
+    @ObservationIgnored var feedsTask: Task<Void, Never>?
+    @ObservationIgnored var lastFeedsAt: Date?
+    @ObservationIgnored var lastFullReadAt: Date?
+    /// How often a connect re-reads the whole snapshot when the server has v0.3
+    /// feeds (the morning suggestion arrives this way).
+    public static let feedsFullReadInterval: TimeInterval = 3 * 3600
 
     public init(store: LaundryStore, client: LaundryClient, now: @escaping @Sendable () -> Date = { .now }) {
         self.store = store
@@ -214,7 +221,7 @@ public final class SyncEngine {
         // events that arrive during the sync queue another `changes` pass.
         let stream = try? await client.subscribe()
         isListening = stream != nil
-        if needsFullLoad {
+        if needsFullLoad || needsFeedsReload(info) {
             await read { try await self.fullRead() }
         } else if let local = store.rev, let remote = info.rev, local > remote {
             diag("sync", "stored rev \(local) is newer than the server's \(remote): treating as reset", level: .warning)
@@ -318,6 +325,7 @@ public final class SyncEngine {
                     } else {
                         self.store.apply(changes, now: self.now())
                         self.checkDecodeIssues("changes")
+                        self.scheduleFeedsRefresh()
                     }
                 } else {
                     try await self.fullRead()
@@ -347,6 +355,8 @@ public final class SyncEngine {
     public func fullRead() async throws {
         let snapshot = try await client.send(.data, as: Snapshot.self, timeout: .seconds(60))
         store.replaceAll(with: snapshot, now: now())
+        lastFullReadAt = now()
+        lastFeedsAt = now()
         diag("sync", "full load: rev \(snapshot.rev), \(snapshot.garments.count) garments")
         checkDecodeIssues("data")
     }
@@ -468,8 +478,12 @@ public final class SyncEngine {
             store.removeGarment(id)
             return
         }
+        applyFeedResult(result, of: command)
         if let garmentJSON = result["garment"], let garment = try? garmentJSON.decode(Garment.self) {
             store.upsert(garment)  // tap
+            if let cardJSON = result["card"], let card = try? cardJSON.decode(PurchaseCard.self) { store.upsert(card) }
+        } else if let cardJSON = result["card"], let card = try? cardJSON.decode(PurchaseCard.self) {
+            store.upsert(card)  // tryon/from_card
         } else if result["uids"] != nil, let garment = try? result.decode(Garment.self) {
             store.upsert(garment)  // garment view
         } else if result["store_key"] != nil || result["status"] != nil, let card = try? result.decode(PurchaseCard.self) {
@@ -548,7 +562,8 @@ public final class SyncEngine {
             } catch {}
         }
         let garment = store.garment(uid: uid)
-        return TapOutcome(uid: uid, garment: garment, actions: garment.map(Self.localActions) ?? [], offline: true)
+        let wear = store.permissions.hasWearTracking
+        return TapOutcome(uid: uid, garment: garment, actions: garment.map { Self.localActions($0, wear: wear) } ?? [], offline: true)
     }
 
     /// Apply one of `available_actions` (queued, expires after 10 minutes).
@@ -558,10 +573,11 @@ public final class SyncEngine {
     }
 
     /// The actions the server offers (app-api.md), for offline use.
-    public static func localActions(_ garment: Garment) -> [TapAction] {
+    public static func localActions(_ garment: Garment, wear: Bool = false) -> [TapAction] {
         var actions = Station.closets.map { TapAction(id: "put_away:\($0)") }
         actions.append(TapAction(id: "in_wash:\(garment.washBin)"))
         actions.append(TapAction(id: "drying:\(garment.dryType)"))
+        if wear { actions += ["wore", "wearing", "out"].map { TapAction(id: $0) } }  // v0.3.0
         return actions
     }
 

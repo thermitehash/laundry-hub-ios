@@ -58,14 +58,19 @@ public enum Compatibility {
     }
 
     /// The Laundry Hub version that adds an optional capability, for "Needs Laundry Hub …" notes.
-    public static func versionAdding(_ capability: String) -> String {
-        switch capability {
-        case Capability.memberEnroll: "0.2.4"
-        case Capability.purchaseGroups, Capability.purchaseAssign: "0.2.6"
-        case Capability.untaggedGarments, Capability.wearLog: "0.2.8"
-        case Capability.outState: "0.3"
-        default: "a newer version"
+    /// "0.3.4" ≥ "0.3.1" (numeric parts; anything unreadable counts as 0).
+    public static func version(_ version: String, atLeast minimum: String) -> Bool {
+        func parts(_ text: String) -> [Int] { text.split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 } }
+        let a = parts(version), b = parts(minimum)
+        for i in 0..<max(a.count, b.count) {
+            let x = i < a.count ? a[i] : 0, y = i < b.count ? b[i] : 0
+            if x != y { return x > y }
         }
+        return true
+    }
+
+    public static func versionAdding(_ capability: String) -> String {
+        Capability.minimumVersion(capability) ?? (capability == Capability.outState ? "0.3" : "a newer version")
     }
 
     /// Error codes this app knows (docs/app-api.md plus HA's own). Anything else
@@ -84,6 +89,9 @@ public enum Compatibility {
         "unknown_command", "unknown_error", "home_assistant_error", "timeout", "unavailable", "not_allowed",
         "client_too_old", "server_too_old", "quantity_too_low", "cannot_split", "cannot_merge",
         "untagged_location", "garment_has_tag", "tag_in_use", "unknown_wear", "tag_not_yours", "no_owner_mapping",
+        // v0.3.0–v0.3.4
+        "link_busy", "not_out", "unknown_outfit", "unknown_tryon", "ai_not_configured", "import_needs_screenshot",
+        "no_link", "import_nothing", "garment_required", "wardrobe_disabled",
     ]
 }
 

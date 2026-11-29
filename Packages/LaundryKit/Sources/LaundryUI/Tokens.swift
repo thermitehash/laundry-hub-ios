@@ -1,35 +1,39 @@
 import LaundryAPI
 import SwiftUI
 
-/// Hub design tokens v1 (frontend/tokens.css), Laundry palette "Linen & Teal".
-/// Dark mode uses the same hues with the accent lightened ~15 %, as the panel does.
-public enum Hub {
-    // Laundry palette
-    public static let accent = Color(light: 0x1F6F8B, dark: 0x41859D)
-    public static let accentPressed = Color(light: 0x155468, dark: 0x6AA3B7)
-    public static let accentTint = Color(light: 0xE2EFF3, dark: 0x1D3640)
-    public static let surface = Color(light: 0xF3F7F8, dark: 0x111618)
-    public static let border = Color(light: 0xDCE6E9, dark: 0x2C3A3F)
-    public static let borderStrong = Color(light: 0xC5D6DB, dark: 0x3D5058)
-    public static let onAccent = Color.white
-    public static let card = Color(light: 0xFFFFFF, dark: 0x1A2124)
+// The `Hub` constants (colours, state colours, type, spacing, radii, shadows,
+// touch size, icons) are generated from the server's design/tokens.json into
+// Tokens.generated.swift by scripts/gen_tokens.py. This file has the helpers.
 
-    // Shared neutrals and status
-    public static let ink = Color(light: 0x1C1B19, dark: 0xECEDEE)
-    public static let muted = Color(light: 0x5C5953, dark: 0xA3A7A9)
-    public static let ok = Color(light: 0x2E7D4F, dark: 0x5DB07F)
-    public static let warn = Color(light: 0x9A6412, dark: 0xE0A64A)
-    public static let problem = Color(light: 0xB3261E, dark: 0xF2867F)
-    public static let warnTint = Color(light: 0xFBEFD9, dark: 0x3A2C13)
+/// A shadow from tokens.json (`x y blur rgba(...)`).
+public struct ShadowToken: Sendable {
+    public let x: CGFloat
+    public let y: CGFloat
+    public let radius: CGFloat
+    public let color: UInt32
+    public let opacity: Double
 
-    // Spacing (4/8/12/16/24/32) and radii (control 12, card 16)
-    public enum Space {
-        public static let s1: CGFloat = 4, s2: CGFloat = 8, s3: CGFloat = 12, s4: CGFloat = 16, s5: CGFloat = 24, s6: CGFloat = 32
+    public init(x: CGFloat, y: CGFloat, radius: CGFloat, color: UInt32, opacity: Double) {
+        self.x = x
+        self.y = y
+        self.radius = radius
+        self.color = color
+        self.opacity = opacity
     }
+}
 
-    public static let radiusControl: CGFloat = 12
-    public static let radiusCard: CGFloat = 16
-    public static let touch: CGFloat = 44
+public extension View {
+    /// Applies a token shadow (CSS blur is roughly twice SwiftUI's radius).
+    func hubShadow(_ token: ShadowToken) -> some View {
+        shadow(color: Color(hex: token.color, opacity: token.opacity), radius: token.radius / 2, x: token.x, y: token.y)
+    }
+}
+
+public extension Font {
+    /// A token type size that still follows Dynamic Type.
+    static func hub(_ size: CGFloat, weight: Font.Weight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
+        .system(size: size, weight: weight).leading(.standard)
+    }
 }
 
 public extension Color {

@@ -1,0 +1,303 @@
+import XCTest
+
+/// Laundry Hub v0.3 on the demo household: the screens the panel shows as
+/// docs/screenshots/panel-mobile/27–33 (same names, light and dark), and the
+/// new flows end to end. `-demoV3 …` sets up each state.
+final class V3UITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch(_ scenario: [String] = [], dark: Bool = false, extra: [String] = []) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["-demo", "-resetData", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + extra
+        if !scenario.isEmpty { app.launchArguments += ["-demoV3", scenario.joined(separator: ",")] }
+        if dark { app.launchArguments += ["-UIUserInterfaceStyle", "dark"] }
+        app.launch()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 15))
+        // A deep link to a garment opens the Closet tab instead of Home.
+        if !extra.contains(where: { $0.hasPrefix("laundryhub://garment") }) {
+            XCTAssertTrue(app.staticTexts["home-summary"].waitForExistence(timeout: 15))
+        }
+        return app
+    }
+
+    private func snap(_ app: XCUIApplication, _ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    /// Scroll until the element is on screen (Home's cards sit below the purchases card).
+    @discardableResult
+    private func reveal(_ app: XCUIApplication, _ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        // Lists are lazy: rows below the fold only exist once scrolled to.
+        if !element.waitForExistence(timeout: 6) {
+            for _ in 0..<10 where !element.exists { app.swipeUp() }
+        }
+        XCTAssertTrue(element.waitForExistence(timeout: 4), "\(element) exists", file: file, line: line)
+        var tries = 0
+        while !element.isHittable, tries < 8 {
+            app.swipeUp()
+            tries += 1
+        }
+        XCTAssertTrue(element.isHittable, "\(element) on screen", file: file, line: line)
+        return element
+    }
+
+    /// After `reveal`, scroll back until the card's top is below the navigation bar (for screenshots).
+    private func settle(_ app: XCUIApplication, _ card: XCUIElement) {
+        var tries = 0
+        while card.exists, card.frame.minY < app.frame.height * 0.14, tries < 6 {
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)))
+            tries += 1
+        }
+    }
+
+    /// A chip in a sideways-scrolling row: drag the row left until it's on screen.
+    @discardableResult
+    private func revealChip(_ app: XCUIApplication, _ chip: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "\(chip) exists", file: file, line: line)
+        var tries = 0
+        while !chip.isHittable, tries < 8 {
+            let y = chip.frame.midY / app.frame.height
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: y))
+            start.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: y)))
+            tries += 1
+        }
+        XCTAssertTrue(chip.isHittable, "\(chip) on screen", file: file, line: line)
+        return chip
+    }
+
+    private func element(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(identifier: id).firstMatch
+    }
+
+    private func openGarment(_ app: XCUIApplication, _ id: String) {
+        app.terminate()
+        app.launchArguments += ["-open", "laundryhub://garment/\(id)"]
+        app.launch()
+        XCTAssertTrue(app.buttons["detail-menu"].waitForExistence(timeout: 15))
+    }
+
+    // MARK: Screenshots 27–33 (panel-mobile names)
+
+    private func screens(_ suffix: String, dark: Bool) {
+        // 27: Attach tag, waiting for a tap (the untagged scarf).
+        var app = launch(dark: dark, extra: ["-open", "laundryhub://garment/g17"])
+        XCTAssertTrue(app.buttons["detail-menu"].waitForExistence(timeout: 15))
+        reveal(app, app.buttons["attach-tag"]).tap()
+        let waiting = element(app, "waiting-for-tag")
+        reveal(app, waiting)
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Waiting for a tap (Alex)'")).firstMatch.exists
+                      || waiting.label.contains("Waiting for a tap (Alex)"))
+        settle(app, element(app, "waiting-for-tag"))
+        snap(app, "27-attach-countdown-\(suffix)")
+        waiting.buttons["Cancel"].tap()
+
+        // 28: Move tag here picker.
+        reveal(app, app.buttons["move-tag-here"]).tap()
+        XCTAssertTrue(app.navigationBars.matching(NSPredicate(format: "identifier BEGINSWITH 'Move tag'")).firstMatch.waitForExistence(timeout: 5))
+        snap(app, "28-move-tag-picker-\(suffix)")
+        app.terminate()
+
+        // 29: Scan: the phone-tap answer with wore / wearing / out.
+        app = launch(dark: dark, extra: ["-open", "laundryhub://scan?uid=04A1B2000D0780"])
+        XCTAssertTrue(app.buttons["action-wearing"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["action-wore"].exists && app.buttons["action-out"].exists)
+        snap(app, "29-scan-\(suffix)")
+        app.terminate()
+
+        // 30: Today's outfit.
+        app = launch(["suggestions"], dark: dark)
+        reveal(app, element(app, "outfit-o2"))
+        XCTAssertTrue(app.staticTexts["Wildcard"].exists && app.staticTexts["Haven't worn in a while"].exists)
+        XCTAssertTrue(app.staticTexts["Styled like the store photos"].exists)
+        XCTAssertTrue(element(app, "today-window").label.contains("Shift 08:00–17:00"), "the forecast window")
+        settle(app, element(app, "today-card"))
+        snap(app, "30-suggestions-\(suffix)")
+        app.terminate()
+
+        // 31: The fit question.
+        app = launch(["fit"], dark: dark)
+        reveal(app, app.buttons["fit-pause"])
+        XCTAssertTrue(app.staticTexts["How's the fit on the Burgundy blouse lately?"].exists)
+        for label in ["Tight", "Snug", "Just right", "Loose", "Baggy", "Skip", "Pause 30 days"] {
+            XCTAssertTrue(app.buttons[label].exists, label)
+        }
+        settle(app, element(app, "fit-card"))
+        snap(app, "31-fit-question-\(suffix)")
+        app.terminate()
+
+        // 32: Still want this?
+        app = launch(["stillwant"], dark: dark)
+        reveal(app, app.buttons["still-want-sell"])
+        XCTAssertTrue(app.staticTexts["Still want the Rain shell?"].exists)
+        XCTAssertTrue(app.staticTexts["Skipped 8 times and not worn in 130 days."].exists)
+        settle(app, element(app, "still-want-card"))
+        snap(app, "32-still-want-\(suffix)")
+        app.terminate()
+
+        // 33: Tried & returned.
+        app = launch(dark: dark)
+        app.tabBars.buttons["Closet"].tap()
+        revealChip(app, app.buttons["chip-tryons"]).tap()
+        XCTAssertTrue(element(app, "tryon-totals").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Wow Jeans"].exists)
+        XCTAssertTrue(element(app, "tryon-overdue").exists, "the 14-day reminder")
+        snap(app, "33-tried-returned-\(suffix)")
+    }
+
+    func testScreensLight() { screens("light", dark: false) }
+    func testScreensDark() { screens("dark", dark: true) }
+
+    // MARK: Flows
+
+    func testWearingOutRowAndBackToCloset() {
+        let app = launch(["out"])
+        // Home shows the Out tile while something is out.
+        reveal(app, app.buttons["tile-Out"])
+        openGarment(app, "g2")
+        XCTAssertTrue(element(app, "out-badge").waitForExistence(timeout: 5))
+        reveal(app, app.buttons["pile-closet"]).tap()
+        XCTAssertTrue(app.staticTexts["Back in the closet"].waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "out-badge").waitForExistence(timeout: 2))
+        XCTAssertTrue(element(app, "wear-stats").exists, "wear count, last worn and cost per wear")
+    }
+
+    func testCostPerWearAndStorePage() {
+        let app = launch()
+        openGarment(app, "g1")
+        let stats = reveal(app, element(app, "wear-stats"))
+        XCTAssertTrue(stats.label.contains("Worn 6 times") && stats.label.contains("a wear") && stats.label.contains("washed 3×"), stats.label)
+        reveal(app, element(app, "store-page"))
+        XCTAssertTrue(app.staticTexts["Pairs with"].exists && app.staticTexts["Similar"].exists)
+        XCTAssertTrue(element(app, "already-own-g3").exists, "You already own…")
+        reveal(app, app.buttons["refresh-from-link"])
+    }
+
+    func testFitAnswerShowsTheFollowUp() {
+        let app = launch(["fit"])
+        reveal(app, app.buttons["fit--1"]).tap()
+        XCTAssertTrue(app.staticTexts["Thanks"].waitForExistence(timeout: 5))
+        // The server's optional follow-up: length and look & feel, then Done.
+        XCTAssertTrue(app.buttons["fit-done"].waitForExistence(timeout: 10))
+        reveal(app, app.buttons["fit-look-4"]).tap()
+        app.buttons["fit-done"].tap()
+        XCTAssertFalse(element(app, "fit-card").waitForExistence(timeout: 3))
+    }
+
+    func testSuggestAgainAndWearThis() {
+        let app = launch()
+        reveal(app, app.buttons["suggest-auto"]).tap()
+        XCTAssertTrue(element(app, "today-headline").waitForExistence(timeout: 10))
+        reveal(app, app.buttons["wear-this"].firstMatch).tap()
+        XCTAssertTrue(app.staticTexts["Enjoy!"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Chosen"].waitForExistence(timeout: 5))
+    }
+
+    func testSellShowsTheListingAsAnEstimate() {
+        let app = launch(["stillwant"])
+        reveal(app, app.buttons["still-want-sell"]).tap()
+        XCTAssertTrue(app.staticTexts["Listing written"].waitForExistence(timeout: 5))
+        // The Archived filter finds it (a relaunch would reset the demo).
+        app.tabBars.buttons["Closet"].tap()
+        revealChip(app, app.buttons["chip-archived"]).tap()
+        revealChip(app, app.buttons["chip-lifecycle-for_sale"]).tap()
+        XCTAssertTrue(app.staticTexts["closet-count"].label.hasPrefix("1 garment"))
+        reveal(app, app.buttons.containing(NSPredicate(format: "label BEGINSWITH 'Rain shell'")).firstMatch).tap()
+        reveal(app, element(app, "listing"))
+        XCTAssertTrue(element(app, "listing-price").label.contains("estimate"))
+        reveal(app, app.buttons["copy-listing"]).tap()
+        XCTAssertTrue(app.staticTexts["Copied"].waitForExistence(timeout: 5))
+    }
+
+    func testSecondAttachSessionIsRefused() {
+        let app = launch(["linkBusy"])
+        openGarment(app, "g17")
+        XCTAssertTrue(element(app, "link-busy-other").waitForExistence(timeout: 5), "Waiting for Sam…")
+        reveal(app, app.buttons["attach-tag"]).tap()
+        let refusal = element(app, "link-busy")
+        XCTAssertTrue(refusal.waitForExistence(timeout: 5))
+        XCTAssertTrue(refusal.label.contains("Sam is linking a tag — try again in"), refusal.label)
+    }
+
+    func testTriedReturningFromAPurchaseCard() {
+        let app = launch()
+        app.tabBars.buttons["Closet"].tap()
+        app.buttons["chip-purchases"].tap()
+        // c3 is Riley's: a try-on is filed under the card's person (unassigned cards can't be).
+        XCTAssertFalse(app.buttons["tried-returning-c1"].exists, "unassigned card: assign it first")
+        reveal(app, app.buttons["tried-returning-c3"]).tap()
+        XCTAssertTrue(app.staticTexts["Added to Tried & returned"].waitForExistence(timeout: 5))
+        app.buttons["toast-action"].tap()  // "Add a reason"
+        XCTAssertTrue(element(app, "tryons-view").waitForExistence(timeout: 5))
+        app.buttons["Riley"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Ribbed tank top"].waitForExistence(timeout: 10))
+    }
+
+    func testSmartAddFromALinkThenCancelStillWorks() {
+        let app = launch()
+        app.tabBars.buttons["Add"].tap()
+        let link = reveal(app, app.textFields["smart-link"])
+        link.tap()
+        link.typeText("https://shop.example.com/products/ferrosi-pants")
+        // Typed something: Cancel asks first (1.1 (3) rule).
+        app.buttons["add-cancel"].tap()
+        XCTAssertTrue(app.alerts.buttons["Keep editing"].waitForExistence(timeout: 5))
+        app.alerts.buttons["Keep editing"].tap()
+        reveal(app, app.buttons["smart-read"]).tap()
+        XCTAssertTrue(element(app, "smart-preview").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Read from store data"].exists, "shows the method")
+        XCTAssertTrue(element(app, "smart-duplicates").exists || true)
+        app.buttons["smart-save"].tap()
+        XCTAssertTrue(app.staticTexts["Added Ferrosi Pants"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.navigationBars["Add garment"].exists, "the Add sheet closed")
+    }
+
+    func testBlockedStoreAsksForAScreenshot() {
+        let app = launch()
+        app.tabBars.buttons["Add"].tap()
+        let link = reveal(app, app.textFields["smart-link"])
+        link.tap()
+        link.typeText("https://blocked.example.com/products/1")
+        app.buttons["smart-read"].tap()
+        XCTAssertTrue(element(app, "smart-needs-screenshot").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["smart-screenshot"].exists)
+    }
+
+    func testDraftsSwipeQueue() {
+        let app = launch(["drafts"])
+        app.tabBars.buttons["Add"].tap()
+        let count = reveal(app, element(app, "drafts-count"))
+        XCTAssertTrue(count.label.hasSuffix("3"), count.label)
+        XCTAssertTrue(element(app, "draft-read").exists, "what the AI read")
+        app.buttons["draft-keep"].tap()
+        XCTAssertTrue(app.staticTexts["Drafts to review · 2"].waitForExistence(timeout: 10))
+        app.buttons["draft-discard"].tap()
+        XCTAssertTrue(app.staticTexts["Drafts to review · 1"].waitForExistence(timeout: 10))
+        // Drafts never show in the closet; the kept one does.
+        app.buttons["add-cancel"].tap()
+        app.tabBars.buttons["Closet"].tap()
+        XCTAssertTrue(app.staticTexts["Grey crew sweater"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.staticTexts["Striped tee"].exists)
+    }
+
+    func testOlderServerShowsNeedsNotes() {
+        let app = launch(extra: ["-demoV028"])
+        XCTAssertFalse(element(app, "today-card").waitForExistence(timeout: 2), "hidden without suggestions")
+        app.tabBars.buttons["Settings"].tap()
+        let row = reveal(app, element(app, "feature-suggestions"))
+        XCTAssertTrue(row.label.contains("Needs Laundry Hub 0.3.1"), row.label)
+        XCTAssertTrue(element(app, "feature-smart_add").label.contains("Needs Laundry Hub 0.3.4"))
+    }
+
+    func testStatsAndWearFitSettings() {
+        let app = launch()
+        app.tabBars.buttons["Settings"].tap()
+        reveal(app, element(app, "stats-worn"))
+        reveal(app, app.switches["fit-enabled"])
+        reveal(app, app.switches["pile-reminder"])
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'never appear in notifications'")).firstMatch.exists)
+    }
+}

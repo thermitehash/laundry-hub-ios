@@ -14,6 +14,8 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
       - name: Versions
         run: xcodebuild -version && xcrun simctl list devices available | grep iPhone | head -5
+      - name: Design tokens match the server's design/tokens.json
+        run: python3 scripts/gen_tokens.py --check --upstream
       - name: Package tests (macOS)
         run: cd Packages/LaundryKit && swift test
       - name: Unit tests and build (iOS Simulator, no signing)
