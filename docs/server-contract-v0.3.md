@@ -1,7 +1,7 @@
-# Server contract: Laundry Hub v0.3.0–v0.3.13
+# Server contract: Laundry Hub v0.3.0–v0.3.14
 
 What the app relies on, from thermitehash/ha-laundry-hub `docs/app-api.md` and source at
-**v0.3.13** (tag e77653a). v0.3.14 hasn't shipped and isn't documented yet: nothing from it is used. Everything is additive to api_version 1; unknown fields are ignored.
+**v0.3.14** (tag 04e8b4c). Everything is additive to api_version 1; unknown fields are ignored.
 The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) implements these shapes.
 
 | Capability | From | The app uses |
@@ -24,6 +24,8 @@ The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) imp
 | `care_undo` | 0.3.11 | `care/undo_learned {garment_id, event_id}`; tap results' `event_id`, `learned` |
 | `remote_start_admin` | 0.3.11 | `load/start {confirm_remote_start}`; `data.washer.remote_start_allowed` |
 | `power_candidates` | 0.3.12 | `washer/power_candidates`; `data.washer.power_candidates` (power mode) |
+| `dry_set_by_hand` | 0.3.14 | `load/dry_set` → `dry.hand_done` ("Done, I set it") |
+| `clean_counts` | 0.3.14 | `data.clean_to_put_away {total, by_person}` |
 | (none) | 0.3.13 | `washer/devices` `others`, `best`; `roles_text`, `roles_derived`, `roles_missing`; `by_hand`, `hand_text` |
 | `smart_add` | 0.3.4 | `import/preview`, `import/screenshot`, `garment/from_photos`, `import/save`, `garment/refresh_from_link`, `garment/drafts`; `care`, `styling_notes`, `styled_with`, `related_items`, `styled_owned` |
 
@@ -162,10 +164,24 @@ What the first 1.3 branch guessed, and what v0.3.9 really sends:
   `roles_missing`, `roles_derived`. One entity per role (`duplicate_role`). Plans' `machine` and loads' `dry` add
   `by_hand` and `hand_text`.
 
+## v0.3.14: Done I set it, clean counts, resume (app 1.5)
+
+- **`dry_set_by_hand`:** `load/dry_set` (tap policy, members too) → `{load}`; the load's `dry.hand_done` becomes
+  `true` and the app hides the by-hand banner for that load. `nothing_to_set` when there's no load or no drying to
+  set by hand. The "Done, I set it" button shows only on a running load and only with the capability (the plan
+  keeps the steps without a button, as the panel does).
+- **`clean_counts`:** `data.clean_to_put_away` → `{total, by_person: {person: count}}`; a member's `total` is only
+  their own. `changes` doesn't carry it, so the app uses it while the clean garments it sees are the ones it saw at
+  that `data` read, then the 0.3.9 sensor, then its own count.
+- **Resume is a remote start (no capability):** `can_resume` is true only while `remote_start_allowed`, always
+  false for members; `load/pause {resume: true}` from a member → `remote_start_admin`. The app already shows Resume
+  only on `can_resume`, so nothing changed beyond the new error code being known.
+- **Roles (no capability):** `roles_text` counts calculated roles apart; Time remaining takes a duration sensor
+  only and Completion time a timestamp only (`invalid_role_entity`, shown with the server's message). The app
+  already built its roles line from the numbers.
+
 ## Server wishlist
 
 - Shipped in v0.3.11 and used by 1.4: `care/undo_learned` (phone-tap Undo removes the learned rule) and admin-only
   remote start (`remote_start_allowed`). Done in v0.3.9: `tryon/from_card` on an unassigned card.
-- Waiting for v0.3.14 (named in review; not documented yet, so not used): a `data` field for the Clean (to put away)
-  count, and the "Done, I set it" tick for drying by hand. Resume becomes admin / remote-start only server-side; the
-  app already shows it only on `can_resume`.
+- Shipped in v0.3.14 and used by 1.5: the `data` Clean (to put away) count and "Done, I set it". Nothing is waiting.

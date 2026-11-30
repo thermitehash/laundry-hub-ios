@@ -160,7 +160,7 @@ extension SyncEngine {
             }
         case "care/bulk_confirm":
             Task { await self.syncChanges() }
-        case "load/start", "load/done", "load/cancel", "load/pause", "load/resume":
+        case "load/start", "load/done", "load/cancel", "load/pause", "load/resume", "load/dry_set":
             if result["load"] != nil { store.setLoad(try? result["load"]?.decode(Load.self)) }
             // Garment states changed (drying, clean): fetch them.
             Task { await self.syncChanges() }

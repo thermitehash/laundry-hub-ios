@@ -505,9 +505,10 @@
 				INFOPLIST_FILE = Config/App-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Laundry Hub";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
-				INFOPLIST_KEY_NFCReaderUsageDescription = "Laundry Hub reads the tags sewn into your clothes, like the closet readers do. It never writes to them.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of garments for your Laundry Hub closet.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Laundry Hub looks for Home Assistant on your home network.";
+				INFOPLIST_KEY_NFCReaderUsageDescription = "To read a garment's tag when you hold it to your iPhone. Laundry Hub never writes to tags.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "To take photos of your garments and their labels. Photos go only to your own Home Assistant.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "To find your Home Assistant server on your home network.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "To pick garment photos and product-page screenshots. Only the photos you choose are used, and they go only to your own Home Assistant.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait";
@@ -540,9 +541,10 @@
 				INFOPLIST_FILE = Config/App-Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "Laundry Hub";
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.lifestyle";
-				INFOPLIST_KEY_NFCReaderUsageDescription = "Laundry Hub reads the tags sewn into your clothes, like the closet readers do. It never writes to them.";
-				INFOPLIST_KEY_NSCameraUsageDescription = "Take photos of garments for your Laundry Hub closet.";
-				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "Laundry Hub looks for Home Assistant on your home network.";
+				INFOPLIST_KEY_NFCReaderUsageDescription = "To read a garment's tag when you hold it to your iPhone. Laundry Hub never writes to tags.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "To take photos of your garments and their labels. Photos go only to your own Home Assistant.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "To find your Home Assistant server on your home network.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "To pick garment photos and product-page screenshots. Only the photos you choose are used, and they go only to your own Home Assistant.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait";

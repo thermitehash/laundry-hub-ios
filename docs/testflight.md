@@ -40,6 +40,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.2 (4) | 2026-11-29 | Laundry Hub 0.3 features: wearing and the pile, fit check-ins, today's outfit with the forecast, still want this?, wardrobe stats, tried & returned, smart add, drafts and the "Add to Laundry Hub" share extension; design tokens from the server. Internal testing only. |
 | 1.3 (5) | 2026-11-29 | Care suggestions (Confirm care, the bulk screen, care rules), washer settings per bin and dry type, Wash a bin with the split by dry type, loads (manual timer, power sensor or a linked washer), Settings → Washer, and server v0.3.9's Pause / Resume, offline fallback, Clean (to put away) count and "Whose was this?". Internal testing only. |
 | 1.4 (6) | 2026-11-29 | Washer parity with the panel (server 0.3.10–0.3.13): Undo that removes the learned rule, remote start only after an admin confirms, Settings → Washer in the panel's layout with Find washer, roles summary and the power sensor picker, drying set by hand, two-line Settings rows, the Closet badge off the icon. Internal testing only. |
+| 1.5 (7) | | Server v0.3.14: "Done, I set it" on drying set by hand and the server's Clean (to put away) count. Distribution prep: Try the demo on the first screen (release builds too), Settings → About (versions, Privacy, Support), plain-word permission strings, the token cleared on the first launch after a reinstall, docs/app-store.md and docs/privacy-audit.md. First build offered for external testing. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
 
@@ -53,8 +54,9 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 
 **What to Test** text for TestFlight (paste it under the build):
 
-> Sign in to your Home Assistant (or try "Explore with sample data"), scan a garment tag with Scan, and try
-> editing while in Airplane mode. Report anything that looks wrong with a screenshot.
+> You need the Laundry Hub integration on your own Home Assistant (github.com/thermitehash/ha-laundry-hub), or tap
+> "Try the demo" on the first screen. Sign in, scan a garment tag with Scan, wash a bin, and try editing in Airplane
+> mode. Report anything that looks wrong with a screenshot (TestFlight → Send Beta Feedback).
 
 ## App Store Connect answers
 
@@ -67,9 +69,16 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | Devices | iPhone only (phone NFC is the core feature) |
 | Subtitle | "Know where every garment is" (27 of 30 characters). Keeps the trademark out of the name and subtitle. |
 | Description, first line | "Laundry Hub works with your own Home Assistant to track every NFC-tagged garment, from closet to wash bin and back." Mention Home Assistant only descriptively; no HA logo or "Works with Home Assistant" badge without certification. |
-| Sign-in for review | Not needed: **Explore with sample data** on the first screen shows every feature. Say so in the review notes. |
+| Sign-in for review | Not needed: **Try the demo** on the first screen shows every feature (release builds too, from 1.5). Say so in the review notes; full text in [app-store.md](app-store.md). |
 | NFC | "Reads the UID of the NFC tags sewn into garments, like the user's Home Assistant tap stations. Never writes." |
 | Local network | "Finds the user's Home Assistant server on the home network." |
+
+## External testing (public link)
+
+- Group: **Public** (external), public link on. The first build submitted for Beta App Review: 1.5 (7).
+- Public link: _added here once Beta App Review approves the build_.
+- Heather adds the link to the ha-laundry-hub README.
+- Each later build: add it to the Public group. Builds with the same version usually skip a second full review.
 
 ## Hardware checks before a wider release
 
@@ -94,6 +103,13 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - [ ] 1.4: Settings → Washer: Find washer lists the Samsung as Best match; Roles shows the summary and two-line rows; Power sensor offers the SPAN circuit first with live watts.
 - [ ] 1.4: Wash a bin with machine-dry garments shows "Set drying on the washer: … (this washer can't take drying settings)".
 - [ ] 1.4: The Closet tab badge sits off the icon's corner, light and dark, selected and not.
+- [ ] 1.5: A Samsung load with machine-dry garments: "Done, I set it" hides the banner, on this phone and in the panel.
+- [ ] 1.5: Home → Clean (to put away) matches the panel's count after a load (a member: their own count).
+- [ ] 1.5: Resume shows only for an admin with remote start on; a member sees Pause only.
+- [ ] 1.5: Delete the app, reinstall from TestFlight: it opens on sign-in (the old token isn't reused).
+- [ ] 1.5: Signed out: Try the demo → every tab works → Settings → Leave the demo → back to sign-in.
+- [ ] 1.5: Settings → About: app 1.5 (7), server Laundry Hub 0.3.14, Privacy and Support open the GitHub pages.
+- [ ] 1.5: First Scan, first camera photo and first notification each ask once, with the new wording.
 - [ ] 1.3: Pause washer / Resume on a running Samsung load with remote control on (the buttons only appear then; members too).
 - [ ] 1.3: Home → Clean (to put away) shows the same count as `sensor.laundry_hub_clean_to_put_away` (a member: their own count).
 - [ ] 1.3: "Tried — returning" on an unassigned purchase card asks "Whose was this?"; the card moves to that person's Tried & returned.

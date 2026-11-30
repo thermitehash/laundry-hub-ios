@@ -79,6 +79,8 @@ public extension LaundryCommand {
     /// `wash` = the wash phase is over (take out the air-dry garments); `all` = done.
     static func loadDone(_ step: String) -> LaundryCommand { .init("load/done", ["step": .string(step)]) }
     static var loadCancel: LaundryCommand { .init("load/cancel") }
+    /// v0.3.14: "Done, I set it" (drying set on the washer by hand).
+    static var loadDrySet: LaundryCommand { .init("load/dry_set") }
     /// 0.3.9 (`washer_pause`): pause the linked washer, or resume it. `cant_pause`.
     static func loadPause(resume: Bool = false) -> LaundryCommand {
         .init("load/pause", resume ? ["resume": true] : [:])

@@ -52,6 +52,7 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
     splits the load by each garment's dry type, with the gentlest heat and what to take out before drying; a timer,
     a smart-plug power sensor or a linked washer (Settings → Washer). Start load always asks before a washer can start
     remotely. After a load, machine-dried garments show under "Clean (to put away)".
+  - **0.3.14 (app 1.5):** "Done, I set it" on drying set by hand, and the server's own Clean (to put away) count.
   - **0.3.10–0.3.13 (app 1.4):** Settings → Washer laid out like the panel (Find washer with the best match, the
     roles summary, mode chips, the power sensor picker, save on change); Undo after a phone tap also removes the
     learned rule; remote start only after an admin confirms; drying the washer can't take shown as steps.
@@ -91,11 +92,36 @@ skips the sheet.
    which declares the redirect URI `laundryhub://auth`. The page must be live on GitHub Pages (main branch, `/docs`)
    before the web sign-in works.
 3. **Advanced → long-lived access token** for development or unusual setups.
-4. Debug builds only: **Explore with sample data** runs the app against an in-memory demo home (UI tests use it
-   too). Release builds never contain sample data.
+4. **Try the demo** (every build, from 1.5): a sample household on an in-process demo server, for App Review and
+   anyone without a server yet. Nothing goes over the network; the demo isn't saved, and Settings → Leave the demo
+   (or the next launch) clears it. UI tests use the same demo with `-demo`.
 
-Tokens are kept in the Keychain and survive app updates; only **Sign out** removes them (deleting the app may too).
+Tokens are kept in the Keychain and survive app updates. **Sign out** revokes the token on Home Assistant and removes
+it. Keychain items outlive a deleted app, so from 1.5 the first launch after a reinstall clears any token left behind.
 Signing out also deletes the cache, queued changes and photos from the phone.
+
+## Compatibility
+
+Every build needs Laundry Hub **0.2.3** or newer: API version 1 with `changes` and `if_rev`. Older servers get the
+"update Laundry Hub" screen. Everything newer is switched on by the server's capabilities, so an older server
+just hides those features.
+
+| App build | Minimum Laundry Hub | Everything in the build needs |
+|---|---|---|
+| 1.0 (TestFlight, Nov 27–28) | 0.2.3 | 0.2.3 |
+| 1.1 (2), 1.1 (3) | 0.2.3 | 0.2.8 (untagged garments, Wore it) |
+| 1.2 (4) | 0.2.3 | 0.3.6 (wearing, fit, suggestions, smart add, drafts) |
+| 1.3 (5) | 0.2.3 | 0.3.9 (care, loads, pause, clean count) |
+| 1.4 (6) | 0.2.3 | 0.3.13 (washer parity) |
+| 1.5 (7) | 0.2.3 | 0.3.14 ("Done, I set it", clean counts) |
+
+The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
+
+## Privacy
+
+The app talks only to your own Home Assistant. It has no accounts, analytics, crash reporting, ads, tracking or
+third-party SDKs. Notifications are local, scheduled by the app. See [docs/privacy-audit.md](docs/privacy-audit.md)
+and the policy, `PRIVACY.md` in thermitehash/ha-laundry-hub.
 
 ## Building
 

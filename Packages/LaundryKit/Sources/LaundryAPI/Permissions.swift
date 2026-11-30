@@ -39,7 +39,7 @@ public enum Policy: String, Sendable {
         // v0.3.7: confirm or re-suggest care on their own garments.
         case "care/confirm", "care/suggest", "care/undo_learned": .own
         // v0.3.8: anyone may run a load (members see only their own garments in it).
-        case "load/start", "load/done", "load/cancel", "load/pause": .tap
+        case "load/start", "load/done", "load/cancel", "load/pause", "load/dry_set": .tap
         // v0.2.6 "purchase" policy: members match and dismiss cards assigned to them.
         case "purchases/match", "purchases/dismiss", "tryon/from_card", "purchases/new_garment": .assigned
         default: .admin
@@ -247,6 +247,8 @@ public struct Permissions: Sendable, Hashable {
     public var hasRemoteStartAdmin: Bool { has(Capability.remoteStartAdmin) }
     /// 0.3.12: the power sensor picker.
     public var hasPowerCandidates: Bool { has(Capability.powerCandidates) }
+    public var hasDrySetByHand: Bool { has(Capability.drySetByHand) }
+    public var hasCleanCounts: Bool { has(Capability.cleanCounts) }
 
     public func canConfirmCare(_ garment: Garment) -> Bool {
         hasCareSuggest && garment.v3.careToConfirm && allows(.careConfirm(garment.id), garment: garment)

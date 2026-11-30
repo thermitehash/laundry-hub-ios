@@ -119,6 +119,12 @@ extension AppModel {
         }
     }
 
+    /// 0.3.14: "Done, I set it": drying was set on the washer by hand; the
+    /// answer's load has `dry.hand_done` and the banner goes.
+    func markDrySetByHand() async {
+        if await call(.loadDrySet) != nil { showToast("Drying set") }
+    }
+
     // MARK: The washer link (0.3.8, admin)
 
     func washerDevices() async -> [WasherDevice] {

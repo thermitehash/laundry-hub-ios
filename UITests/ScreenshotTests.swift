@@ -262,6 +262,37 @@ extension ScreenshotTests {
         snap(app, "17-update-app-light")
     }
 
+    /// 1.5: dark versions of the panel's screens 5, 19 and 21, for the side-by-side
+    /// comparison (the light ones come from testDetailAndPurchases / testUntaggedGarment).
+    func testPanelScreensDark() {
+        var app = launch(dark: true)
+        waitForData(app)
+        app.tabBars.buttons["Closet"].tap()
+        let noTag = app.buttons["chip-no-tag"]
+        for _ in 0..<3 where !noTag.isHittable { app.scrollViews.firstMatch.swipeLeft() }
+        XCTAssertTrue(noTag.waitForExistence(timeout: 5))
+        noTag.tap()
+        let scarf = app.buttons["Silk scarf, Clean, Alex, no tag"]
+        XCTAssertTrue(scarf.waitForExistence(timeout: 5))
+        snap(app, "19-closet-no-tag-dark")
+        scarf.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["no-tag-badge"].firstMatch.waitForExistence(timeout: 5))
+        app.swipeUp()
+        XCTAssertTrue(app.buttons["attach-tag"].waitForExistence(timeout: 5) && app.buttons["move-tag-here"].exists)
+        snap(app, "21-untagged-tags-dark")
+        app.terminate()
+
+        // A fresh launch, as testDetailAndPurchases takes 5-detail-light.
+        app = launch(dark: true)
+        waitForData(app)
+        closetTile(app).tap()
+        let cardigan = app.buttons["Navy cardigan, Closet 1, Alex"]
+        XCTAssertTrue(cardigan.waitForExistence(timeout: 5))
+        cardigan.tap()
+        XCTAssertTrue(app.staticTexts["Navy cardigan"].firstMatch.waitForExistence(timeout: 5))
+        snap(app, "5-detail-dark")
+    }
+
     /// Item 6: a garment without a tag, Wore it with Undo, and adding one with no tag.
     func testUntaggedGarment() {
         let app = launch()

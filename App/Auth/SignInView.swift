@@ -51,17 +51,18 @@ struct SignInView: View {
                         .tint(Hub.ink)
 
                     Divider()
-                    #if DEBUG
-                    // Development only: sample data lives in memory and never in release builds.
+                    // 1.5: in every build, for App Review and anyone without a server yet.
                     Button {
                         Task { await model.startDemo() }
                     } label: {
-                        Label("Explore with sample data (debug)", systemImage: "sparkles")
+                        Label("Try the demo", systemImage: "sparkles")
                             .frame(maxWidth: .infinity, minHeight: Hub.touch)
                     }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("demo")
-                    #endif
+                    .accessibilityHint("A sample household on this iPhone. No server needed.")
+                    Text("A sample household on this iPhone, with no server needed. Nothing you do there is sent anywhere.")
+                        .font(.footnote).foregroundStyle(Hub.muted)
                     Text("Nothing leaves your phone except to your own Home Assistant. No accounts, no analytics.")
                         .font(.footnote).foregroundStyle(Hub.muted)
                 }
