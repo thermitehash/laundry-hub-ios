@@ -152,6 +152,8 @@ free numbers.
   into the tab icon because the system badge can't be moved.
 - **Side by side.** `docs/screenshots/side-by-side/` puts the panel's 390×844 screenshot (left)
   next to the app's on the iPhone 17e simulator, also 390×844 points (right), light and dark.
-- **The Clean (to put away) count** comes from the server's sensor, read over HA's REST API;
-  the list behind the tile is the garments this device can see.
+- **The Clean (to put away) count** comes from `data.clean_to_put_away` (0.3.14) while it's current, then the
+  server's sensor over HA's REST API, then the app's own count. The list behind the tile is the garments this device
+  can see.
+- **"Done, I set it"** shows on the load card only, as in the panel's home.js; the plan shows the steps without it.
 

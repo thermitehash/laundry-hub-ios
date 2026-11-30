@@ -552,8 +552,15 @@ public struct LoadDry: Codable, Sendable, Hashable {
     /// 0.3.13: drying is set on the washer by hand (`hand_text` says how).
     public var byHand: Bool?
     public var handText: String?
+    /// 0.3.14: "Done, I set it" was tapped (`load/dry_set`): hide the banner.
+    public var handDone: Bool?
 
-    enum CodingKeys: String, CodingKey { case heat, dryness, minutes, label, reason, byHand = "by_hand", handText = "hand_text" }
+    enum CodingKeys: String, CodingKey {
+        case heat, dryness, minutes, label, reason, byHand = "by_hand", handText = "hand_text", handDone = "hand_done"
+    }
+
+    /// The by-hand banner shows until someone says they set it.
+    public var needsHandSetting: Bool { byHand == true && handDone != true && !(handText ?? "").isEmpty }
 
     public init(heat: String? = nil, dryness: String? = nil, minutes: Int? = nil, label: String? = nil, reason: String? = nil,
                 byHand: Bool? = nil, handText: String? = nil) {
@@ -1261,6 +1268,26 @@ public struct WasherDetect: Codable, Sendable, Hashable {
 }
 
 // MARK: - Clean, not put away (0.3.9 `clean_to_put_away`)
+
+/// v0.3.14 `data.clean_to_put_away`: `{total, by_person: {person: count}}`.
+/// A member's `total` is already only their own count.
+public struct CleanCounts: Codable, Sendable, Hashable {
+    public var total: Int
+    public var byPerson: [String: Int]
+
+    enum CodingKeys: String, CodingKey { case total, byPerson = "by_person" }
+
+    public init(total: Int, byPerson: [String: Int] = [:]) {
+        self.total = total
+        self.byPerson = byPerson
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        total = try c.decode(Int.self, forKey: .total)
+        byPerson = (try? c.decodeIfPresent([String: Int].self, forKey: .byPerson)) ?? [:]
+    }
+}
 
 /// `GET /api/states/sensor.laundry_hub_clean_to_put_away`: the count, with
 /// attributes `garments` (names, capped), `by_person` and `truncated`.

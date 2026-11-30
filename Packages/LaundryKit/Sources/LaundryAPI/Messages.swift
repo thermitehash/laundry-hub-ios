@@ -65,6 +65,10 @@ public enum Capability {
     public static let remoteStartAdmin = "remote_start_admin"
     /// v0.3.12: `washer/power_candidates` (the power sensor picker).
     public static let powerCandidates = "power_candidates"
+    /// v0.3.14: "Done, I set it" on the drying-by-hand banner (`load/dry_set`).
+    public static let drySetByHand = "dry_set_by_hand"
+    /// v0.3.14: `data.clean_to_put_away {total, by_person}`.
+    public static let cleanCounts = "clean_counts"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -79,6 +83,7 @@ public enum Capability {
         case assignUnowned: "0.3.10"
         case calibrateDrying, careUndo, remoteStartAdmin: "0.3.11"
         case powerCandidates: "0.3.12"
+        case drySetByHand, cleanCounts: "0.3.14"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"
@@ -228,6 +233,8 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     public var me: String?
     /// v0.3.9: active garments without an owner (they get no stats sensors).
     public var unownedGarments: Int?
+    /// v0.3.14: the Clean (to put away) count (members: only their own).
+    public var cleanCounts: CleanCounts?
 
     public init(
         stations: [String] = Station.all, lastUnknown: JSONValue? = nil, missingAfterDays: Int = 14,
@@ -253,6 +260,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         case entryID = "entry_id", version, stationHealth = "station_health", owners, wardrobe, taxonomy
         case purchases, persons, role, link, suggestions, stats, tryons, drafts, weather
         case careRules = "care_rules", washer, load, me, unownedGarments = "unowned_garments"
+        case cleanCounts = "clean_to_put_away"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -280,6 +288,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         load = c.optional(.load)
         me = c.optional(.me)
         unownedGarments = c.optional(.unownedGarments)
+        cleanCounts = c.optional(.cleanCounts)
     }
 
     /// A per-person map where one malformed entry is skipped.

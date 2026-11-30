@@ -108,16 +108,61 @@ struct WasherGoneBanner: View {
 
 /// 0.3.13 `by_hand`: "Set drying on the washer: Low · Less dry · 60 min (this
 /// washer can't take drying settings)". Steps only: nothing implies they were applied.
+/// 0.3.14 adds "Done, I set it" on a running load (`load/dry_set`); the panel's
+/// home.js shows the same banner and button, and hides both once `hand_done`.
 struct DryByHandBanner: View {
     let text: String
+    /// Set on a load when the server has `dry_set_by_hand`; nil on a plan.
+    var onDone: (() async -> Void)?
+    @State private var busy = false
 
     var body: some View {
-        Label("\(text) (this washer can't take drying settings)", systemImage: "hand.point.up.left")
-            .font(.footnote)
-            .padding(8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Hub.warnTint, in: RoundedRectangle(cornerRadius: 8))
-            .accessibilityIdentifier("dry-by-hand")
+        // The panel's home.js: the steps and the button in one row, wrapping when there's no room.
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 10) {
+                steps
+                doneButton
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                steps
+                doneButton
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Hub.warnTint, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("dry-by-hand")
+    }
+
+    private var steps: some View {
+        Label {
+            Text("\(text) (this washer can't take drying settings)")
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("dry-by-hand-text")
+        } icon: {
+            Image(systemName: "hand.point.up.left")
+        }
+        .font(.footnote)
+        .frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var doneButton: some View {
+        if let onDone {
+            Button {
+                busy = true
+                Task {
+                    await onDone()
+                    busy = false
+                }
+            } label: {
+                Text("Done, I set it").font(.footnote.weight(.semibold)).fixedSize()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(busy)
+            .accessibilityIdentifier("dry-set-done")
+        }
     }
 }
 
@@ -182,8 +227,11 @@ struct LoadCard: View {
                 }
                 if load.machineTotal > 0 {
                     Text(load.machineText).font(.subheadline)
-                    if load.dry.byHand == true, let hand = load.dry.handText, !hand.isEmpty {
-                        DryByHandBanner(text: hand)
+                    if load.dry.needsHandSetting, let hand = load.dry.handText {
+                        DryByHandBanner(text: hand, onDone: model.store.permissions.hasDrySetByHand && load.phase != "done"
+                                        ? { await model.markDrySetByHand() } : nil)
+                    } else if load.dry.byHand == true {
+                        EmptyView()  // 0.3.14 `hand_done`: someone said they set it
                     } else if load.dry.byHand == nil, load.combo, washer?.dryIsInstruction == true, let label = load.dry.label {
                         Text("Set the dryer by hand: \(label)").font(.footnote).foregroundStyle(Hub.muted)
                     }

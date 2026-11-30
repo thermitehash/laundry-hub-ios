@@ -94,6 +94,7 @@ public enum Compatibility {
         "no_link", "import_nothing", "garment_required", "wardrobe_disabled",
         // v0.3.7–v0.3.9
         "load_running", "empty_bin", "no_load", "cant_pause", "owner_needed",
+        "nothing_to_set", "invalid_role_entity", "remote_start_admin",
     ]
 }
 

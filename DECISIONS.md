@@ -452,3 +452,70 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
 124. **Side-by-side screenshots.** The panel's 390×844 mobile screenshots (tag v0.3.13) are copied to
      `docs/screenshots/panel-mobile/`; the app's are taken on the iPhone 17e simulator (390×844 points) and placed next
      to each in `docs/screenshots/side-by-side/<name>-<light|dark>.png` (panel left, app right).
+
+## 1.5: server v0.3.14 and distribution prep
+
+125. **Built against tag v0.3.14 (04e8b4c)**, read from `docs/app-api.md` and the source at the tag. The new
+     capabilities are `dry_set_by_hand` and `clean_counts`. The resume and roles changes have no capability, and the
+     app needed none: it already showed Resume only on `can_resume`, and the new error codes
+     (`nothing_to_set`, `invalid_role_entity`, `remote_start_admin`) are now known.
+126. **"Done, I set it"** (`load/dry_set`, tap policy, so members too): a button on the by-hand banner of a running
+     load, only with `dry_set_by_hand`. The answer's `dry.hand_done` hides the banner. The plan keeps the steps
+     without a button, like the panel.
+127. **Clean count source order:** `data.clean_to_put_away`, then the sensor, then local.
+     - `changes` doesn't carry the field, and re-reading `data` on every garment move would be wasteful.
+     - So the store remembers which clean garments it saw at the last full read and uses the server's `total` only
+       while that set is unchanged.
+     - After that it falls back to the 0.3.9 sensor (still refreshed as before), then the app's own count.
+     - A member's `total` is already only their own.
+128. **Side-by-side screenshots:**
+     - Dark app shots for panel screens 5, 19 and 21 (`testPanelScreensDark`).
+     - The panel set is refreshed from tag v0.3.14 (40 images). It adds 34-find-washer, 35-washer-roles and
+       36-dry-by-hand. The app already used 34–39 for other screens, so its matching shots are 39-find-washer,
+       40-washer-roles and 41-dry-by-hand, mapped in `scripts/side_by_side.swift`.
+     - Every panel screen now has a side-by-side in light and dark.
+     - The by-hand banner follows the panel: the steps and "Done, I set it" sit in one row, and wrap when there's
+       no room.
+129. **Privacy audit** (docs/privacy-audit.md):
+     - The app contacts only the user's Home Assistant.
+     - No third-party SDKs; only Apple frameworks.
+     - Notifications are local only.
+     - The OAuth client page on GitHub Pages is fetched by HA, not by the app.
+130. **Privacy manifest kept, re-checked:** UserDefaults (`CA92.1`, `1C8F.1`) and file timestamps (`C617.1`: the
+     photo-cache LRU and the diagnostics log size) are the only required-reason APIs. No boot time, disk space or
+     keyboards.
+131. **Permission strings in plain words, matching PRIVACY.md.**
+     - Each permission is asked for when first needed: NFC at the first scan, camera when chosen, notifications at
+       the first one, local network on the sign-in screen.
+     - The photo picker needs no permission. A photo-library string is added anyway, in case a future feature reads
+       the library directly.
+132. **Settings → About:** the app version and build, the server version, and links to Privacy
+     (ha-laundry-hub `PRIVACY.md`) and Support (ha-laundry-hub Issues, the contact PRIVACY.md gives). The URLs live
+     in Info.plist (`LHPrivacyURL`, `LHSupportURL`).
+133. **Try the demo in release builds.**
+     - App Review can't sign in to a self-hosted server, so the sample household is on the first screen in every
+       build.
+     - It runs on the in-process fake server (FakeHA, already linked). Nothing goes over the network.
+     - The account is never saved. While it runs, the widgets, notifications and background refresh are skipped.
+     - Leave the demo, or the next launch, wipes its cache.
+     - The UI-test scenario arguments (`-demoV3`, `-demoAPIVersion`, …) stay DEBUG-only.
+134. **Keychain on reinstall:** iOS keeps Keychain items after the app is deleted. The first launch of a fresh
+     install now removes the saved account.
+     - Fresh install means: no `installedBuild` marker in UserDefaults, and no Diagnostics folder from an earlier
+       launch.
+     - A 1.4 upgrade has the folder, so it stays signed in.
+     - Sign out already revoked the token on HA and removed it.
+135. **External testing:** a public TestFlight group, 1.5 (7) submitted for Beta App Review. Field values are in
+     docs/app-store.md (privacy label: Data Not Collected; export compliance: exempt TLS only, already declared with
+     `ITSAppUsesNonExemptEncryption = false`).
+136. **Minimum server per build** (README "Compatibility"): every build needs Laundry Hub 0.2.3 (API 1, `changes`,
+     `if_rev`); newer features are capability-gated. The table lists, per build, the version that turns everything on.
+137. **A UI test failure found a real layout bug.** `testFitAnswerShowsTheFollowUp` failed once on the iPhone 18 Pro.
+     - The failure's view hierarchy showed only the last fit button. The five buttons were in a `LazyVGrid`, which
+       builds only the rows on screen. A swipe moved the first row past the top before it was ever built, so
+       "Snug" never existed. VoiceOver users could miss buttons the same way.
+     - Now a plain `Grid`: one row of five when they fit, otherwise 3 + 2, all the same width. Passed 3 of 3 on the
+       iPhone 18 Pro afterwards.
+     - Also: `scripts/export_screenshots.sh` now exports only the tests' own `<number>-<name>` screenshots. XCTest's
+       failure attachments (UI snapshots, hierarchies, screen recordings) had been landing in docs/screenshots,
+       and eight had been committed since 1.3; they're removed.

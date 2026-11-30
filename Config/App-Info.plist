@@ -10,6 +10,11 @@
 	<string>itms-beta://beta.itunes.apple.com/v1/app/6840253360</string>
 	<key>LHUpdateFallbackURL</key>
 	<string>https://testflight.apple.com/</string>
+	<!-- Settings → About. The privacy policy covers the integration and this app. -->
+	<key>LHPrivacyURL</key>
+	<string>https://github.com/thermitehash/ha-laundry-hub/blob/main/PRIVACY.md</string>
+	<key>LHSupportURL</key>
+	<string>https://github.com/thermitehash/ha-laundry-hub/issues</string>
 	<key>LHAppGroup</key>
 	<string>group.$(LH_BUNDLE_ID)</string>
 	<key>LHKeychainGroup</key>

@@ -64,7 +64,11 @@ extension FakeHAServer {
             && !washer.statusOnly && washer.fallback == nil && washerRemoteControl
     }
     var canPauseWasher: Bool { washerControllable && washer.status?.running == true && !washerPaused }
-    var canResumeWasher: Bool { washerControllable && washerPaused }
+    /// 0.3.14: resuming is a remote start, so only while remote start is allowed.
+    var canResumeWasher: Bool { washerControllable && washerPaused && (!atLeast("0.3.14") || remoteStartOn) }
+    var remoteStartOn: Bool {
+        washer.remoteStart && washer.mode == "device" && !washer.statusOnly && washer.fallback == nil
+    }
 
     /// laundry.py `_candidates`: other washers and power sensors (never the old one).
     var redetectView: WasherRedetect {
@@ -586,6 +590,7 @@ extension FakeHAServer {
         guard var load, user.role == .member else { return load }
         load.machineCount = load.machine.count
         load.takeOutCount = load.takeOut.count
+        if atLeast("0.3.14") { load.canResume = false }  // resuming is a remote start: admins only
         load.machine = load.machine.filter { $0.owner == user.owner }
         load.takeOut = load.takeOut.filter { $0.owner == user.owner }
         load.takeOutText = nil
@@ -707,10 +712,23 @@ extension FakeHAServer {
             loadRecord = nil
             broadcastChanged()
             return ["load": .null]
+        case "load/dry_set":
+            // v0.3.14: "Done, I set it" for drying set on the washer by hand.
+            try requireCapability(Capability.drySetByHand)
+            guard var record = loadRecord, record.dry.byHand == true else {
+                throw Failure(code: "nothing_to_set", message: "This load has no drying to set by hand")
+            }
+            record.dry.handDone = true
+            loadRecord = record
+            broadcastChanged()
+            return ["load": try JSONValue.from(memberLoad(loadView(record), user))]
         case "load/pause":
             // v0.3.9: the washer's own operating option (pause / run). Tap policy.
             try requireCapability(Capability.washerPause)
             let resume = p["resume"]?.boolValue ?? false
+            if resume, atLeast("0.3.14"), user.role == .member {
+                throw Failure(code: "remote_start_admin", message: "Only an admin can start the washer remotely")
+            }
             guard resume ? canResumeWasher : canPauseWasher else {
                 throw Failure(code: "cant_pause", message: !washerControllable ? "The washer isn't linked with remote control on"
                               : resume ? "The washer isn't paused" : "The washer isn't running")
@@ -827,7 +845,9 @@ extension FakeHAServer {
             w.powerDryWatts = w.powerDryWatts ?? 700
         }
         if capabilities.contains(Capability.powerCandidates), w.mode == "power" { w.powerCandidates = powerMeters }
-        if atLeast("0.3.13"), w.deviceID != nil { w.rolesSummary = Self.rolesSummary(w.roles) }
+        if atLeast("0.3.13"), w.deviceID != nil {
+            w.rolesSummary = Self.rolesSummary(w.roles, countsCalculated: atLeast("0.3.14"))
+        }
         if capabilities.contains(Capability.washerFallback), w.fallback != nil {
             w.offlineText = WasherConfig.offlineFallbackText
             w.redetect = redetectView
@@ -848,7 +868,8 @@ extension FakeHAServer {
         var w = washerView
         if user.role == .member {
             w = WasherConfig(mode: w.mode, profileName: w.profileName, combo: w.combo, status: w.status,
-                             canPause: w.canPause, canResume: w.canResume, offlineText: w.offlineText,
+                             canPause: w.canPause, canResume: atLeast("0.3.14") ? false : w.canResume,
+                             offlineText: w.offlineText,
                              remoteStartAllowed: w.remoteStartAllowed == nil ? nil : false)
         }
         meta.washer = w
@@ -861,7 +882,7 @@ extension FakeHAServer {
     }
 
     /// laundry.py `roles_summary` (0.3.13); Time remaining is calculated from Completion time.
-    static func rolesSummary(_ roles: [String: String?]) -> RolesSummary {
+    static func rolesSummary(_ roles: [String: String?], countsCalculated: Bool = false) -> RolesSummary {
         let filled = WasherConfig.roleOrder.filter { WasherConfig.entity(roles, $0) != nil }
         let label = { (r: String) in WasherConfig.defaultRoleLabels[r] ?? r }
         var derived: [RolesSummary.Derived] = []
@@ -872,7 +893,11 @@ extension FakeHAServer {
         let derivedRoles = Set(derived.map(\.role))
         let missing = WasherConfig.roleOrder.filter { WasherConfig.entity(roles, $0) == nil && !derivedRoles.contains($0) }.map(label)
         let total = WasherConfig.roleOrder.count
-        let text = "\(filled.count) of \(total) roles filled" + (filled.count < total ? " · \(total - filled.count) not available on this washer" : "")
+        // 0.3.14 counts calculated roles apart: "14 of 19 roles filled · 1 calculated · 4 not available".
+        let text = countsCalculated
+            ? "\(filled.count) of \(total) roles filled" + (derived.isEmpty ? "" : " · \(derived.count) calculated")
+                + (missing.isEmpty ? "" : " · \(missing.count) not available")
+            : "\(filled.count) of \(total) roles filled" + (filled.count < total ? " · \(total - filled.count) not available on this washer" : "")
         return RolesSummary(rolesText: text, rolesFilled: filled.count, rolesTotal: total, rolesMissing: missing, rolesDerived: derived)
     }
 
@@ -881,6 +906,20 @@ extension FakeHAServer {
         guard isV039 else { return }
         meta.me = user.owner
         meta.unownedGarments = garments.values.filter { $0.owner == nil && $0.isActive && !$0.isDraft }.count
+        // v0.3.14 `data.clean_to_put_away`: hub.clean_counts(); members get only their own.
+        if capabilities.contains(Capability.cleanCounts) {
+            let clean = garments.values.filter {
+                $0.isActive && !$0.isDraft && $0.state == GarmentState.putAway.rawValue && $0.location == Station.laundry
+            }
+            var people: [String: Int] = [:]
+            for g in clean { if let owner = g.owner { people[owner, default: 0] += 1 } }
+            if user.role == .member {
+                let mine = user.owner.flatMap { people[$0] } ?? 0
+                meta.cleanCounts = CleanCounts(total: mine, byPerson: mine > 0 && user.owner != nil ? [user.owner!: mine] : [:])
+            } else {
+                meta.cleanCounts = CleanCounts(total: clean.count, byPerson: people)
+            }
+        }
     }
 }
 

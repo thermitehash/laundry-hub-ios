@@ -36,10 +36,15 @@ func label(_ text: String, at point: CGPoint, in context: CGContext, dark: Bool)
 try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
 let names = (try FileManager.default.contentsOfDirectory(atPath: panelDir)).filter { $0.hasSuffix(".png") }.sorted()
 var written = 0, missing: [String] = []
+/// Panel screens whose app screenshot has another number (the app's 34–38 were taken before the panel's 34–36).
+let appNames = ["34-find-washer": "39-find-washer", "35-washer-roles": "40-washer-roles", "36-dry-by-hand": "41-dry-by-hand"]
 for file in names {
     let name = String(file.dropLast(4))
     guard let panel = load("\(panelDir)/\(file)") else { continue }
-    guard let app = load("\(appDir)/\(name)-\(suffix).png") else { missing.append(name); continue }
+    let theme = name.hasSuffix("-dark") ? "-dark" : "-light"
+    let base = String(name.dropLast(theme.count))
+    let appName = (appNames[base] ?? base) + theme
+    guard let app = load("\(appDir)/\(appName)-\(suffix).png") else { missing.append(name); continue }
     let dark = name.hasSuffix("-dark")
     let width = pad * 2 + size.width * 2 + gap, height = pad * 2 + header + size.height
     guard let context = CGContext(data: nil, width: Int(width), height: Int(height), bitsPerComponent: 8, bytesPerRow: 0,

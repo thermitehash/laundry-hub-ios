@@ -30,8 +30,14 @@ struct SettingsView: View {
                 LabeledContent("Laundry Hub", value: info.map { "\($0.integrationVersion) · API \($0.apiVersion)" } ?? "—")
                 Button("Open Laundry Hub options in Home Assistant") { openOptions() }
                     .disabled(model.isDemo)
-                Button("Sign out", role: .destructive) { confirmSignOut = true }
-                    .accessibilityIdentifier("signout")
+                if model.isDemo {
+                    // Nothing of the person's to lose: the demo's data is sample data.
+                    Button("Leave the demo", role: .destructive) { Task { await model.signOut() } }
+                        .accessibilityIdentifier("signout")
+                } else {
+                    Button("Sign out", role: .destructive) { confirmSignOut = true }
+                        .accessibilityIdentifier("signout")
+                }
             }
 
             Section {
@@ -167,6 +173,7 @@ struct SettingsView: View {
             } header: { Text("Features from Home Assistant") } footer: {
                 Text("Features appear when your Laundry Hub has them. Update it in Home Assistant → Settings → Marketplace (HACS).")
             }
+            AboutSection()
             Section {
                 Text("Bins, dry types, stations and purchase emails are set up in Home Assistant. On-device data (cache and photos) is deleted when you sign out.")
                     .font(.footnote).foregroundStyle(Hub.muted)
@@ -271,5 +278,37 @@ struct UsingBadge: View {
             .padding(.horizontal, 10).padding(.vertical, 3)
             .foregroundStyle(tint)
             .background(tint.opacity(0.15), in: Capsule())
+    }
+}
+
+/// Settings → About (1.5): this build, the server it's talking to, and where
+/// the privacy policy and support live (both on the integration's repo).
+struct AboutSection: View {
+    @Environment(AppModel.self) private var model
+
+    private var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] as? String ?? "?") (\(info?["CFBundleVersion"] as? String ?? "?"))"
+    }
+
+    private func link(_ key: String) -> URL? {
+        (Bundle.main.infoDictionary?[key] as? String).flatMap(URL.init(string:))
+    }
+
+    var body: some View {
+        Section("About") {
+            LabeledContent("App version", value: appVersion)
+                .accessibilityIdentifier("about-app-version")
+            LabeledContent("Server version", value: model.store.apiInfo.map { "Laundry Hub \($0.integrationVersion)" } ?? "Not connected")
+                .accessibilityIdentifier("about-server-version")
+            if let privacy = link("LHPrivacyURL") {
+                Link(destination: privacy) { Label("Privacy policy", systemImage: "hand.raised") }
+                    .accessibilityIdentifier("about-privacy")
+            }
+            if let support = link("LHSupportURL") {
+                Link(destination: support) { Label("Support", systemImage: "questionmark.bubble") }
+                    .accessibilityIdentifier("about-support")
+            }
+        }
     }
 }

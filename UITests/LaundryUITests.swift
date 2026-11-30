@@ -139,6 +139,25 @@ final class LaundryUITests: XCTestCase {
         XCTAssertTrue(element(app, "washer-best").waitForExistence(timeout: 10))
         snap(app, "39-find-washer-\(suffix)")
         app.terminate()
+
+        // 40: The roles, expanded (the panel's 35-washer-roles).
+        app = launch(["washer"], dark: dark)
+        app.tabBars.buttons["Settings"].tap()
+        reveal(app, element(app, "washer-settings")).tap()
+        XCTAssertTrue(element(app, "washer-view").waitForExistence(timeout: 5))
+        reveal(app, app.buttons["washer-roles"]).tap()
+        let role = reveal(app, element(app, "washer-role-machine_state"))
+        settle(app, role)
+        snap(app, "40-washer-roles-\(suffix)")
+        app.terminate()
+
+        // 41: The load on Home with drying set by hand and "Done, I set it" (the panel's 36-dry-by-hand).
+        app = launch(["washerRunning"], dark: dark)
+        let hand = reveal(app, element(app, "dry-by-hand-text"))
+        XCTAssertTrue(app.buttons["dry-set-done"].exists)
+        settle(app, hand)
+        snap(app, "41-dry-by-hand-\(suffix)")
+        app.terminate()
     }
 
     func testLaundryScreensLight() { screens("light", dark: false) }
@@ -232,8 +251,52 @@ final class LaundryUITests: XCTestCase {
         reveal(app, element(app, "load-card"))
         XCTAssertTrue(element(app, "load-applied").label.contains("started remotely"), element(app, "load-applied").label)
         // 0.3.13: drying set by hand on a washer-dryer without dryer entities.
-        let hand = reveal(app, element(app, "dry-by-hand"))
+        let hand = reveal(app, element(app, "dry-by-hand-text"))
         XCTAssertTrue(hand.label.contains("Set drying on the washer: Low"), hand.label)
+        // 0.3.14: "Done, I set it" (load/dry_set) hides the banner for this load.
+        let done = reveal(app, app.buttons["dry-set-done"])
+        done.tap()
+        XCTAssertTrue(app.staticTexts["Drying set"].waitForExistence(timeout: 5) || !element(app, "dry-by-hand-text").exists)
+        let banner = element(app, "dry-by-hand-text")
+        let deadline = Date().addingTimeInterval(10)
+        while banner.exists, Date() < deadline { usleep(200_000) }
+        XCTAssertFalse(banner.exists, "the banner goes once hand_done")
+        XCTAssertFalse(app.buttons["dry-set-done"].exists)
+    }
+
+    func testOlderServerHasNoDoneISetIt() {
+        let app = launch(["washer", "load", "v0313"])
+        openWashBin(app)
+        reveal(app, app.buttons["load-start"]).tap()
+        dialogButton(app, "Start the washer too").tap()
+        reveal(app, element(app, "dry-by-hand-text"))
+        XCTAssertFalse(app.buttons["dry-set-done"].exists, "0.3.13 has no load/dry_set")
+    }
+
+    /// 1.5: App Review and anyone without a server start from the first screen.
+    func testTryTheDemoFromTheFirstScreen() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-resetData", "-resetKeychain", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let demo = app.buttons["demo"]
+        XCTAssertTrue(demo.waitForExistence(timeout: 15), "signed out: the sign-in screen offers the demo")
+        XCTAssertTrue(demo.label.contains("Try the demo"))
+        demo.tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["home-summary"].waitForExistence(timeout: 15))
+        app.tabBars.buttons["Settings"].tap()
+        let version = reveal(app, element(app, "about-app-version"))
+        XCTAssertTrue(version.label.contains("1."), version.label)
+        XCTAssertTrue(element(app, "about-server-version").label.contains("Laundry Hub 0.3.14"), element(app, "about-server-version").label)
+        XCTAssertTrue(reveal(app, element(app, "about-privacy")).exists && element(app, "about-support").exists)
+        // Leaving the demo goes back to sign-in, and nothing is kept.
+        for _ in 0..<12 where !app.buttons["signout"].isHittable { app.swipeDown() }
+        app.buttons["signout"].tap()
+        XCTAssertTrue(app.buttons["signin"].waitForExistence(timeout: 10))
+        app.terminate()
+        app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        XCTAssertTrue(app.buttons["demo"].waitForExistence(timeout: 15), "the demo account was never saved")
     }
 
     func testStartLoadOnlyDoesNotStartTheMachine() {

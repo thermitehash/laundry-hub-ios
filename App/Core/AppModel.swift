@@ -1,6 +1,4 @@
-#if DEBUG
 import FakeHA
-#endif
 import Foundation
 import HAClient
 import Network
@@ -29,20 +27,25 @@ final class AppModel {
     let settings = AppSettings()
     let scanner = ScanController()
     let notifications = NotificationsController()
-    #if DEBUG
-    /// Sample data for UI tests and development (`-demo`): an in-process fake
-    /// Home Assistant and a memory-only cache. Never in release builds, never
-    /// in the device store or the App Group.
+    /// The demo's in-process fake Home Assistant ("Try the demo", or `-demo`
+    /// in UI tests). 1.5: in release builds too, for App Review and anyone
+    /// without a server. Its account is never saved, and its cache is wiped
+    /// when the demo ends or the app next launches.
     private(set) var demoServer: FakeHAServer?
-    #endif
     /// Launched with `-demo` (DEBUG only): nothing touches disk or the widgets.
     let isSampleProcess: Bool
+    /// First launch after an install (no marker, nothing left from an earlier
+    /// launch): Keychain items survive app deletion, so the old token goes.
+    @ObservationIgnored private let isFreshInstall: Bool
+    @ObservationIgnored private static let installMarker = "installedBuild"
 
     @ObservationIgnored private let keychain = KeychainStore(service: "LaundryHub", accessGroup: SharedConfig.keychainGroup)
     @ObservationIgnored private static let accountKey = "account"
     @ObservationIgnored private let arguments = ProcessInfo.processInfo.arguments
 
     var isDemo: Bool { account?.isDemo == true }
+    /// Sample data on screen: nothing reaches the widgets, notifications or background refresh.
+    var isDemoSession: Bool { isSampleProcess || isDemo }
     var permissions: Permissions { store.permissions }
 
     /// The one source for every Server row in Settings: both saved addresses and
@@ -63,6 +66,11 @@ final class AppModel {
         #else
         isSampleProcess = false
         #endif
+        // Checked before anything below creates the Diagnostics folder. A 1.4
+        // upgrade has no marker yet but does have that folder, so it keeps its sign-in.
+        isFreshInstall = UserDefaults.standard.string(forKey: Self.installMarker) == nil
+            && !FileManager.default.fileExists(atPath: Self.privateDirectoryURL("Diagnostics").path())
+        UserDefaults.standard.set(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?", forKey: Self.installMarker)
         Diagnostics.shared.configure(directory: Self.privateDirectory("Diagnostics"))
         LaundryStore.log = { diag("cache", $0) }
         let info = Bundle.main.infoDictionary
@@ -85,11 +93,11 @@ final class AppModel {
         outboxPhotos = OutboxPhotoStore(directory: Self.directory("Outbox"))
         let outboxPhotos = outboxPhotos
         store.photoURLForOutboxFile = { outboxPhotos.url($0) }
-        let sample = isSampleProcess
         let demoNotifications = ProcessInfo.processInfo.arguments.contains("-demoNotifications")
         store.onChange = { store in
-            if !sample || demoNotifications { AppModel.shared.notifications.replanSoon() }
-            guard !sample else { return }  // sample data never reaches the widgets
+            let demo = AppModel.shared.isDemoSession
+            if !demo || demoNotifications { AppModel.shared.notifications.replanSoon() }
+            guard !demo else { return }  // sample data never reaches the widgets
             WidgetSummary.make(from: store).save(appGroup: SharedConfig.appGroup)
             AppModel.shared.updateIconBadge()
         }
@@ -131,8 +139,12 @@ final class AppModel {
     }
 
     /// App-private (not shared with the widget): diagnostics.
+    static func privateDirectoryURL(_ name: String) -> URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: name)
+    }
+
     static func privateDirectory(_ name: String) -> URL {
-        let url = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: name)
+        let url = privateDirectoryURL(name)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
@@ -151,6 +163,14 @@ final class AppModel {
         guard phase == .launching else { return }
         if arguments.contains("-resetData") { await wipeLocalData() }
         #if DEBUG
+        if arguments.contains("-resetKeychain") { keychain.remove(Self.accountKey) }  // UI tests: start signed out
+        #endif
+        if isFreshInstall {
+            // Reinstalled: a token left in the Keychain by the deleted copy must not sign this one in.
+            keychain.remove(Self.accountKey)
+            diag("auth", "fresh install: cleared any Keychain sign-in left from before")
+        }
+        #if DEBUG
         if isSampleProcess {
             await startDemo(member: arguments.contains("-member"))
             return
@@ -159,6 +179,8 @@ final class AppModel {
         if let saved = keychain.codable(Account.self, Self.accountKey) {
             await start(saved)
         } else {
+            // Nothing signed in: anything cached is left from a demo (sign-out wipes too).
+            if store.hasData { await wipeLocalData() }
             phase = .signedOut
         }
     }
@@ -185,9 +207,33 @@ final class AppModel {
         await activate(account, engine: engine)
     }
 
-    #if DEBUG
+    /// "Try the demo" (and `-demo` in UI tests): a sample household on an
+    /// in-process fake Home Assistant. Nothing goes over the network.
     func startDemo(member: Bool = false) async {
+        if !isSampleProcess { await wipeLocalData() }
         let server = await DemoData.server(admin: !member)
+        #if DEBUG
+        await applyDemoArguments(to: server)
+        #endif
+        demoServer = server
+        // A home address and a remote one, like a real install. `-demoNetwork remote`
+        // simulates cellular (home doesn't answer); the default is home Wi-Fi.
+        let account = Account(server: ServerConfig(internalURL: URL(string: "http://homeassistant.local:8123"),
+                                                   externalURL: URL(string: "https://example.ui.nabu.casa"), name: "Demo home"),
+                              credentials: member ? .longLived("member-token") : .demo)
+        let atHome = argument("-demoNetwork") != "remote"
+        let selector = EndpointSelector(probe: { base, _ in base.host() == "homeassistant.local" ? atHome : true })
+        // Demo accounts aren't saved: the demo always starts fresh.
+        let engine = makeEngine(for: account, transport: FakeWebSocket.factory(server, latency: .milliseconds(15)),
+                                http: FakeHTTP(server: server), demo: true, selector: selector)
+        diag("lifecycle", "demo started")
+        await activate(account, engine: engine)
+    }
+
+    #if DEBUG
+    /// UI-test scenarios, only for `-demo` launches.
+    private func applyDemoArguments(to server: FakeHAServer) async {
+        guard isSampleProcess else { return }
         // UI tests: `-demoAPIVersion 2` (app too old), `-demoServerTooOld`.
         if let index = arguments.firstIndex(of: "-demoAPIVersion"), arguments.indices.contains(index + 1),
            let version = Int(arguments[index + 1]) {
@@ -203,18 +249,6 @@ final class AppModel {
             await server.setIntegrationVersion("0.2.8")
             await server.setCapabilities(DemoData.capabilities.filter { Capability.minimumVersion($0).map { !$0.hasPrefix("0.3") } ?? true })
         }
-        demoServer = server
-        // A home address and a remote one, like a real install. `-demoNetwork remote`
-        // simulates cellular (home doesn't answer); the default is home Wi-Fi.
-        let account = Account(server: ServerConfig(internalURL: URL(string: "http://homeassistant.local:8123"),
-                                                   externalURL: URL(string: "https://example.ui.nabu.casa"), name: "Demo home"),
-                              credentials: member ? .longLived("member-token") : .demo)
-        let atHome = argument("-demoNetwork") != "remote"
-        let selector = EndpointSelector(probe: { base, _ in base.host() == "homeassistant.local" ? atHome : true })
-        // Demo accounts aren't saved: the demo always starts fresh.
-        let engine = makeEngine(for: account, transport: FakeWebSocket.factory(server, latency: .milliseconds(15)),
-                                http: FakeHTTP(server: server), demo: true, selector: selector)
-        await activate(account, engine: engine)
     }
     #endif
 
@@ -261,7 +295,7 @@ final class AppModel {
         engine.onCareAnswer = { [weak self] garment, eventID in self?.announceCareAnswer(garment, eventID: eventID) }
         engine.start()
         phase = .signedIn
-        BackgroundRefresh.schedule()
+        if !account.isDemo { BackgroundRefresh.schedule() }
         scanner.checkPendingRequest()
         // Screenshots and UI tests: `-open laundryhub://garment/g1`.
         if let index = arguments.firstIndex(of: "-open"), arguments.indices.contains(index + 1),
@@ -280,9 +314,7 @@ final class AppModel {
         engine?.stop()
         engine = nil
         account = nil
-        #if DEBUG
         demoServer = nil
-        #endif
         keychain.remove(Self.accountKey)
         notifications.clear()
         diag("auth", "signed out")
@@ -296,6 +328,7 @@ final class AppModel {
         await clearPhotos()
         photos = nil
         if !isSampleProcess { WidgetSummary.signedOut.save(appGroup: SharedConfig.appGroup) }
+        updateIconBadge()
     }
 
     /// Thumbnails and queued photo files belong to the account whose cache was wiped.

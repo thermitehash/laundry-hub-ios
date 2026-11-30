@@ -12,6 +12,24 @@ struct FitCard: View {
     static let tightness: [(Int, String)] = [(-2, "Tight"), (-1, "Snug"), (0, "Just right"), (1, "Loose"), (2, "Baggy")]
     static let lengths: [(Int, String)] = [(-2, "Short"), (-1, "A bit short"), (0, "Just right"), (1, "A bit long"), (2, "Long")]
 
+    /// The tightness buttons in rows of `perRow`, all the same width (at least 76 pt).
+    private func tightnessRows(perRow: Int) -> some View {
+        let rows = stride(from: 0, to: Self.tightness.count, by: perRow).map { Array(Self.tightness[$0..<min($0 + perRow, Self.tightness.count)]) }
+        return Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 8) {
+            ForEach(rows.indices, id: \.self) { index in
+                GridRow {
+                    ForEach(rows[index], id: \.0) { value, label in
+                        Button { model.fitAnswer(garment, tightness: value) } label: {
+                            Text(label).frame(minWidth: 76, maxWidth: .infinity).multilineTextAlignment(.center)
+                        }
+                        .buttonStyle(.small)
+                        .accessibilityIdentifier("fit-\(value)")
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         if let q = garment.v3.fitQuestion, model.permissions.canAnswerFit(garment) {
             HubCard {
@@ -30,15 +48,12 @@ struct FitCard: View {
                         Text("Look & feel (1–5)").font(.subheadline).foregroundStyle(Hub.muted)
                         segmented((1...5).map { ($0, "\($0)") }, selection: $look, id: "fit-look")
                     } else {
-                        // Five equal buttons, wrapping like the panel's grid.
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 8)], spacing: 8) {
-                            ForEach(Self.tightness, id: \.0) { value, label in
-                                Button { model.fitAnswer(garment, tightness: value) } label: {
-                                    Text(label).frame(maxWidth: .infinity).multilineTextAlignment(.center)
-                                }
-                                .buttonStyle(.small)
-                                .accessibilityIdentifier("fit-\(value)")
-                            }
+                        // Five equal buttons, wrapping like the panel's grid: one row when they fit, else
+                        // 3 + 2. Not a LazyVGrid: a lazy grid only builds the rows on screen, so a half-scrolled
+                        // card had buttons that didn't exist (a flaky UI test; VoiceOver lost them too).
+                        ViewThatFits(in: .horizontal) {
+                            tightnessRows(perRow: 5)
+                            tightnessRows(perRow: 3)
                         }
                     }
                     HStack(spacing: 20) {

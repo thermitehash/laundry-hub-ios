@@ -41,6 +41,9 @@ public final class LaundryStore {
     /// The server's rev at the last check (`api_info` or `changes`), for Settings → Sync.
     public private(set) var serverRev: Int?
     public var banners: [Banner] = []
+    /// The clean-to-put-away garments at the last full `data` read (when
+    /// `data.clean_to_put_away` was current).
+    var cleanIDsAtFullRead: Set<String>?
     /// Live taps from `subscribe` (newest first), for Add and the scan sheet.
     public private(set) var liveTaps: [LiveTap] = []
     /// v0.3.9: `sensor.laundry_hub_clean_to_put_away` as last read (not cached).
@@ -247,6 +250,7 @@ public final class LaundryStore {
         serverRev = snapshot.rev
         save()
         recompute()
+        cleanIDsAtFullRead = Set(cleanToPutAway.map(\.id))
     }
 
     /// Apply a `changes` answer (records and tombstones).
@@ -330,10 +334,17 @@ public final class LaundryStore {
         garments.filter { $0.isActive && $0.state == GarmentState.putAway.rawValue && $0.location == Station.laundry }
     }
 
-    /// The "Clean (to put away)" count: the server's sensor when it has one
-    /// (0.3.9: household-wide for admins, `by_person` for a member), otherwise
-    /// counted from the garments this device has.
+    /// The "Clean (to put away)" count, best source first:
+    /// 1. 0.3.14 `data.clean_to_put_away` (members get their own total), while
+    ///    the clean garments this device sees are the ones it saw at that read;
+    ///    `changes` doesn't carry the field, so after that it falls through.
+    /// 2. The 0.3.9 sensor (household-wide for admins, `by_person` for a member).
+    /// 3. Counted from the garments this device has.
     public var cleanToPutAwayCount: Int {
+        if permissions.hasCleanCounts, let counts = meta.cleanCounts,
+           Set(cleanToPutAway.map(\.id)) == cleanIDsAtFullRead {
+            return counts.total
+        }
         guard let sensor = cleanSensor, permissions.hasCleanSensor else { return cleanToPutAway.count }
         if apiInfo?.role == .member { return apiInfo?.owner.flatMap { sensor.byPerson[$0] } ?? 0 }
         return sensor.count
