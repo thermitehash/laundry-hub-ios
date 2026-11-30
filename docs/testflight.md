@@ -76,8 +76,9 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 
 ## External testing (public link)
 
-- Group: **Public** (external), public link on. Not set up yet. 1.5 (7) is internal-only, so the first build for Beta App Review must be uploaded with plain `make testflight` (no `INTERNAL=1`).
-- Public link: _added here once Beta App Review approves the build_.
+- Group: **Public** (external), public link on, open to anyone, no tester limit. Created 2026-11-30.
+- Public link: **https://testflight.apple.com/join/FrjE89mb**. Testers can join once Beta App Review approves a build in the group.
+- 1.5 (8) submitted for Beta App Review on 2026-11-30 (status: Waiting for Review). What to Test and Test Information are filled from docs/app-store.md.
 - Heather adds the link to the ha-laundry-hub README.
 - Each later build: add it to the Public group. Builds with the same version usually skip a second full review.
 
