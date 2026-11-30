@@ -14,23 +14,52 @@ struct V0315Tests {
 
     // MARK: The mapping (flow.py)
 
-    @Test func stepsFollowFlowPy() {
-        func g(_ state: String, _ location: String? = nil, lifecycle: String = "active") -> Garment {
-            Garment(id: UUID().uuidString, uids: [], name: "x", owner: "person.alex", washBin: "darks", dryType: "hang",
-                    state: state, location: location, lifecycle: lifecycle)
+    @Test func stepsComeFromTheServerField() {
+        func g(_ state: String, _ location: String? = nil, flow: String?, toPutAway: Bool = false,
+               lifecycle: String = "active") -> Garment {
+            var garment = Garment(id: UUID().uuidString, uids: [], name: "x", owner: "person.alex", washBin: "darks",
+                                  dryType: "hang", state: state, location: location, lifecycle: lifecycle)
+            garment.v3.flow = flow
+            garment.v3.toPutAway = toPutAway
+            return garment
         }
-        #expect(g("wearing").flowStep == .standby)
-        #expect(g("in_wash", "laundry").flowStep == .bin)
-        #expect(g("drying", "laundry").flowStep == .drying)
-        #expect(g("put_away", "laundry").flowStep == .drying && g("put_away", "laundry").isToPutAway)
-        #expect(g("put_away", "closet_1").flowStep == .closet && !g("put_away", "closet_1").isToPutAway)
-        #expect(g("put_away", nil).flowStep == .closet, "put away by hand")
-        #expect(g("new").flowStep == nil, "untracked")
-        #expect(g("put_away", "closet_1", lifecycle: "donated").flowStep == nil, "archived isn't counted")
-        let counts = FlowCounts(garments: [g("wearing"), g("in_wash"), g("drying"), g("put_away", "laundry"),
-                                           g("put_away", "closet_2"), g("new"), g("put_away", "closet_1", lifecycle: "sold")])
+        // The app reads `flow`, even where flow.py's current rules would say otherwise.
+        #expect(g("wearing", flow: "closet").flowStep == .closet, "a future server mapping wins")
+        #expect(g("put_away", "laundry", flow: "drying", toPutAway: true).isToPutAway)
+        #expect(g("new", flow: "untracked").flowStep == nil)
+        #expect(g("in_wash", flow: nil).flowStep == nil, "no field (older server): no step")
+        let counts = FlowCounts(garments: [g("wearing", flow: "standby"), g("in_wash", flow: "bin"), g("drying", flow: "drying"),
+                                           g("put_away", "laundry", flow: "drying", toPutAway: true),
+                                           g("put_away", "closet_2", flow: "closet"), g("new", flow: "untracked"),
+                                           g("put_away", "closet_1", flow: nil, lifecycle: "sold")])
         #expect(counts == FlowCounts(standby: 1, bin: 1, drying: 2, dryingPutAway: 1, closet: 1, untracked: 1))
         #expect(counts[.drying] == 2, "drying includes to put away")
+    }
+
+    /// flow.py's rules survive only as the optimistic guess for offline edits.
+    @Test func predictionFollowsFlowPyForOfflineEdits() {
+        func g(_ state: String, _ location: String? = nil, lifecycle: String = "active") -> Garment {
+            Garment(id: "x", uids: [], name: "x", owner: "person.alex", washBin: "darks", dryType: "hang",
+                    state: state, location: location, lifecycle: lifecycle)
+        }
+        #expect(g("wearing").predictedFlow == "standby")
+        #expect(g("in_wash", "laundry").predictedFlow == "bin")
+        #expect(g("drying", "laundry").predictedFlow == "drying")
+        #expect(g("put_away", "laundry").predictedFlow == "drying" && g("put_away", "laundry").predictedToPutAway)
+        #expect(g("put_away", "closet_1").predictedFlow == "closet" && g("put_away", nil).predictedFlow == "closet")
+        #expect(g("new").predictedFlow == "untracked" && g("put_away", lifecycle: "donated").predictedFlow == nil)
+        // A queued tap stamps the guess; untouched garments keep the server's value.
+        var state = CatalogState()
+        var moved = g("put_away", "closet_1")
+        moved.v3.flow = "closet"
+        moved.uids = ["04AA"]
+        var other = g("in_wash", "laundry")
+        other.id = "y"
+        other.v3.flow = "standby"  // what the server said, whatever the rules think
+        state.garments = ["x": moved, "y": other]
+        LocalMutation.apply(LaundryCommand.tap(uid: "04AA", deviceName: "Test", action: "in_wash:darks"), to: &state)
+        #expect(state.garments["x"]?.v3.flow == "bin", "optimistic until the server answers")
+        #expect(state.garments["y"]?.v3.flow == "standby", "not moved: the server's value stays")
     }
 
     @Test func capabilityAndDecoding() throws {
@@ -51,20 +80,20 @@ struct V0315Tests {
         let h = try await Harness(token: "demo", server: server)
         try await h.start()
         let counts = try #require(h.store.flowCounts, "an admin linked to a person sees the flow")
-        #expect(counts == h.store.meta.flow, "counted locally = data.flow")
+        #expect(counts == h.store.meta.flow)
+        // Counting the garments' server `flow` fields gives exactly data.flow.
+        let mine = h.store.garments.filter { $0.owner == "person.alex" }
+        #expect(FlowCounts(garments: mine) == h.store.meta.flow, "garments' server fields = data.flow")
         #expect(counts.standby == 1 && counts.drying == 2 && counts.dryingPutAway == 1 && counts.bin == 2)
-        // Every garment's server `flow` matches the app's mapping.
-        for g in h.store.garments where g.isActive {
-            #expect(g.v3.flow == (g.flowStep?.rawValue ?? "untracked"), "\(g.name)")
-            #expect(g.v3.toPutAway == g.isToPutAway)
-        }
+        #expect(h.store.garments.filter(\.isActive).allSatisfy { $0.v3.flow != nil }, "every active garment carries `flow`")
         await h.stop()
         // A member: their own garments only.
         let sam = try await Harness(token: "sam-token", server: server)
         try await sam.start()
         let samCounts = try #require(sam.store.flowCounts)
-        let samGarments = await server.garments.values.filter { $0.owner == "person.sam" }
-        #expect(samCounts == FlowCounts(garments: samGarments) && samCounts == sam.store.meta.flow)
+        #expect(samCounts == sam.store.meta.flow)
+        #expect(FlowCounts(garments: sam.store.garments.filter { $0.owner == "person.sam" }) == sam.store.meta.flow)
+        #expect(sam.store.garments.allSatisfy { $0.owner == "person.sam" }, "a member only has their own")
         await sam.stop()
     }
 
@@ -97,6 +126,47 @@ struct V0315Tests {
         await h.engine.suspend()
         h.engine.applyTap(uid: cardigan.uids[0], action: TapAction(id: "put_away:closet_1"))
         #expect(h.store.flowCounts?.closet == before.closet && h.store.flowCounts?.bin == before.bin)
+        await h.stop()
+    }
+
+    @Test func aServerMappingChangeIsFollowed() async throws {
+        let server = await Self.demo()
+        let h = try await Harness(token: "demo", server: server)
+        try await h.start()
+        let before = try #require(h.store.flowCounts)
+        let cardigan = try #require(h.store.garments.first { $0.name == "Navy cardigan" })
+        #expect(cardigan.flowStep == .closet)
+        // The server starts putting this (still put away in Closet 1) on the standby pile.
+        await server.setFlowOverride(cardigan.id, "standby")
+        try await h.until("server's step") { h.store.garment(cardigan.id)?.flowStep == .standby }
+        #expect(h.store.garment(cardigan.id)?.state == GarmentState.putAway.rawValue, "state unchanged; only the mapping")
+        #expect(h.store.flowCounts?.standby == before.standby + 1 && h.store.flowCounts?.closet == before.closet - 1)
+        #expect(h.store.query.filtered(.flow(.standby, owner: "person.alex")).contains { $0.id == cardigan.id })
+        // A full read agrees.
+        try await h.engine.fullRead()
+        #expect(h.store.flowCounts == h.store.meta.flow && h.store.meta.flow?.standby == before.standby + 1)
+        await h.stop()
+    }
+
+    @Test func dataFlowIsUsedWhileCurrent() async throws {
+        let h = try await Harness(token: "demo", server: await Self.demo())
+        try await h.start()
+        let store = h.store
+        // A full read whose data.flow says something the garments don't (as a newer server might).
+        var meta = store.meta
+        meta.flow = FlowCounts(standby: 9, bin: 9, drying: 9, dryingPutAway: 1, closet: 9, untracked: 3)
+        store.replaceAll(with: Snapshot(rev: store.rev ?? 0, garments: store.garments, washBins: store.washBins,
+                                        dryTypes: store.dryTypes, unknownTags: [], meta: meta))
+        #expect(store.flowCounts == meta.flow, "data.flow while the garments haven't moved")
+        // A garment moves (a `changes` pass): data.flow is stale, so count the server fields.
+        var g = try #require(store.garments.first { $0.owner == "person.alex" && $0.flowStep == .closet })
+        g.state = GarmentState.inWash.rawValue
+        g.location = Station.laundry
+        g.v3.flow = "bin"
+        g.rev = (g.rev ?? 0) + 1
+        store.apply(Changes(rev: (store.rev ?? 0) + 1, garments: [g]))
+        let counted = FlowCounts(garments: store.garments.filter { $0.owner == "person.alex" })
+        #expect(store.flowCounts == counted && store.flowCounts?.bin != 9)
         await h.stop()
     }
 

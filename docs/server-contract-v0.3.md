@@ -1,10 +1,7 @@
 # Server contract: Laundry Hub v0.3.0–v0.3.15
 
-What the app relies on, from thermitehash/ha-laundry-hub `docs/app-api.md` and source.
-- Up to v0.3.14: read at tag 04e8b4c.
-- v0.3.15: read at commit **e10fc58** (PR #29, "v0.3.15: Progress flow at the top of Home"). When 1.6 was built
-  the commit was merged to main, but no v0.3.15 tag or release had been pushed. Re-check this if the tag lands
-  on a different commit.
+What the app relies on, from thermitehash/ha-laundry-hub `docs/app-api.md` and source at
+**v0.3.15** (tag e10fc58).
 
 Everything is additive to api_version 1; unknown fields are ignored.
 The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) implements these shapes.
@@ -199,9 +196,13 @@ What the first 1.3 branch guessed, and what v0.3.9 really sends:
   garments (admins too). `drying` includes `drying_put_away`. It's `null` when the user isn't linked to a person,
   and the app then hides the strip.
 - **Garment views:** each adds `flow` (the step, `untracked`, or `null` when archived) and `to_put_away`. The app
-  decodes both, but maps state itself with the same rules (`Garment.flowStep`), so the strip moves with every
-  `changes` pass and offline edit without re-reading `data`. A test checks the app's mapping against every
-  garment's server `flow`.
+  takes each garment's step only from these fields and never maps state itself, so a server mapping change
+  can't make it disagree.
+  - Counts: `data.flow` while the person's garments still have the steps they had at that read. After that
+    (`changes` doesn't carry `data.flow`), they're counted from the garments' fields, which every `changes`
+    pass refreshes.
+  - A garment moved offline carries an optimistic step (flow.py's rules, as a guess) until the server's record
+    arrives.
 - **`garment/list {state?}` (read):** `{state, garments, flow}`, the caller's own active garments sorted by name.
   It's in the command set and the fake server. The app filters its own cache instead, which works offline and
   live.

@@ -522,10 +522,9 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
 
 ## 1.6: progress flow (server v0.3.15)
 
-138. **Built against v0.3.15 at commit e10fc58** (PR #29, merged to main). No v0.3.15 tag or release had been
-     pushed when 1.6 was built, so this follows the merged code. Gated on capability `flow`; hidden on older
+138. **Built against v0.3.15 (tag e10fc58).** Gated on capability `flow`; hidden on older
      servers, and when `data.flow` is null (the user isn't linked to a person).
-139. **Counts are computed on the phone with flow.py's mapping**, from the signed-in person's own garments
+139. **(Replaced by 148.) Counts were computed on the phone with flow.py's mapping**, from the signed-in person's own garments
      (`data.me`), rather than read from `data.flow`.
      - `changes` doesn't carry `data.flow`. Reading the counts from it would mean a full `data` read after every
        tap, or counts that lag.
@@ -580,3 +579,18 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
      - It now drags slowly up or down until the element sits in the middle band.
      - Separately, two tests changed with the demo: About expects 0.3.15, and "Whose was this?" now preselects
        Alex (`data.me`), since the demo admin is linked to a person.
+148. **The flow comes from the server, not from flow.py's rules on the phone** (review of 1.6; replaces 139).
+     - Each garment's step is its server `flow` / `to_put_away`. Counts are `data.flow` while the person's
+       garments still have the steps they had at that full read, then counted from the garments' server
+       fields, which every `changes` pass refreshes. A future server mapping can't make the app disagree.
+     - Offline: a queued edit that moves a garment (state, location or lifecycle) stamps an optimistic step,
+       using flow.py's rules only as a guess, until the server's record replaces it. Garments that didn't move
+       keep the server's value.
+     - Tests:
+       - counting the garments' server fields equals `data.flow`, for an admin and for a member;
+       - `aServerMappingChangeIsFollowed`: the fake server overrides one garment's step without changing its
+         state, and the app follows;
+       - `dataFlowIsUsedWhileCurrent`;
+       - the optimistic stamp touches only moved garments.
+     - The fake server keeps flow.py's rules (it stands in for flow.py), with `setFlowOverride` for a
+       different mapping.

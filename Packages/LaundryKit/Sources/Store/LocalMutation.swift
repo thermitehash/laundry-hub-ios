@@ -17,6 +17,24 @@ public struct CatalogState: Sendable, Hashable {
 public enum LocalMutation {
     public static func apply(_ command: LaundryCommand, to state: inout CatalogState, now: Date = .now,
                              photoURL: (String) -> URL? = { _ in nil }) {
+        let before = state.garments
+        applyEffect(command, to: &state, now: now, photoURL: photoURL)
+        // v0.3.15: a garment that moved gets an optimistic flow step until the server's
+        // record (with its own `flow`) replaces it. Only moved garments: the rest keep the
+        // server's value untouched.
+        for (id, g) in state.garments {
+            let old = before[id]
+            guard old == nil || old?.state != g.state || old?.location != g.location || old?.lifecycle != g.lifecycle
+            else { continue }
+            var stamped = g
+            stamped.v3.flow = g.predictedFlow
+            stamped.v3.toPutAway = g.predictedToPutAway
+            state.garments[id] = stamped
+        }
+    }
+
+    private static func applyEffect(_ command: LaundryCommand, to state: inout CatalogState, now: Date,
+                                    photoURL: (String) -> URL?) {
         let p = command.params
         let id = command.garmentID
         switch command.name {
