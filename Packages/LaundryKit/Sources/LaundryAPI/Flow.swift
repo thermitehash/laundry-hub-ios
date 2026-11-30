@@ -82,7 +82,9 @@ public struct FlowCounts: Codable, Sendable, Hashable {
         }
     }
 
-    /// flow.py `counts`, from garments.
+    /// Counted from each garment's server-provided `flow` / `to_put_away` (flow.py's
+    /// `counts` shape). Archived garments and drafts aren't counted; an active garment
+    /// without a step is untracked.
     public init(garments: some Sequence<Garment>) {
         self.init()
         for g in garments {
@@ -100,20 +102,29 @@ public struct FlowCounts: Codable, Sendable, Hashable {
 }
 
 public extension Garment {
-    /// flow.py `step_of`: nil for untracked (`new`, or anything else) and archived garments.
-    var flowStep: FlowStep? {
+    /// The server's flow step (`flow` on the garment, 0.3.15). The app never decides this
+    /// itself: a future server mapping change can't make the app disagree. nil = untracked,
+    /// archived, or a server without `flow`. Offline edits carry an optimistic value
+    /// (`predictedFlow`) until the server's record arrives.
+    var flowStep: FlowStep? { v3.flow.flatMap(FlowStep.init(rawValue:)) }
+
+    /// The server's `to_put_away` (clean at the laundry, shown under Drying).
+    var isToPutAway: Bool { v3.toPutAway == true }
+
+    /// flow.py's rules, only as a guess: for optimistic offline edits, and for the fake
+    /// server that stands in for flow.py. `"untracked"` for `new`; nil when archived.
+    var predictedFlow: String? {
         guard isActive, !isDraft else { return nil }
         switch state {
-        case GarmentState.wearing.rawValue: return .standby
-        case GarmentState.inWash.rawValue: return .bin
-        case GarmentState.drying.rawValue: return .drying
-        case GarmentState.putAway.rawValue: return location == Station.laundry ? .drying : .closet
-        default: return nil
+        case GarmentState.wearing.rawValue: return FlowStep.standby.rawValue
+        case GarmentState.inWash.rawValue: return FlowStep.bin.rawValue
+        case GarmentState.drying.rawValue: return FlowStep.drying.rawValue
+        case GarmentState.putAway.rawValue: return (location == Station.laundry ? FlowStep.drying : FlowStep.closet).rawValue
+        default: return "untracked"
         }
     }
 
-    /// flow.py `to_put_away`: clean after a load, still at the laundry.
-    var isToPutAway: Bool {
+    var predictedToPutAway: Bool {
         isActive && !isDraft && state == GarmentState.putAway.rawValue && location == Station.laundry
     }
 }

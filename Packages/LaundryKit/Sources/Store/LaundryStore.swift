@@ -44,6 +44,8 @@ public final class LaundryStore {
     /// The clean-to-put-away garments at the last full `data` read (when
     /// `data.clean_to_put_away` was current).
     var cleanIDsAtFullRead: Set<String>?
+    /// The person's garments and steps at the last full read (when `data.flow` was current).
+    var flowSignatureAtFullRead: Set<String>?
     /// Live taps from `subscribe` (newest first), for Add and the scan sheet.
     public private(set) var liveTaps: [LiveTap] = []
     /// v0.3.9: `sensor.laundry_hub_clean_to_put_away` as last read (not cached).
@@ -251,6 +253,8 @@ public final class LaundryStore {
         save()
         recompute()
         cleanIDsAtFullRead = Set(cleanToPutAway.map(\.id))
+        let me = meta.me
+        flowSignatureAtFullRead = me.map { me in Self.flowSignature(garments.filter { $0.owner == me }) }
     }
 
     /// Apply a `changes` answer (records and tombstones).
@@ -331,11 +335,21 @@ public final class LaundryStore {
 
     /// v0.3.15: the progress flow for the signed-in person's own garments, or nil when it
     /// shouldn't show: the server lacks `flow`, or `data.flow` is null (the user isn't linked
-    /// to a person). Counted here with flow.py's mapping rather than read from `data.flow`,
-    /// so every `changes` pass and offline edit moves it at once; on a full read the two agree.
+    /// to a person). Everything comes from the server:
+    /// - `data.flow` while the person's garments still have the steps they had at that read;
+    /// - after that (`changes` doesn't carry `data.flow`), counted from each garment's own
+    ///   server `flow` / `to_put_away`, which every `changes` pass refreshes;
+    /// - a garment moved offline carries an optimistic step until the server's record arrives.
     public var flowCounts: FlowCounts? {
-        guard permissions.hasFlow, meta.flow != nil, let me = meta.me else { return nil }
-        return FlowCounts(garments: garments.filter { $0.owner == me })
+        guard permissions.hasFlow, let server = meta.flow, let me = meta.me else { return nil }
+        let mine = garments.filter { $0.owner == me }
+        if Self.flowSignature(mine) == flowSignatureAtFullRead { return server }
+        return FlowCounts(garments: mine)
+    }
+
+    /// Which step each of the person's garments was in (to tell whether `data.flow` is current).
+    static func flowSignature(_ garments: [Garment]) -> Set<String> {
+        Set(garments.map { "\($0.id)|\($0.v3.flow ?? "-")|\($0.isToPutAway)|\($0.lifecycle)" })
     }
 
     /// v0.3.8: clean after a load, not put away yet (put away at the laundry).

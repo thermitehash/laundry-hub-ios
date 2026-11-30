@@ -28,6 +28,19 @@ public actor FakeHAServer {
 
     // Records
     public internal(set) var garments: [String: Garment] = [:]
+    /// v0.3.15: steps that differ from flow.py's current rules (a future server mapping).
+    public internal(set) var flowOverrides: [String: String] = [:]
+    public func setFlowOverride(_ garmentID: String, _ step: String?) {
+        flowOverrides[garmentID] = step
+        if let g = garments[garmentID] { garments[garmentID] = bump(g) }
+        broadcastChanged()
+    }
+
+    /// The server's step for a garment: flow.py's rules, unless overridden.
+    func serverFlow(_ g: Garment) -> String? {
+        guard g.isActive, !g.isDraft else { return nil }
+        return flowOverrides[g.id] ?? g.predictedFlow
+    }
     public internal(set) var zones: [String: Zone] = [:]
     public internal(set) var unknownTags: [String: UnknownTag] = [:]
     public internal(set) var cards: [String: PurchaseCard] = [:]
@@ -339,10 +352,10 @@ public actor FakeHAServer {
             let mine = garments.values.filter { $0.owner != nil && $0.owner == user.owner && $0.isActive && !$0.isDraft }
             let list = mine.filter { g in
                 guard let state else { return true }
-                return state == "untracked" ? g.flowStep == nil : g.flowStep?.rawValue == state
+                return serverFlow(g) == state
             }.sorted { $0.name.lowercased() < $1.name.lowercased() }.map(view)
             return ["state": state.map(JSONValue.string) ?? .null, "garments": try JSONValue.from(list),
-                    "flow": try JSONValue.from(FlowCounts(garments: mine))]
+                    "flow": try JSONValue.from(FlowCounts(garments: mine.map(view)))]
         case "changes": return try changesJSON(since: p["since_rev"]?.intValue ?? 0, for: user)
         case "tap": return try tap(p, user: user)
         case "photo/url":
@@ -914,8 +927,8 @@ public actor FakeHAServer {
         var copy = garment
         if capabilities.contains(Capability.flow) {
             // v0.3.15 (flow.py): the step, `untracked`, or null when archived.
-            copy.v3.flow = garment.isActive && !garment.isDraft ? (garment.flowStep?.rawValue ?? "untracked") : nil
-            copy.v3.toPutAway = garment.isToPutAway
+            copy.v3.flow = serverFlow(garment)
+            copy.v3.toPutAway = garment.predictedToPutAway
         }
         copy.missing = isMissing(garment)
         copy.photoURLs = garment.photos.map { PhotoURL(name: $0, full: signed($0), thumb: signed(thumbName($0))) }
@@ -974,7 +987,7 @@ public actor FakeHAServer {
         decorateV039(&meta, for: user)
         // v0.3.15 `data.flow`: the requesting user's own garments; null without a person.
         if capabilities.contains(Capability.flow) {
-            meta.flow = user.owner.map { me in FlowCounts(garments: garments.values.filter { $0.owner == me }) }
+            meta.flow = user.owner.map { me in FlowCounts(garments: garments.values.filter { $0.owner == me }.map(view)) }
         }
         let snapshot = Snapshot(
             rev: rev, garments: visible,
