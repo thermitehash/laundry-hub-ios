@@ -852,6 +852,10 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
     /// v0.3.2: an earlier try-on of the same item, and this card's own try-on.
     public var triedBefore: TriedBefore?
     public var tryonID: String?
+    /// v0.3.16: equal for cards from one order ("Next item in this order").
+    public var orderKey: String?
+    /// v0.3.16 `purchase_prefill`: the next unit's values from the email, each with its source.
+    public var reviewFields: ReviewFields?
 
     public init(
         id: String, status: String = "new", store: String? = nil, storeKey: String? = nil,
@@ -862,8 +866,11 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         uniformSupplier: Bool = false, photoURLs: [PhotoURL]? = nil, rev: Int? = nil, cut: String? = nil,
         owner: String? = nil, suggestedOwner: String? = nil, quantityLocked: Bool = false,
         history: [PurchaseEntry] = [], matches: [PurchaseMatch] = [], remaining: Int? = nil,
-        dismissedUnits: Int = 0, fit: String? = nil, sizeCut: String? = nil
+        dismissedUnits: Int = 0, fit: String? = nil, sizeCut: String? = nil,
+        orderKey: String? = nil, reviewFields: ReviewFields? = nil
     ) {
+        self.orderKey = orderKey
+        self.reviewFields = reviewFields
         self.cut = cut
         self.owner = owner
         self.suggestedOwner = suggestedOwner
@@ -907,6 +914,7 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         case quantityLocked = "quantity_locked", history, matches, remaining
         case dismissedUnits = "dismissed_units", fit, sizeCut = "size_cut"
         case triedBefore = "tried_before", tryonID = "tryon_id"
+        case orderKey = "order_key", reviewFields = "review_fields"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -945,6 +953,8 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         sizeCut = c.optional(.sizeCut)
         triedBefore = c.optional(.triedBefore)
         tryonID = c.optional(.tryonID)
+        orderKey = c.optional(.orderKey)
+        reviewFields = c.optional(.reviewFields)
         // Before v0.2.6 a matched card was one match of all its units.
         if matches.isEmpty, status == "matched", let garmentID { matches = [PurchaseMatch(garmentID: garmentID, units: units)] }
     }

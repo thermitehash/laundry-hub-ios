@@ -183,7 +183,9 @@ public enum DemoData {
         let cards = [
             PurchaseCard(id: "c1", store: "Northfold", storeKey: "northfold", orderRef: "NF-20931", orderDate: "2026-11-20",
                          currency: "USD", name: "Merino crew sweater", brand: "Northfold", color: "Charcoal", size: "M",
-                         quantity: 1, unitPrice: 89, created: iso(now, hoursAgo: 150)),
+                         quantity: 1, unitPrice: 89, created: iso(now, hoursAgo: 150),
+                         reviewFields: ReviewFields(["material": ReviewField(value: "100% merino wool", source: "email"),
+                                                     "care": ReviewField(value: "Hand wash cold, dry flat", source: "email")])),
             PurchaseCard(id: "c2", store: "Old Navy", storeKey: "old_navy", orderRef: "ON-55102", orderDate: "2026-11-24",
                          currency: "USD", name: "Kids' fleece joggers", brand: "Old Navy", color: "Heather grey", size: "S (6-7)",
                          quantity: 2, unitPrice: 19.99, created: iso(now, hoursAgo: 60), suggestedOwner: "person.riley",
@@ -210,8 +212,8 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
-        // The demo shows everything the app can do, v0.3.15 features included.
-        await server.setIntegrationVersion("0.3.15")
+        // The demo shows everything the app can do, v0.3.16 features included.
+        await server.setIntegrationVersion("0.3.16")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities(capabilities)
@@ -219,8 +221,11 @@ public enum DemoData {
         return server
     }
 
-    /// Every capability Laundry Hub 0.3.15 lists with the wardrobe and purchases on.
-    public static let capabilities = capabilities0314 + [Capability.flow]
+    /// Every capability Laundry Hub 0.3.16 lists with the wardrobe and purchases on.
+    public static let capabilities = capabilities0315 + [Capability.purchasePrefill]
+
+    /// What 0.3.15 listed (the `v0315` scenario: no per-card purchase review).
+    public static let capabilities0315 = capabilities0314 + [Capability.flow]
 
     /// What 0.3.14 listed (the `v0314` scenario: no progress flow).
     public static let capabilities0314 = capabilities0313 + [Capability.drySetByHand, Capability.cleanCounts]
@@ -363,6 +368,17 @@ public enum DemoData {
                 // A 0.3.9 server: phone-tap Undo re-confirms, everyone is asked before Start load.
                 await server.setIntegrationVersion("0.3.9")
                 await server.setCapabilities(capabilities039)
+            case "v0315":
+                await server.setIntegrationVersion("0.3.15")
+                await server.setCapabilities(capabilities0315)
+            case "order":
+                // v0.3.16: a second item in the Northfold order (same order_key as the sweater).
+                await server.seedCards([
+                    PurchaseCard(id: "c6", store: "Northfold", storeKey: "northfold", orderRef: "NF-20931", orderDate: "2026-11-20",
+                                 currency: "USD", name: "Wool hiking socks", brand: "Northfold", color: "Forest green",
+                                 size: "L", quantity: 1, unitPrice: 18, created: iso(now, hoursAgo: 150),
+                                 reviewFields: ReviewFields(["material": ReviewField(value: "80% wool, 20% nylon", source: "email")])),
+                ])
             case "v0314":
                 await server.setIntegrationVersion("0.3.14")
                 await server.setCapabilities(capabilities0314)

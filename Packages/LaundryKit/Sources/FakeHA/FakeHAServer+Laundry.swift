@@ -255,8 +255,21 @@ extension FakeHAServer {
             if user.role == .member, card.owner != user.owner || card.owner == nil {
                 throw Failure(code: "unauthorized", message: "Unauthorized")
             }
+            // v0.3.16: the review's owner (admins: anyone or null; members: themselves),
+            // size and confirmed fields. Left out, the card's owner as before.
+            var owner = card.owner ?? user.owner
+            if let chosen = p["owner"], capabilities.contains(Capability.purchasePrefill) {
+                let person = chosen.stringValue
+                if let person, !meta.persons.contains(where: { $0.entityID == person }) {
+                    throw Failure(code: "invalid_format", message: "Unknown person")
+                }
+                if user.role == .member, person != user.owner {
+                    throw Failure(code: "unauthorized", message: "You can only add a garment for yourself")
+                }
+                owner = person
+            }
             idCounter += 1
-            var g = Garment(id: "G-card-\(idCounter)", uids: [], name: card.name, owner: card.owner ?? user.owner,
+            var g = Garment(id: "G-card-\(idCounter)", uids: [], name: card.name, owner: owner,
                             washBin: bins(ZoneType.washBin).first?.id ?? "", dryType: bins(ZoneType.dryType).first?.id ?? "",
                             state: GarmentState.putAway.rawValue, created: HADate.string(clock()))
             g.brand = card.brand
@@ -267,8 +280,14 @@ extension FakeHAServer {
             }
             g.purchase = PurchaseInfo(store: card.store, price: card.unitPrice, currency: card.currency,
                                       productURL: card.productURL, orderRef: card.orderRef, source: "email")
+            if capabilities.contains(Capability.purchasePrefill) {
+                if let size = p["size"]?.stringValue?.trimmingCharacters(in: .whitespaces), !size.isEmpty {
+                    g.size = Self.normalizeSize(size)
+                }
+                if case .object(let fields)? = p["fields"] { applyReviewFields(&g, fields) }
+            }
             if capabilities.contains(Capability.careSuggest) {
-                let suggestion = suggestCare(g, text: card.name)
+                let suggestion = suggestCare(g, text: [card.name, g.v3.care ?? ""].joined(separator: " "))
                 switch p["care"] {
                 case .object(let choice)?:
                     applyCare(&g, suggestion, accept: false)
@@ -279,11 +298,29 @@ extension FakeHAServer {
             }
             g = bump(g)
             garments[g.id] = g
-            card.status = "matched"
-            card.garmentID = g.id
+            // Each call adds one garment and matches one unit; a ×N card waits until all are matched.
+            card.matches.append(PurchaseMatch(garmentID: g.id, units: 1))
+            card.garmentID = card.matches.first?.garmentID
+            card.remaining = max(0, card.units - card.matchedUnits - card.dismissedUnits)
+            if card.remaining == 0 {
+                card.status = "matched"
+                card.statusChanged = HADate.string(clock())
+            }
             cards[cardID] = bump(card)
             broadcastChanged()
             return try JSONValue.from(view(g))
+        case "purchases/review_values":
+            try requireCapability(Capability.purchasePrefill)
+            guard let cardID = p["card_id"]?.stringValue, let card = cards[cardID] else {
+                throw Failure(code: "not_found", message: "Card not found")
+            }
+            if user.role == .member, card.owner != user.owner || card.owner == nil {
+                throw Failure(code: "unauthorized", message: "Unauthorized")
+            }
+            // Members always get their own.
+            let owner = user.role == .member ? user.owner : (p["owner"].map { $0.stringValue } ?? card.owner)
+            return ["card_id": .string(card.id), "owner": owner.map(JSONValue.string) ?? .null,
+                    "fields": try JSONValue.from(reviewFields(card, owner: owner))]
         case "care/confirm":
             try requireCapability(Capability.careSuggest)
             var g = try writableGarment(p, user)
@@ -1001,4 +1038,72 @@ struct FakeLoad: Sendable, Hashable {
     var dry: LoadDry
     var applied: [AppliedSetting] = []
     var by: String?
+}
+
+
+// MARK: - v0.3.16 purchase review (prefill.py, simplified)
+
+extension FakeHAServer {
+    /// `review_fields` for a card: what was seeded (the email's values), the card's own
+    /// name / brand / colour / size, and a wash bin and dry type suggestion. With an
+    /// owner whose closet has the same brand, the suggestion comes from their history.
+    func reviewFields(_ card: PurchaseCard, owner: String?) -> ReviewFields {
+        var fields = card.reviewFields ?? ReviewFields()
+        func email(_ key: String, _ value: String?) {
+            if fields[key] == nil, let value, !value.isEmpty { fields[key] = ReviewField(value: value, source: "email") }
+        }
+        email("name", card.name)
+        email("brand", card.brand)
+        email("color", card.color)
+        if fields["size"] == nil, let size = card.size, !size.isEmpty {
+            let norm = Self.normalizeSize(size)
+            fields["size"] = ReviewField(value: size, source: "email", label: norm.label, system: norm.system, cut: norm.cut,
+                                         raw: size)
+        }
+        if card.units > 1, fields["quantity"] == nil { fields["quantity"] = ReviewField(value: String(card.units), source: "email") }
+        // Care or fabric text first (basis care / material), else the owner's history
+        // with this brand (basis history); nothing to go on: left out ("Suggest for me").
+        let care = fields["care"]?.value ?? "", material = fields["material"]?.value ?? ""
+        let text = [care, material].joined(separator: " ")
+        if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+            var probe = Garment(id: "probe", uids: [], name: card.name, owner: owner, washBin: "", dryType: "")
+            probe.v3.care = care
+            let s = suggestCare(probe, text: [card.color ?? "", text].joined(separator: " "))
+            let basis = care.isEmpty ? "material" : "care"
+            if let bin = s.washBin { fields["wash_bin"] = ReviewField(value: bin, source: "suggested", basis: basis) }
+            if let dry = s.dryType { fields["dry_type"] = ReviewField(value: dry, source: "suggested", basis: basis) }
+        } else if let past = owner.flatMap({ person in
+            garments.values.filter { $0.owner == person && $0.brand != nil && $0.brand == card.brand }
+                .sorted { $0.id < $1.id }.first
+        }) {
+            fields["wash_bin"] = ReviewField(value: past.washBin, source: "suggested", basis: "history")
+            fields["dry_type"] = ReviewField(value: past.dryType, source: "suggested", basis: "history")
+        }
+        return fields
+    }
+
+    /// "L Tall" → L, letter, tall; "32x30" → numeric; else other (prefill.normalize_size, simplified).
+    static func normalizeSize(_ text: String) -> GarmentSize {
+        let words = text.split(separator: " ").map(String.init)
+        let cuts = ["tall", "petite", "plus", "maternity", "long", "short", "regular", "slim", "w", "wide"]
+        let cut = words.dropFirst().first { cuts.contains($0.lowercased()) }?.lowercased()
+        let head = words.first ?? text
+        let letters: Set<String> = ["XXS", "XS", "S", "M", "L", "XL", "XXL", "XXXL", "1X", "2X", "3X"]
+        let system = letters.contains(head.uppercased()) ? "letter"
+            : head.allSatisfy({ $0.isNumber || $0 == "x" || $0 == "." }) ? "numeric" : "other"
+        return GarmentSize(label: system == "letter" ? head.uppercased() : head, system: system, cut: cut == "w" ? "wide" : cut)
+    }
+
+    /// `new_garment` `fields`: saved as set by the user.
+    func applyReviewFields(_ g: inout Garment, _ fields: [String: JSONValue]) {
+        if let name = fields["name"]?.stringValue, !name.isEmpty { g.name = name }
+        if let brand = fields["brand"] { g.brand = brand.stringValue }
+        var description = g.description ?? GarmentDescription()
+        if let color = fields["color"] {
+            description.colors = color.stringValue.map { [NamedColor(name: $0, hex: Taxonomy.colorHex($0))] }
+        }
+        if let material = fields["material"] { description.material = material.stringValue.map { [$0] } }
+        g.description = description
+        if let care = fields["care"] { g.v3.care = care.stringValue }
+    }
 }

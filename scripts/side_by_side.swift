@@ -38,7 +38,10 @@ let names = (try FileManager.default.contentsOfDirectory(atPath: panelDir)).filt
 var written = 0, missing: [String] = []
 /// Panel screens whose app screenshot has another number (the app's 34–38 were taken before the panel's 34–36).
 let appNames = ["34-find-washer": "39-find-washer", "35-washer-roles": "40-washer-roles", "36-dry-by-hand": "41-dry-by-hand",
-                "37-flow": "42-flow", "38-flow-drying": "43-flow-drying"]
+                "37-flow": "42-flow", "38-flow-drying": "43-flow-drying",
+                // 1.7: the per-card purchase review (the panel shows care as its own step, like the app).
+                "39-review-owner": "44-review-owner", "40-review-care": "46-review-care",
+                "41-review-finish": "47-review-finish", "42-review-details": "45-review-details"]
 for file in names {
     let name = String(file.dropLast(4))
     guard let panel = load("\(panelDir)/\(file)") else { continue }

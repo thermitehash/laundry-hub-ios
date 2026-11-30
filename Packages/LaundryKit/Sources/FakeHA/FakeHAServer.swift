@@ -948,6 +948,14 @@ public actor FakeHAServer {
                                           unitPrice: card.unitPrice, currency: card.currency, quantity: card.units)]
         }
         copy.photoURLs = card.photos.map { PhotoURL(name: $0, full: signed($0), thumb: signed(thumbName($0))) }
+        // v0.3.16: `order_key` and `review_fields` (the next unit's prefill); older servers send neither.
+        if capabilities.contains(Capability.purchasePrefill) {
+            copy.orderKey = card.orderKey ?? card.storeKey.flatMap { store in card.orderRef.map { "\(store):\($0)" } }
+            copy.reviewFields = card.isWaiting ? reviewFields(card, owner: card.owner) : nil
+        } else {
+            copy.orderKey = nil
+            copy.reviewFields = nil
+        }
         return copy
     }
 

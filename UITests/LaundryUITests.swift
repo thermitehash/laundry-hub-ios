@@ -557,4 +557,131 @@ final class LaundryUITests: XCTestCase {
         XCTAssertTrue(row.label.contains("Needs Laundry Hub 0.3.7"), row.label)
         XCTAssertTrue(element(app, "feature-loads").label.contains("Needs Laundry Hub 0.3.8"))
     }
+
+    // MARK: 1.7: per-card purchase review (0.3.16 purchase_prefill)
+
+    private func openPurchases(_ app: XCUIApplication) {
+        reveal(app, app.buttons["purchases-card"]).tap()
+        XCTAssertTrue(app.navigationBars["Purchases"].waitForExistence(timeout: 5))
+    }
+
+    /// The card's own Review button opens its review; owner first, preselected to Alex.
+    func testPerCardReviewFlowAndVoiceOver() {
+        let app = launch(["order"])
+        openPurchases(app)
+        XCTAssertTrue(app.buttons["purchases-review"].exists, "the top Review stays")
+        reveal(app, app.buttons["review-card-c1"]).tap()
+        XCTAssertTrue(element(app, "card-review").waitForExistence(timeout: 5))
+        // Owner: the signed-in person preselected.
+        XCTAssertTrue(app.buttons["review-owner-person.alex"].isSelected)
+        XCTAssertEqual(element(app, "review-steps").label, "Step 1 of 4")
+        app.buttons["review-owner-person.sam"].tap()
+        XCTAssertTrue(app.buttons["review-owner-person.sam"].isSelected)
+        app.buttons["review-next"].tap()
+        // Details: prefilled and tagged, read by VoiceOver as "<field>, <value>, from email".
+        let size = element(app, "review-field-size")
+        XCTAssertTrue(size.waitForExistence(timeout: 5))
+        XCTAssertEqual(size.label, "Size")
+        XCTAssertEqual(size.value as? String, "M, from email")
+        XCTAssertEqual(element(app, "review-field-material").value as? String, "100% merino wool, from email")
+        // Editing drops the tag.
+        size.tap()
+        size.typeText(" ")
+        print("DBG1", size.value ?? "nil", app.keyboards.count, size.hasFocus)
+        size.typeText("T")
+        print("DBG2", size.value ?? "nil", app.keyboards.count, size.hasFocus)
+        size.typeText("all\n")
+        XCTAssertEqual(size.value as? String, "M Tall")
+        reveal(app, app.buttons["review-next"]).tap()
+        // Care: the server's suggestion, tagged "suggested".
+        let darks = app.buttons["review-wash_bin-bin_darks"]
+        XCTAssertTrue(darks.waitForExistence(timeout: 5))
+        XCTAssertTrue(darks.isSelected)
+        XCTAssertEqual(darks.label, "Wash bin, Darks")
+        XCTAssertEqual(darks.value as? String, "suggested")
+        reveal(app, app.buttons["review-next"]).tap()
+        // Finish: nothing happens until a choice; Wardrobe only, then the order's next item.
+        XCTAssertTrue(element(app, "review-summary").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "review-summary").label.contains("Sam · size M Tall · Darks · Lay flat"),
+                      element(app, "review-summary").label)
+        app.buttons["review-wardrobe-only"].tap()
+        let next = app.buttons["review-next-in-order"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "the socks are in the same order")
+        XCTAssertEqual(next.label, "Next item in this order")
+        next.tap()
+        XCTAssertTrue(app.buttons["review-owner-person.sam"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["review-owner-person.sam"].isSelected, "the owner picked last stays picked")
+        XCTAssertTrue(element(app, "card-review-summary").label.contains("Wool hiking socks"))
+        // Done goes back to Purchases.
+        app.buttons["card-review-done"].tap()
+        XCTAssertTrue(app.navigationBars["Purchases"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["review-card-c1"].exists, "the sweater is matched")
+    }
+
+    /// Tapping the title also opens the review; ×2 goes one unit at a time with Next / Done kept during Tag it now.
+    func testMultiUnitCardKeepsNextDuringTagItNow() {
+        let app = launch()
+        openPurchases(app)
+        reveal(app, app.buttons["purchase-title-c2"]).tap()
+        XCTAssertTrue(element(app, "card-review-header").waitForExistence(timeout: 5))
+        XCTAssertEqual(element(app, "card-review-header").label, "Review · 2 left on this card")
+        app.buttons["review-next"].tap()
+        reveal(app, app.buttons["review-next"]).tap()
+        // No care or fabric text from the email: "Suggest for me".
+        XCTAssertTrue(app.buttons["review-wash_bin-suggest"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["review-wash_bin-suggest"].isSelected)
+        reveal(app, app.buttons["review-next"]).tap()
+        app.buttons["review-tag-now"].tap()
+        XCTAssertTrue(element(app, "review-tag-waiting").waitForExistence(timeout: 10))
+        let next = app.buttons["review-next-in-order"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "one unit left: Next stays on the card")
+        XCTAssertTrue(app.buttons["review-finished"].exists, "Done is offered too")
+        next.tap()
+        XCTAssertTrue(element(app, "card-review-header").waitForExistence(timeout: 5))
+        XCTAssertEqual(element(app, "card-review-header").label, "Review")
+        app.buttons["card-review-done"].tap()
+        XCTAssertTrue(app.buttons["review-card-c2"].waitForExistence(timeout: 5), "still in To review with a unit left")
+    }
+
+    /// A member skips "Whose is it?".
+    func testMemberReviewStartsAtDetails() {
+        let app = launch(extra: ["-member"])
+        openPurchases(app)
+        reveal(app, app.buttons["review-card-c3"]).tap()
+        XCTAssertTrue(element(app, "review-field-name").waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["review-owner-person.riley"].exists)
+        XCTAssertEqual(element(app, "review-steps").label, "Step 1 of 3")
+    }
+
+    /// 0.3.15: no per-card review, the top Review as before, and a note for admins.
+    func testNoPerCardReviewBefore0316() {
+        let app = launch(["v0315"])
+        openPurchases(app)
+        XCTAssertTrue(app.buttons["purchases-review"].exists)
+        XCTAssertFalse(app.buttons["review-card-c1"].exists)
+        XCTAssertTrue(reveal(app, element(app, "review-needs-version")).label.contains("Laundry Hub 0.3.16"))
+        // The title isn't a button there.
+        XCTAssertFalse(app.buttons["purchase-title-c1"].exists)
+    }
+
+    /// 44–47: the review's four steps, for the side-by-side with the panel's 39–42.
+    private func reviewScreens(_ suffix: String, dark: Bool) {
+        let app = launch(dark: dark)
+        openPurchases(app)
+        reveal(app, app.buttons["review-card-c1"]).tap()
+        XCTAssertTrue(app.buttons["review-owner-person.alex"].waitForExistence(timeout: 5))
+        snap(app, "44-review-owner-\(suffix)")
+        app.buttons["review-next"].tap()
+        XCTAssertTrue(element(app, "review-field-name").waitForExistence(timeout: 5))
+        snap(app, "45-review-details-\(suffix)")
+        reveal(app, app.buttons["review-next"]).tap()
+        XCTAssertTrue(app.buttons["review-wash_bin-bin_darks"].waitForExistence(timeout: 5))
+        snap(app, "46-review-care-\(suffix)")
+        reveal(app, app.buttons["review-next"]).tap()
+        XCTAssertTrue(app.buttons["review-tag-now"].waitForExistence(timeout: 5))
+        snap(app, "47-review-finish-\(suffix)")
+    }
+
+    func testReviewScreensLight() { reviewScreens("light", dark: false) }
+    func testReviewScreensDark() { reviewScreens("dark", dark: true) }
 }
