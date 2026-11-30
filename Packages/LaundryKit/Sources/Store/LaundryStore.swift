@@ -329,6 +329,15 @@ public final class LaundryStore {
         garments.filter { $0.v3.careToConfirm && $0.isActive }
     }
 
+    /// v0.3.15: the progress flow for the signed-in person's own garments, or nil when it
+    /// shouldn't show: the server lacks `flow`, or `data.flow` is null (the user isn't linked
+    /// to a person). Counted here with flow.py's mapping rather than read from `data.flow`,
+    /// so every `changes` pass and offline edit moves it at once; on a full read the two agree.
+    public var flowCounts: FlowCounts? {
+        guard permissions.hasFlow, meta.flow != nil, let me = meta.me else { return nil }
+        return FlowCounts(garments: garments.filter { $0.owner == me })
+    }
+
     /// v0.3.8: clean after a load, not put away yet (put away at the laundry).
     public var cleanToPutAway: [Garment] {
         garments.filter { $0.isActive && $0.state == GarmentState.putAway.rawValue && $0.location == Station.laundry }

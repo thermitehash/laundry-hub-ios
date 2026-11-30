@@ -16,6 +16,11 @@ struct ClosetView: View {
         let list = query.filtered(filters)
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                if let step = filters.flow {
+                    // closet.js: a removable "Yours · <step>" chip above the usual ones.
+                    Chip(label: "Yours · \(step.label)", isOn: true) { router.closetFilters.flow = nil }
+                        .accessibilityIdentifier("chip-flow")
+                }
                 chipRow(filters)
                 if !filters.lifecycles.isEmpty { lifecycleChips(filters) }
                 activeTaxChips(filters)
@@ -23,7 +28,22 @@ struct ClosetView: View {
                 Text("\(list.count) garment\(list.count == 1 ? "" : "s")\(review > 0 ? " · \(review) need review" : "")")
                     .font(.subheadline).foregroundStyle(Hub.muted)
                     .accessibilityIdentifier("closet-count")
-                if list.isEmpty {
+                if filters.flow != nil, list.isEmpty {
+                    HubCard {
+                        Text("Nothing here right now").font(.headline).frame(maxWidth: .infinity)
+                    }
+                    .accessibilityIdentifier("flow-empty")
+                } else if filters.flow == .drying {
+                    // closet.js: Drying groups "Drying" and "To put away".
+                    ForEach([("Drying", list.filter { !$0.isToPutAway }, "drying"),
+                             ("To put away", list.filter(\.isToPutAway), "put-away")], id: \.2) { label, items, key in
+                        if !items.isEmpty {
+                            SectionLabel("\(label) · \(items.count)")
+                                .accessibilityIdentifier("flow-group-\(key)")
+                            grid(items, router: router)
+                        }
+                    }
+                } else if list.isEmpty {
                     HubCard {
                         VStack(spacing: 8) {
                             Text("No garments match").font(.headline)
@@ -31,30 +51,38 @@ struct ClosetView: View {
                         }.frame(maxWidth: .infinity)
                     }
                 } else {
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(list) { garment in
-                            if router.closetSelecting {
-                                Button { toggle(garment.id) } label: {
-                                    GarmentCard(garment: garment, selecting: true, selected: selection.contains(garment.id))
-                                }
-                                .buttonStyle(.plain)
-                            } else {
-                                NavigationLink(value: GarmentRoute(id: garment.id)) { GarmentCard(garment: garment) }
-                                    .buttonStyle(.plain)
-                            }
-                        }
-                    }
+                    grid(list, router: router)
+                }
+                if filters.flow != nil, let untracked = model.store.flowCounts?.untracked, untracked > 0 {
+                    Text("\(untracked) garment\(untracked == 1 ? "" : "s") without a tracked state \(untracked == 1 ? "isn't" : "aren't") shown.")
+                        .font(.footnote).foregroundStyle(Hub.muted)
+                        .accessibilityIdentifier("flow-untracked")
                 }
             }
             .padding(Hub.Space.s4)
             .padding(.bottom, router.closetSelecting ? 140 : 0)
         }
         .background(Hub.surface)
-        .navigationTitle("Closet")
+        .navigationTitle(filters.flow?.label ?? "Closet")
         .searchable(text: $router.closetFilters.query, prompt: model.store.wardrobeEnabled ? "Search “navy long sleeve”" : "Search name, tag or notes")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                if model.permissions.canBulkEdit {
+                if filters.flow != nil {
+                    // closet.js `flowBack`: drop the flow filter and go back to Home.
+                    Button {
+                        router.closetFilters.flow = nil
+                        router.tab = .home
+                    } label: {
+                        // Text and icon together, like the panel's "‹ Home" (a Label shows only its icon here).
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                            Text("Home")
+                        }
+                        .fixedSize()
+                    }
+                    .accessibilityLabel("Home")
+                    .accessibilityIdentifier("flow-home")
+                } else if model.permissions.canBulkEdit {
                     Button(router.closetSelecting ? "Done" : "Select") {
                         router.closetSelecting.toggle()
                         selection.removeAll()
@@ -85,6 +113,22 @@ struct ClosetView: View {
         .navigationDestination(isPresented: $router.showPurchases) { PurchasesView() }
         .navigationDestination(isPresented: $router.showTryons) { TryonsView() }
         .refreshable { await model.engine?.refresh() }
+    }
+
+    private func grid(_ items: [Garment], router: Router) -> some View {
+        LazyVGrid(columns: columns, spacing: 12) {
+            ForEach(items) { garment in
+                if router.closetSelecting {
+                    Button { toggle(garment.id) } label: {
+                        GarmentCard(garment: garment, selecting: true, selected: selection.contains(garment.id))
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    NavigationLink(value: GarmentRoute(id: garment.id)) { GarmentCard(garment: garment) }
+                        .buttonStyle(.plain)
+                }
+            }
+        }
     }
 
     var columns: [GridItem] {

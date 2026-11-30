@@ -1,7 +1,12 @@
-# Server contract: Laundry Hub v0.3.0–v0.3.14
+# Server contract: Laundry Hub v0.3.0–v0.3.15
 
-What the app relies on, from thermitehash/ha-laundry-hub `docs/app-api.md` and source at
-**v0.3.14** (tag 04e8b4c). Everything is additive to api_version 1; unknown fields are ignored.
+What the app relies on, from thermitehash/ha-laundry-hub `docs/app-api.md` and source.
+- Up to v0.3.14: read at tag 04e8b4c.
+- v0.3.15: read at commit **e10fc58** (PR #29, "v0.3.15: Progress flow at the top of Home"). When 1.6 was built
+  the commit was merged to main, but no v0.3.15 tag or release had been pushed. Re-check this if the tag lands
+  on a different commit.
+
+Everything is additive to api_version 1; unknown fields are ignored.
 The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) implements these shapes.
 
 | Capability | From | The app uses |
@@ -26,6 +31,7 @@ The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) imp
 | `power_candidates` | 0.3.12 | `washer/power_candidates`; `data.washer.power_candidates` (power mode) |
 | `dry_set_by_hand` | 0.3.14 | `load/dry_set` → `dry.hand_done` ("Done, I set it") |
 | `clean_counts` | 0.3.14 | `data.clean_to_put_away {total, by_person}` |
+| `flow` | 0.3.15 | `data.flow`, garments' `flow` / `to_put_away`, `garment/list {state}` (progress flow on Home) |
 | (none) | 0.3.13 | `washer/devices` `others`, `best`; `roles_text`, `roles_derived`, `roles_missing`; `by_hand`, `hand_text` |
 | `smart_add` | 0.3.4 | `import/preview`, `import/screenshot`, `garment/from_photos`, `import/save`, `garment/refresh_from_link`, `garment/drafts`; `care`, `styling_notes`, `styled_with`, `related_items`, `styled_owned` |
 
@@ -179,6 +185,26 @@ What the first 1.3 branch guessed, and what v0.3.9 really sends:
 - **Roles (no capability):** `roles_text` counts calculated roles apart; Time remaining takes a duration sensor
   only and Completion time a timestamp only (`invalid_role_entity`, shown with the server's message). The app
   already built its roles line from the numbers.
+
+## v0.3.15: progress flow (app 1.6)
+
+- **`flow`:** Standby pile → Laundry bin → Drying → Closet, from `flow.py`:
+  - `wearing` → standby;
+  - `in_wash` → bin;
+  - `drying`, or `put_away` at the laundry → drying (the latter is also `to_put_away`);
+  - any other `put_away` → closet;
+  - anything else (`new`) → untracked;
+  - archived garments and drafts aren't counted.
+- **`data.flow`:** `{standby, bin, drying, drying_put_away, closet, untracked}` for the requesting user's own
+  garments (admins too). `drying` includes `drying_put_away`. It's `null` when the user isn't linked to a person,
+  and the app then hides the strip.
+- **Garment views:** each adds `flow` (the step, `untracked`, or `null` when archived) and `to_put_away`. The app
+  decodes both, but maps state itself with the same rules (`Garment.flowStep`), so the strip moves with every
+  `changes` pass and offline edit without re-reading `data`. A test checks the app's mapping against every
+  garment's server `flow`.
+- **`garment/list {state?}` (read):** `{state, garments, flow}`, the caller's own active garments sorted by name.
+  It's in the command set and the fake server. The app filters its own cache instead, which works offline and
+  live.
 
 ## Server wishlist
 

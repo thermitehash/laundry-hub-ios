@@ -41,6 +41,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.3 (5) | 2026-11-29 | Care suggestions (Confirm care, the bulk screen, care rules), washer settings per bin and dry type, Wash a bin with the split by dry type, loads (manual timer, power sensor or a linked washer), Settings → Washer, and server v0.3.9's Pause / Resume, offline fallback, Clean (to put away) count and "Whose was this?". Internal testing only. |
 | 1.4 (6) | 2026-11-29 | Washer parity with the panel (server 0.3.10–0.3.13): Undo that removes the learned rule, remote start only after an admin confirms, Settings → Washer in the panel's layout with Find washer, roles summary and the power sensor picker, drying set by hand, two-line Settings rows, the Closet badge off the icon. Internal testing only. |
 | 1.5 (7) | 2026-11-29 | Server v0.3.14: "Done, I set it" on drying set by hand and the server's Clean (to put away) count. Distribution prep: Try the demo on the first screen (release builds too), Settings → About (versions, Privacy, Support), plain-word permission strings, the token cleared on the first launch after a reinstall, docs/app-store.md and docs/privacy-audit.md. Uploaded internal-only (`make testflight INTERNAL=1` sets `testFlightInternalTestingOnly`), so it can't go to the external group; the first external build needs a plain `make testflight`. |
+| 1.6 (9) | | Server v0.3.15: the progress flow at the top of Home (Standby pile → Laundry bin → Drying → Closet, your own garments, live), each step opening the filtered Closet. |
 | 1.5 (8) | 2026-11-30 | Same code as 1.5 (7), uploaded with plain `make testflight` so it can go to the Public (external) group and Beta App Review. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
@@ -104,6 +105,11 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - [ ] 1.4: Settings → Washer: Find washer lists the Samsung as Best match; Roles shows the summary and two-line rows; Power sensor offers the SPAN circuit first with live watts.
 - [ ] 1.4: Wash a bin with machine-dry garments shows "Set drying on the washer: … (this washer can't take drying settings)".
 - [ ] 1.4: The Closet tab badge sits off the icon's corner, light and dark, selected and not.
+- [ ] 1.6: Home shows the flow strip in one row (light and dark); the counts match the panel's for the same person.
+- [ ] 1.6: Tap a garment's tag at a station: the strip moves within a few seconds without pulling to refresh.
+- [ ] 1.6: Each step opens the filtered Closet ("Yours · <step>" chip removes it; Home goes back); Drying shows both groups.
+- [ ] 1.6: VoiceOver on the strip reads "Laundry bin, N items, button".
+- [ ] 1.6: A member sees only their own counts; an HA user not linked to a person sees no strip.
 - [ ] 1.5: A Samsung load with machine-dry garments: "Done, I set it" hides the banner, on this phone and in the panel.
 - [ ] 1.5: Home → Clean (to put away) matches the panel's count after a load (a member: their own count).
 - [ ] 1.5: Resume shows only for an admin with remote start on; a member sees Pause only.

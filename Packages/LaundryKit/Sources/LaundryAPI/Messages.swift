@@ -69,6 +69,8 @@ public enum Capability {
     public static let drySetByHand = "dry_set_by_hand"
     /// v0.3.14: `data.clean_to_put_away {total, by_person}`.
     public static let cleanCounts = "clean_counts"
+    /// v0.3.15: the progress flow (`data.flow`, garments' `flow`, `garment/list {state}`).
+    public static let flow = "flow"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -84,6 +86,7 @@ public enum Capability {
         case calibrateDrying, careUndo, remoteStartAdmin: "0.3.11"
         case powerCandidates: "0.3.12"
         case drySetByHand, cleanCounts: "0.3.14"
+        case flow: "0.3.15"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"
@@ -235,6 +238,8 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     public var unownedGarments: Int?
     /// v0.3.14: the Clean (to put away) count (members: only their own).
     public var cleanCounts: CleanCounts?
+    /// v0.3.15: the requesting user's own flow counts; nil when they aren't linked to a person.
+    public var flow: FlowCounts?
 
     public init(
         stations: [String] = Station.all, lastUnknown: JSONValue? = nil, missingAfterDays: Int = 14,
@@ -260,7 +265,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         case entryID = "entry_id", version, stationHealth = "station_health", owners, wardrobe, taxonomy
         case purchases, persons, role, link, suggestions, stats, tryons, drafts, weather
         case careRules = "care_rules", washer, load, me, unownedGarments = "unowned_garments"
-        case cleanCounts = "clean_to_put_away"
+        case cleanCounts = "clean_to_put_away", flow
     }
 
     public init(from decoder: any Decoder) throws {
@@ -289,6 +294,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         me = c.optional(.me)
         unownedGarments = c.optional(.unownedGarments)
         cleanCounts = c.optional(.cleanCounts)
+        flow = c.optional(.flow)
     }
 
     /// A per-person map where one malformed entry is skipped.

@@ -59,6 +59,8 @@ struct HomeView: View {
         Text("\(garments.count) garment\(garments.count == 1 ? "" : "s") · \(inWash.count) in the wash")
             .font(.subheadline).foregroundStyle(Hub.muted)
             .accessibilityIdentifier("home-summary")
+        // v0.3.15: the progress flow, above every other card (hidden without `flow` or a person).
+        if let flow = model.store.flowCounts { FlowStrip(counts: flow) }
 
         // home.js order: Purchases, Missing, Today, the oldest fit question, retire, Still want this?
         PurchasesCard(cards: model.store.purchasesToReview(for: model.permissions))

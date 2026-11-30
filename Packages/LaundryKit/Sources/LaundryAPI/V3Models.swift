@@ -292,6 +292,11 @@ public struct GarmentV3: Codable, Sendable, Hashable {
     public var careSuggestion: CareSuggestion?
     /// v0.3.8: wash bin and dry type confirmed one at a time.
     public var careConfirmed: CareConfirmed?
+    /// v0.3.15: the server's flow step (`standby`/`bin`/`drying`/`closet`/`untracked`, nil when
+    /// archived) and whether it's clean at the laundry. The app maps state itself (`Garment.flowStep`,
+    /// same rules as flow.py) so offline edits move it at once; these are what the server said.
+    public var flow: String?
+    public var toPutAway: Bool?
 
     public init(
         out: OutInfo? = nil, washCount: Int = 0, costPerWear: Double? = nil, fitQuestion: FitQuestion? = nil,
@@ -332,6 +337,7 @@ public struct GarmentV3: Codable, Sendable, Hashable {
         case styledWith = "styled_with", relatedItems = "related_items", styledOwned = "styled_owned", tryon
         case triedBefore = "tried_before", draft
         case careStatus = "care_status", careSuggestion = "care_suggestion", careConfirmed = "care_confirmed"
+        case flow, toPutAway = "to_put_away"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -361,6 +367,8 @@ public struct GarmentV3: Codable, Sendable, Hashable {
         careStatus = c.lenient(.careStatus, "confirmed")
         careSuggestion = c.optional(.careSuggestion)
         careConfirmed = c.optional(.careConfirmed)
+        flow = c.optional(.flow)
+        toPutAway = c.optional(.toPutAway)
     }
 
     public var careToConfirm: Bool { careStatus == "to_confirm" }
