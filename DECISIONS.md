@@ -519,3 +519,64 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
      - Also: `scripts/export_screenshots.sh` now exports only the tests' own `<number>-<name>` screenshots. XCTest's
        failure attachments (UI snapshots, hierarchies, screen recordings) had been landing in docs/screenshots,
        and eight had been committed since 1.3; they're removed.
+
+## 1.6: progress flow (server v0.3.15)
+
+138. **Built against v0.3.15 at commit e10fc58** (PR #29, merged to main). No v0.3.15 tag or release had been
+     pushed when 1.6 was built, so this follows the merged code. Gated on capability `flow`; hidden on older
+     servers, and when `data.flow` is null (the user isn't linked to a person).
+139. **Counts are computed on the phone with flow.py's mapping**, from the signed-in person's own garments
+     (`data.me`), rather than read from `data.flow`.
+     - `changes` doesn't carry `data.flow`. Reading the counts from it would mean a full `data` read after every
+       tap, or counts that lag.
+     - The store already has every garment the user can see (all of an admin's, all of a member's own), so the
+       local count equals the server's. A test checks the two agree, and that every garment's server `flow`
+       matches the app's mapping.
+     - Offline taps move the strip at once.
+140. **The strip** follows design/components.md "Progress flow" and panel.css `.flow`:
+     - four steps in one row at 390 pt, chevrons between;
+     - 52 pt accent-tint circles holding the SF Symbols from tokens.json (`tshirt`, `basket`, `dryer`, `hanger`),
+       tinted with the state colours;
+     - accent count badges on the top-right corner with a 2 pt card-colour ring;
+     - "+N to put away" under Drying;
+     - at 0: icon and label at 45 %, grey badge, and the step still opens.
+     - It sits right under the summary line, above every other card.
+141. **Tapping a step** opens the Closet tab filtered to that step (`ClosetFilters.flow` + `flowOwner`, closet.js
+     `g.owner === data.me && g.flow === f.flow`):
+     - title = the step, with a Home button in place of Select;
+     - a removable "Yours · <step>" chip;
+     - Drying grouped into "Drying · N" and "To put away · N";
+     - "Nothing here right now" when empty;
+     - a footer counting untracked garments.
+142. **VoiceOver:** each step is one button element, labelled with the step and valued "N items" (plus ", N to put
+     away" on Drying), so it reads "Laundry bin, 4 items, button". The chevrons are hidden from VoiceOver.
+143. **Live updates:** the strip reads `LaundryStore.flowCounts`, which is recomputed from the observed garments,
+     so every `changed` push (via `changes`) and every local edit redraws it. The Home widget shows household
+     counts (in wash per bin, drying, missing, out), not the flow. It already re-saves and reloads its timelines
+     whenever those counts change, from the same store updates, so no widget change was needed.
+144. **Demo:** reports 0.3.15. The demo admin "Alex" is linked to `person.alex`, as a real admin usually is, so
+     the demo shows Alex's flow.
+     - `flow` scenario: one garment on the standby pile, one drying and one to put away, for the screenshots
+       (the panel's 37-flow / 38-flow-drying match the app's 42-flow / 43-flow-drying).
+     - `v0314` scenario: no flow.
+145. **design/tokens.json and components.md** are synced from v0.3.15: the four flow icons and the "Progress flow"
+     section. The colour tokens are unchanged.
+146. **The 1.5 update signed people out. Fixed in 1.6.**
+     - What happened: 1.5's fresh-install check (decision 134) looked for the Diagnostics folder with
+       `URL.path()`. That percent-encodes "Application Support" as "Application%20Support", so the folder was
+       never found. Every 1.4 → 1.5 update was taken for a reinstall, and the saved sign-in (token and server
+       addresses) was deleted on the first launch.
+     - Reported on a real phone after updating. It happens once per phone: 1.5 sets the install marker at first
+       launch, so 1.5 → 1.6 is safe.
+     - The fix (`InstallCheck`): `path(percentEncoded: false)`, and more than one sign of an earlier launch
+       (Diagnostics, Photos, Outbox). 1.4 → 1.6 keeps the sign-in.
+     - Tests: `InstallCheckTests` use a folder name with a space and fail on the old check. What was missing: no
+       test exercised an update from an earlier build. One now does.
+147. **UI-test `reveal()` scrolls gently, both ways.**
+     - Two 1.6 UI-test failures, each on one device, were the helper overshooting: `swipeUp()` flings.
+     - With the taller Home (the flow strip) it left Re-detect under the navigation bar (y = 65, not
+       tappable). In Settings it left the Dryer row under the status bar, so the tap scrolled the list to
+       the top instead of opening the row. The failure hierarchies showed both.
+     - It now drags slowly up or down until the element sits in the middle band.
+     - Separately, two tests changed with the demo: About expects 0.3.15, and "Whose was this?" now preselects
+       Alex (`data.me`), since the demo admin is linked to a person.

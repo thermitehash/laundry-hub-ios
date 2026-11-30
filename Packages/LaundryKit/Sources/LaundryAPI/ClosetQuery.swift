@@ -24,8 +24,19 @@ public struct ClosetFilters: Sendable, Hashable, Codable {
     public var tagged: Bool?
     /// Taxonomy facets: field → wanted values. Scale fields hold "lo-hi".
     public var tax: [String: [String]] = [:]
+    /// v0.3.15: a progress-flow step from Home: only `flowOwner`'s garments in that step
+    /// (closet.js: `g.owner === data.me && g.flow === f.flow`).
+    public var flow: FlowStep?
+    public var flowOwner: String?
 
     public init() {}
+
+    public static func flow(_ step: FlowStep, owner: String?) -> ClosetFilters {
+        var f = ClosetFilters()
+        f.flow = step
+        f.flowOwner = owner
+        return f
+    }
 
     public static func location(_ key: LocationKey) -> ClosetFilters {
         var f = ClosetFilters()
@@ -44,7 +55,7 @@ public struct ClosetFilters: Sendable, Hashable, Codable {
 
     public var isEmpty: Bool {
         query.isEmpty && owners.isEmpty && locations.isEmpty && bins.isEmpty && !needsPhoto && !needsReview
-            && !archived && lifecycles.isEmpty && tax.isEmpty
+            && !archived && lifecycles.isEmpty && tax.isEmpty && flow == nil
     }
 
     public func range(_ field: String) -> ClosedRange<Int>? {
@@ -127,6 +138,7 @@ public struct ClosetQuery: Sendable {
     public func matches(_ g: Garment, _ f: ClosetFilters, skip: String? = nil) -> Bool {
         if !f.archived, f.lifecycles.isEmpty, !g.isActive { return false }
         if !f.lifecycles.isEmpty, !f.lifecycles.contains(g.lifecycle) { return false }
+        if let step = f.flow, g.owner == nil || g.owner != f.flowOwner || g.flowStep != step { return false }
         if skip != "owner", !f.owners.isEmpty, !f.owners.contains(g.owner ?? "__none") { return false }
         if skip != "location", !f.locations.isEmpty {
             var keys = [g.locationKey.rawValue]

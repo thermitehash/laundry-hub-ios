@@ -132,7 +132,9 @@ public enum DemoData {
         )
         meta.weather = WeatherSource(entity: "weather.home", name: "Home", available: true, hourly: true, twiceDaily: true)
         let server = FakeHAServer(meta: meta, clock: { now })
-        await server.addUser(.init(token: "demo", role: .admin, name: "Alex"))  // Credentials.demo
+        // Credentials.demo. Alex's HA user is linked to their person (as a real install's admin
+        // usually is), so `data.me` and the 0.3.15 flow are Alex's.
+        await server.addUser(.init(token: "demo", role: .admin, owner: "person.alex", name: "Alex"))
         await server.addUser(.init(token: "sam-token", role: .member, owner: "person.sam", name: "Sam"))
         await server.addUser(.init(token: "member-token", role: .member, owner: "person.riley"))
 
@@ -208,8 +210,8 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
-        // The demo shows everything the app can do, v0.3.14 features included.
-        await server.setIntegrationVersion("0.3.14")
+        // The demo shows everything the app can do, v0.3.15 features included.
+        await server.setIntegrationVersion("0.3.15")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities(capabilities)
@@ -217,8 +219,11 @@ public enum DemoData {
         return server
     }
 
-    /// Every capability Laundry Hub 0.3.14 lists with the wardrobe and purchases on.
-    public static let capabilities = capabilities0313 + [Capability.drySetByHand, Capability.cleanCounts]
+    /// Every capability Laundry Hub 0.3.15 lists with the wardrobe and purchases on.
+    public static let capabilities = capabilities0314 + [Capability.flow]
+
+    /// What 0.3.14 listed (the `v0314` scenario: no progress flow).
+    public static let capabilities0314 = capabilities0313 + [Capability.drySetByHand, Capability.cleanCounts]
 
     /// What 0.3.13 listed (the `v0313` scenario: no "Done, I set it", clean count from the sensor).
     public static let capabilities0313 = capabilities039 + [
@@ -358,6 +363,23 @@ public enum DemoData {
                 // A 0.3.9 server: phone-tap Undo re-confirms, everyone is asked before Start load.
                 await server.setIntegrationVersion("0.3.9")
                 await server.setCapabilities(capabilities039)
+            case "v0314":
+                await server.setIntegrationVersion("0.3.14")
+                await server.setCapabilities(capabilities0314)
+            case "flow":
+                // Alex's garments in every step, like the panel's 37-flow: one on the standby pile,
+                // one drying and one clean at the laundry (to put away).
+                var mine: [Garment] = []
+                for g in await server.garments.values.sorted(by: { $0.name < $1.name })
+                where g.owner == "person.alex" && g.isActive {
+                    if await !server.isMissing(g) { mine.append(g) }  // no "Missing" badge in the shots
+                }
+                let closet = mine.filter { $0.state == GarmentState.putAway.rawValue && $0.location != Station.laundry }
+                if closet.count >= 3 {
+                    await server.externalEdit(closet[0].id) { $0.state = GarmentState.wearing.rawValue; $0.location = nil }
+                    await server.externalEdit(closet[1].id) { $0.state = GarmentState.drying.rawValue; $0.location = Station.laundry }
+                    await server.externalEdit(closet[2].id) { $0.location = Station.laundry }
+                }
             case "v0313":
                 await server.setIntegrationVersion("0.3.13")
                 await server.setCapabilities(capabilities0313)

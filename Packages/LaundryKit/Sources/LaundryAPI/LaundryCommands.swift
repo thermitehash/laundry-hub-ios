@@ -81,6 +81,10 @@ public extension LaundryCommand {
     static var loadCancel: LaundryCommand { .init("load/cancel") }
     /// v0.3.14: "Done, I set it" (drying set on the washer by hand).
     static var loadDrySet: LaundryCommand { .init("load/dry_set") }
+    /// v0.3.15: the caller's own active garments, optionally in one flow step (or `untracked`).
+    static func garmentList(state: String? = nil) -> LaundryCommand {
+        .init("garment/list", state.map { ["state": .string($0)] } ?? [:])
+    }
     /// 0.3.9 (`washer_pause`): pause the linked washer, or resume it. `cant_pause`.
     static func loadPause(resume: Bool = false) -> LaundryCommand {
         .init("load/pause", resume ? ["resume": true] : [:])

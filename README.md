@@ -52,6 +52,8 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
     splits the load by each garment's dry type, with the gentlest heat and what to take out before drying; a timer,
     a smart-plug power sensor or a linked washer (Settings → Washer). Start load always asks before a washer can start
     remotely. After a load, machine-dried garments show under "Clean (to put away)".
+  - **0.3.15 (app 1.6):** the progress flow at the top of Home: Standby pile → Laundry bin → Drying → Closet for
+    your own garments, live. Tap a step to see those garments.
   - **0.3.14 (app 1.5):** "Done, I set it" on drying set by hand, and the server's own Clean (to put away) count.
   - **0.3.10–0.3.13 (app 1.4):** Settings → Washer laid out like the panel (Find washer with the best match, the
     roles summary, mode chips, the power sensor picker, save on change); Undo after a phone tap also removes the
@@ -113,7 +115,8 @@ just hides those features.
 | 1.2 (4) | 0.2.3 | 0.3.6 (wearing, fit, suggestions, smart add, drafts) |
 | 1.3 (5) | 0.2.3 | 0.3.9 (care, loads, pause, clean count) |
 | 1.4 (6) | 0.2.3 | 0.3.13 (washer parity) |
-| 1.5 (7) | 0.2.3 | 0.3.14 ("Done, I set it", clean counts) |
+| 1.5 (7), 1.5 (8) | 0.2.3 | 0.3.14 ("Done, I set it", clean counts) |
+| 1.6 (9) | 0.2.3 | 0.3.15 (progress flow) |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
 

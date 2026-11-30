@@ -249,6 +249,7 @@ public struct Permissions: Sendable, Hashable {
     public var hasPowerCandidates: Bool { has(Capability.powerCandidates) }
     public var hasDrySetByHand: Bool { has(Capability.drySetByHand) }
     public var hasCleanCounts: Bool { has(Capability.cleanCounts) }
+    public var hasFlow: Bool { has(Capability.flow) }
 
     public func canConfirmCare(_ garment: Garment) -> Bool {
         hasCareSuggest && garment.v3.careToConfirm && allows(.careConfirm(garment.id), garment: garment)

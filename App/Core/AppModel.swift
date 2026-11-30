@@ -68,8 +68,12 @@ final class AppModel {
         #endif
         // Checked before anything below creates the Diagnostics folder. A 1.4
         // upgrade has no marker yet but does have that folder, so it keeps its sign-in.
-        isFreshInstall = UserDefaults.standard.string(forKey: Self.installMarker) == nil
-            && !FileManager.default.fileExists(atPath: Self.privateDirectoryURL("Diagnostics").path())
+        // Anything an earlier launch left in the app's containers means an update: the
+        // diagnostics folder, the photo cache or the app-private support folder itself.
+        isFreshInstall = InstallCheck.isFreshInstall(
+            markerPresent: UserDefaults.standard.string(forKey: Self.installMarker) != nil,
+            priorState: [Self.privateDirectoryURL("Diagnostics"), Self.directoryURL("Photos"), Self.directoryURL("Outbox")]
+        )
         UserDefaults.standard.set(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?", forKey: Self.installMarker)
         Diagnostics.shared.configure(directory: Self.privateDirectory("Diagnostics"))
         LaundryStore.log = { diag("cache", $0) }
@@ -149,10 +153,14 @@ final class AppModel {
         return url
     }
 
-    static func directory(_ name: String) -> URL {
+    static func directoryURL(_ name: String) -> URL {
         let base = SharedConfig.appGroup.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let url = base.appending(path: "Library/Caches/LaundryHub/\(name)")
+        return base.appending(path: "Library/Caches/LaundryHub/\(name)")
+    }
+
+    static func directory(_ name: String) -> URL {
+        let url = directoryURL(name)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }

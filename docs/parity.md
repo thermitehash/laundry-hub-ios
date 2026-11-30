@@ -155,5 +155,8 @@ free numbers.
 - **The Clean (to put away) count** comes from `data.clean_to_put_away` (0.3.14) while it's current, then the
   server's sensor over HA's REST API, then the app's own count. The list behind the tile is the garments this device
   can see.
+- **The progress flow** counts on the phone with flow.py's rules rather than reading `data.flow`, so it moves with
+  every change without a full reload. The numbers are the same. "Home" sits in the navigation bar where the
+  panel has its header button.
 - **"Done, I set it"** shows on the load card only, as in the panel's home.js; the plan shows the steps without it.
 

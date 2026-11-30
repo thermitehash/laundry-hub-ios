@@ -29,6 +29,8 @@ public struct LaundryCommand: Codable, Sendable, Hashable {
         "garment/from_photos",
         // v0.3.7 / v0.3.8 reads
         "care/rules", "load/plan", "washer/devices", "washer/detect", "washer/power_candidates",
+        // v0.3.15
+        "garment/list",
     ]
 
     /// Writes sent without `if_rev`: their effect doesn't depend on the record's other fields.

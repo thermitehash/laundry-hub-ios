@@ -37,7 +37,8 @@ try FileManager.default.createDirectory(atPath: outDir, withIntermediateDirector
 let names = (try FileManager.default.contentsOfDirectory(atPath: panelDir)).filter { $0.hasSuffix(".png") }.sorted()
 var written = 0, missing: [String] = []
 /// Panel screens whose app screenshot has another number (the app's 34–38 were taken before the panel's 34–36).
-let appNames = ["34-find-washer": "39-find-washer", "35-washer-roles": "40-washer-roles", "36-dry-by-hand": "41-dry-by-hand"]
+let appNames = ["34-find-washer": "39-find-washer", "35-washer-roles": "40-washer-roles", "36-dry-by-hand": "41-dry-by-hand",
+                "37-flow": "42-flow", "38-flow-drying": "43-flow-drying"]
 for file in names {
     let name = String(file.dropLast(4))
     guard let panel = load("\(panelDir)/\(file)") else { continue }

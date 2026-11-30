@@ -37,9 +37,19 @@ final class LaundryUITests: XCTestCase {
             for _ in 0..<10 where !element.exists { app.swipeUp() }
         }
         XCTAssertTrue(element.waitForExistence(timeout: 4), "\(element) exists", file: file, line: line)
+        // Bring it into the middle band, scrolling either way with slow drags. swipeUp() flings:
+        // on the taller 1.6 screens it left Re-detect under the navigation bar and a Settings
+        // row under the status bar, where a tap scrolls to the top instead.
+        let height = app.frame.height
         var tries = 0
-        while !element.isHittable, tries < 8 {
-            app.swipeUp()
+        while tries < 12 {
+            let frame = element.frame
+            let inBand = frame.minY >= height * 0.16 && frame.maxY <= height * 0.84
+            if element.isHittable, inBand || frame.height > height * 0.6 { break }
+            let up = frame.minY >= height * 0.16  // below the band (or not hittable): bring it up
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.7 : 0.35))
+            let to = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: up ? 0.4 : 0.65))
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
             tries += 1
         }
         XCTAssertTrue(element.isHittable, "\(element) on screen", file: file, line: line)
@@ -158,6 +168,76 @@ final class LaundryUITests: XCTestCase {
         settle(app, hand)
         snap(app, "41-dry-by-hand-\(suffix)")
         app.terminate()
+
+        // 42: The progress flow on Home (the panel's 37-flow).
+        app = launch(["flow"], dark: dark)
+        let flow = element(app, "flow")
+        XCTAssertTrue(flow.waitForExistence(timeout: 10))
+        settle(app, flow)
+        snap(app, "42-flow-\(suffix)")
+        // 43: Drying, grouped (the panel's 38-flow-drying).
+        element(app, "flow-drying").tap()
+        XCTAssertTrue(element(app, "flow-group-put-away").waitForExistence(timeout: 5))
+        snap(app, "43-flow-drying-\(suffix)")
+        app.terminate()
+    }
+
+    // MARK: 1.6: progress flow (0.3.15)
+
+    func testFlowStripCountsAndVoiceOver() {
+        let app = launch(["flow"])
+        let flow = element(app, "flow")
+        XCTAssertTrue(flow.waitForExistence(timeout: 10), "0.3.15 with a person: the flow shows")
+        // One row: the four steps share a top edge.
+        let steps = ["standby", "bin", "drying", "closet"].map { element(app, "flow-\($0)") }
+        XCTAssertTrue(steps.allSatisfy { $0.exists })
+        let tops = steps.map { $0.frame.minY }
+        XCTAssertLessThan((tops.max() ?? 0) - (tops.min() ?? 0), 1, "one row")
+        // VoiceOver reads "<step>, N items, button".
+        let bin = steps[1]
+        XCTAssertEqual(bin.label, "Laundry bin")
+        XCTAssertEqual(bin.value as? String, "2 items")
+        XCTAssertTrue(bin.elementType == .button || bin.isHittable)
+        XCTAssertEqual(steps[2].value as? String, "2 items, 1 to put away")
+        XCTAssertTrue(text(app, containing: "+1 to put away").exists)
+        XCTAssertEqual(steps[0].value as? String, "1 item")
+    }
+
+    func testFlowStepOpensTheFilteredClosetAndBack() {
+        let app = launch(["flow"])
+        element(app, "flow-drying").tap()
+        XCTAssertTrue(app.navigationBars["Drying"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["chip-flow"].exists && app.buttons["chip-flow"].label.contains("Yours · Drying"))
+        XCTAssertTrue(element(app, "flow-group-drying").exists && element(app, "flow-group-put-away").exists)
+        XCTAssertTrue(element(app, "flow-group-drying").label.localizedCaseInsensitiveContains("Drying · 1"), element(app, "flow-group-drying").label)
+        // Removing the chip shows every garment again.
+        app.buttons["chip-flow"].tap()
+        XCTAssertTrue(app.navigationBars["Closet"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["chip-flow"].exists)
+        // Another step, then Home.
+        app.tabBars.buttons["Home"].tap()
+        element(app, "flow-bin").tap()
+        XCTAssertTrue(app.navigationBars["Laundry bin"].waitForExistence(timeout: 5))
+        app.buttons["flow-home"].tap()
+        XCTAssertTrue(element(app, "flow").waitForExistence(timeout: 5), "back on Home")
+        // A step at 0 still opens.
+        launchAgainAtZero(app)
+    }
+
+    private func launchAgainAtZero(_ app: XCUIApplication) {
+        app.terminate()
+        let fresh = launch()  // the plain demo: Alex has nothing on the standby pile
+        let standby = element(fresh, "flow-standby")
+        XCTAssertTrue(standby.waitForExistence(timeout: 10))
+        XCTAssertEqual(standby.value as? String, "0 items")
+        standby.tap()
+        XCTAssertTrue(fresh.navigationBars["Standby pile"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element(fresh, "flow-empty").exists, "Nothing here right now")
+    }
+
+    func testOlderServerHasNoFlow() {
+        let app = launch(["v0314"])
+        XCTAssertFalse(element(app, "flow").waitForExistence(timeout: 3), "0.3.14: no flow")
     }
 
     func testLaundryScreensLight() { screens("light", dark: false) }
@@ -287,7 +367,7 @@ final class LaundryUITests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         let version = reveal(app, element(app, "about-app-version"))
         XCTAssertTrue(version.label.contains("1."), version.label)
-        XCTAssertTrue(element(app, "about-server-version").label.contains("Laundry Hub 0.3.14"), element(app, "about-server-version").label)
+        XCTAssertTrue(element(app, "about-server-version").label.contains("Laundry Hub 0.3.15"), element(app, "about-server-version").label)
         XCTAssertTrue(reveal(app, element(app, "about-privacy")).exists && element(app, "about-support").exists)
         // Leaving the demo goes back to sign-in, and nothing is kept.
         for _ in 0..<12 where !app.buttons["signout"].isHittable { app.swipeDown() }
@@ -366,7 +446,9 @@ final class LaundryUITests: XCTestCase {
         app.buttons["chip-purchases"].tap()
         reveal(app, app.buttons["tried-returning-c1"]).tap()
         XCTAssertTrue(element(app, "whose-was-this").waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["whose-confirm"].isEnabled, "this admin isn't a household person: choose first")
+        // 1.6: the demo admin is linked to Alex, so data.me preselects Alex (as on a real install).
+        XCTAssertTrue(app.buttons["whose-confirm"].isEnabled, "data.me is preselected")
+        XCTAssertTrue(app.buttons["whose-person.alex"].isSelected || app.buttons["whose-person.alex"].label.contains("Alex"))
         app.buttons["whose-person.sam"].tap()
         XCTAssertTrue(app.buttons["whose-confirm"].isEnabled)
         app.buttons["whose-confirm"].tap()
