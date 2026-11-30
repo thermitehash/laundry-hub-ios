@@ -40,7 +40,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.2 (4) | 2026-11-29 | Laundry Hub 0.3 features: wearing and the pile, fit check-ins, today's outfit with the forecast, still want this?, wardrobe stats, tried & returned, smart add, drafts and the "Add to Laundry Hub" share extension; design tokens from the server. Internal testing only. |
 | 1.3 (5) | 2026-11-29 | Care suggestions (Confirm care, the bulk screen, care rules), washer settings per bin and dry type, Wash a bin with the split by dry type, loads (manual timer, power sensor or a linked washer), Settings → Washer, and server v0.3.9's Pause / Resume, offline fallback, Clean (to put away) count and "Whose was this?". Internal testing only. |
 | 1.4 (6) | 2026-11-29 | Washer parity with the panel (server 0.3.10–0.3.13): Undo that removes the learned rule, remote start only after an admin confirms, Settings → Washer in the panel's layout with Find washer, roles summary and the power sensor picker, drying set by hand, two-line Settings rows, the Closet badge off the icon. Internal testing only. |
-| 1.5 (7) | | Server v0.3.14: "Done, I set it" on drying set by hand and the server's Clean (to put away) count. Distribution prep: Try the demo on the first screen (release builds too), Settings → About (versions, Privacy, Support), plain-word permission strings, the token cleared on the first launch after a reinstall, docs/app-store.md and docs/privacy-audit.md. First build offered for external testing. |
+| 1.5 (7) | 2026-11-29 | Server v0.3.14: "Done, I set it" on drying set by hand and the server's Clean (to put away) count. Distribution prep: Try the demo on the first screen (release builds too), Settings → About (versions, Privacy, Support), plain-word permission strings, the token cleared on the first launch after a reinstall, docs/app-store.md and docs/privacy-audit.md. Uploaded internal-only (`make testflight INTERNAL=1` sets `testFlightInternalTestingOnly`), so it can't go to the external group; the first external build needs a plain `make testflight`. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
 
@@ -75,7 +75,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 
 ## External testing (public link)
 
-- Group: **Public** (external), public link on. The first build submitted for Beta App Review: 1.5 (7).
+- Group: **Public** (external), public link on. Not set up yet. 1.5 (7) is internal-only, so the first build for Beta App Review must be uploaded with plain `make testflight` (no `INTERNAL=1`).
 - Public link: _added here once Beta App Review approves the build_.
 - Heather adds the link to the ha-laundry-hub README.
 - Each later build: add it to the Public group. Builds with the same version usually skip a second full review.
