@@ -185,7 +185,12 @@ struct AddressFinderTests {
         await client.onServerChange { server in changed.set(Account(server: server, credentials: .demo)) }
         await client.start()
         defer { Task { await client.stop() } }
-        for _ in 0..<200 where saved.value == nil { try await Task.sleep(for: .milliseconds(25)) }
+        // The keychain write comes just before the change callback: wait for both.
+        // 90 s is only a failsafe; a starved CI simulator once took ~56 s here.
+        let deadline = ContinuousClock.now + .seconds(90)
+        while saved.value == nil || changed.value == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         #expect(saved.value?.server.internalURL == Self.home)
         #expect(saved.value?.server.homeWasFound == true)
         #expect(changed.value?.server.internalURL == Self.home)
