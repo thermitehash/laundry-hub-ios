@@ -14,6 +14,8 @@ struct PurchaseCardReview: View {
     @State private var state: PurchaseReviewState
     @State private var busy = false
     @State private var matching: PurchaseCard?
+    /// Keeps the keyboard on the field being typed in while its tag disappears.
+    @FocusState private var focused: String?
     /// The card as it was when opened, in case the store drops it mid-review.
     private let opened: PurchaseCard
 
@@ -39,6 +41,12 @@ struct PurchaseCardReview: View {
                 .animation(.default, value: state.step)
             }
             .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") { focused = nil }.accessibilityIdentifier("review-keyboard-done")
+                }
+            }
             .background(Hub.surface)
             .navigationTitle("Review purchase")
             .navigationBarTitleDisplayMode(.inline)
@@ -112,7 +120,7 @@ struct PurchaseCardReview: View {
                     field("care", "Care", max: 200, placeholder: "e.g. machine wash cold")
                 }
             }
-            primary("Next", id: "review-next") { state.step = .care }
+            primary("Next", id: "review-next") { focused = nil; state.step = .care }
             if state.steps.first != .details { secondary("Back", id: "review-back") { state.step = .owner } }
         }
     }
@@ -248,6 +256,9 @@ struct PurchaseCardReview: View {
                 set: { state.set(key, String($0.prefix(max))) }
             ))
             .textFieldStyle(.roundedBorder)
+            .focused($focused, equals: key)
+            .submitLabel(.done)
+            .onSubmit { focused = nil }
             .autocorrectionDisabled()
             .textInputAutocapitalization(key == "size" ? .characters : .sentences)
             .accessibilityLabel(label)

@@ -586,12 +586,9 @@ final class LaundryUITests: XCTestCase {
         XCTAssertEqual(element(app, "review-field-material").value as? String, "100% merino wool, from email")
         // Editing drops the tag.
         size.tap()
-        size.typeText(" ")
-        print("DBG1", size.value ?? "nil", app.keyboards.count, size.hasFocus)
-        size.typeText("T")
-        print("DBG2", size.value ?? "nil", app.keyboards.count, size.hasFocus)
-        size.typeText("all\n")
+        size.typeText(" Tall")
         XCTAssertEqual(size.value as? String, "M Tall")
+        app.buttons["review-keyboard-done"].firstMatch.tap()
         reveal(app, app.buttons["review-next"]).tap()
         // Care: the server's suggestion, tagged "suggested".
         let darks = app.buttons["review-wash_bin-bin_darks"]
