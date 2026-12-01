@@ -6,6 +6,7 @@ struct SettingsView: View {
     @Environment(\.openURL) private var openURL
     @State private var confirmSignOut = false
     @State private var confirmReset = false
+    @State private var confirmRemove: ServerRoute.Using?
     @State private var diagnostics: URL?
 
     var body: some View {
@@ -15,12 +16,18 @@ struct SettingsView: View {
         List {
             Section("Home Assistant") {
                 let route = model.serverRoute
-                LabeledContent("Home", value: ServerRoute.display(route?.home) ?? "Not set")
-                    .accessibilityElement(children: .combine)
+                AddressRow(label: "Home", address: route?.home, found: route?.homeFound == true)
                     .accessibilityIdentifier("server-home")
-                LabeledContent("Remote", value: ServerRoute.display(route?.remote) ?? "Not set")
-                    .accessibilityElement(children: .combine)
+                if route?.homeFound == true {
+                    Button("Remove found Home address", role: .destructive) { confirmRemove = .home }
+                        .accessibilityIdentifier("remove-found-home")
+                }
+                AddressRow(label: "Remote", address: route?.remote, found: route?.remoteFound == true)
                     .accessibilityIdentifier("server-remote")
+                if route?.remoteFound == true {
+                    Button("Remove found Remote address", role: .destructive) { confirmRemove = .remote }
+                        .accessibilityIdentifier("remove-found-remote")
+                }
                 LabeledContent("Using") { UsingBadge(using: route?.using, connected: route?.active != nil) }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("server-using")
@@ -193,6 +200,15 @@ struct SettingsView: View {
         } message: {
             Text(store.outboxCount > 0 ? "\(store.outboxCount) change\(store.outboxCount == 1 ? " hasn't" : "s haven't") reached Home Assistant and will be lost." : "The cache and photos on this iPhone are deleted.")
         }
+        .confirmationDialog(confirmRemove == .remote ? "Remove the Remote address?" : "Remove the Home address?",
+                            isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }),
+                            titleVisibility: .visible, presenting: confirmRemove) { which in
+            Button("Remove", role: .destructive) { Task { await model.removeFoundAddress(which) } }
+        } message: { which in
+            Text(which == .home
+                 ? "Laundry Hub found this address on your home network. It won't add it again until you sign in again."
+                 : "Laundry Hub found this address in your Home Assistant settings. It won't add it again until you sign in again.")
+        }
     }
 
     static let optionalFeatures: [(name: String, capability: String)] = [
@@ -258,6 +274,25 @@ struct SettingsView: View {
                 if !accepted, let base { openURL(base.appending(path: path)) }
             }
         }
+    }
+}
+
+/// Settings → Home Assistant → Home / Remote: the address, and "Found
+/// automatically" under it when the app added it by itself (1.8).
+struct AddressRow: View {
+    let label: String
+    let address: URL?
+    let found: Bool
+
+    var body: some View {
+        LabeledContent {
+            Text(ServerRoute.display(address) ?? "Not set")
+        } label: {
+            Text(label)
+            if found { Text("Found automatically") }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label), \(ServerRoute.display(address) ?? "not set")\(found ? ", found automatically" : "")")
     }
 }
 

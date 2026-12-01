@@ -124,6 +124,10 @@ public actor FakeHAServer {
     public func user(for token: String) -> User? { users[token] }
 
     public func setFailAll(_ value: Bool) { failAllCommands = value }
+    /// Core's `get_config` (1.8's address finder reads internal_url/external_url).
+    public var haConfig: JSONValue = ["location_name": "Home", "version": "2026.11.0",
+                                      "internal_url": .null, "external_url": .null]
+    public func setHAConfig(_ value: JSONValue) { haConfig = value }
     public func setIntegrationVersion(_ value: String) { integrationVersion = value }
     public func setMinClient(_ value: Int?) { minClient = value }
     public func setAPIVersionsSupported(_ value: [Int]?) { apiVersionsSupported = value }

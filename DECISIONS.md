@@ -648,3 +648,33 @@ as the source of truth.
      `new_garment` takes owner / size / fields and matches one unit per call. An older capability set (scenario
      `v0315`) sends neither field. The demo now reports 0.3.16. Scenario `order` adds a second item to the
      Northfold order.
+
+## 1.8 (11): missing Home / Remote address added automatically (app-only)
+
+163. **Where the address comes from.** After a connect (the reconnect loop, not the sign-in check), when the
+     account lacks its Home or Remote address, the app reads core's `get_config` over the connection it already
+     has. `internal_url` fills Home, `external_url` fills Remote. Bonjour on home Wi-Fi is the fallback when
+     `get_config` has none. A typed address is never replaced.
+164. **How "same instance" is proved, without sending the token.** Core serves its instance id (`uuid`) only in
+     its Bonjour TXT record; no authenticated API returns it (`/api/discovery_info` is gone), and the server is
+     not changed for this (app-only). So an address is saved only when exactly one Bonjour record with a `uuid`:
+     - announces the address the account already uses (its Remote, or its Home),
+     - has the signed-in server's location name and version (from `get_config`),
+     - and announces the candidate address too, with `get_config` agreeing when it has one.
+     A second instance claiming the same address, a missing `uuid`, or any disagreement means nothing is saved.
+     That `uuid` is pinned in the account (`ServerConfig.found.instanceID`); later finds must match it.
+165. **A found Home address is checked again before every use.** `EndpointSelector` uses it only after it
+     answers and a Bonjour record with the pinned `uuid` announces it on the current network (3 s browse, early
+     exit). Without that, the app uses Remote. Typed addresses aren't checked, as before.
+166. **A found Remote address must be https** and is checked only when saved. Off home Wi-Fi there is no Bonjour
+     to ask; TLS then guarantees the host is the one Home Assistant itself named. Plain-http remotes are never added.
+167. **Away from home nothing is saved.** `get_config` alone can't prove the address belongs to this instance,
+     so the app waits until it's on home Wi-Fi (or Local Network access is on). It tries once per connection.
+168. **Settings → Home Assistant** shows "Found automatically" under the row's name, and a "Remove found …
+     address" button (with a confirmation). Remove clears the address, reconnects if it was in use, and stops the
+     app adding that address again until the next sign-in.
+169. **Stored additively.** `ServerConfig.found` is optional, so 1.7 accounts decode unchanged and an account
+     with nothing found saves the same JSON as before. Sign-out cancels a find in progress, so it can't write the
+     account back after the Keychain was cleared.
+170. **Demo and UI tests:** the demo never runs the finder. `-demoFoundHome` marks the demo's Home address as found
+     (screenshots 48, and the Remove test).

@@ -94,6 +94,11 @@ skips the sheet.
 
 1. The app finds Home Assistant with Bonjour, or you type its address. Add a remote address too, and the app uses
    it whenever the home one doesn't answer.
+   - **1.8:** if you signed in with only one address (say, the remote one while away), the app adds the other by
+     itself: from Home Assistant's own settings (`internal_url` / `external_url`), or from Bonjour on home Wi-Fi.
+     It saves an address only after a Bonjour record with Home Assistant's instance id (`uuid`) shows it's the same
+     server, and checks a found Home address again before each use, so your token never goes to another server.
+     Settings → Home Assistant marks it "Found automatically", with Remove.
 2. **Sign in with Home Assistant** opens HA's own login page. The app's OAuth client ID is
    `https://thermitehash.github.io/laundry-hub-ios/client/` ([docs/client/index.html](docs/client/index.html)),
    which declares the redirect URI `laundryhub://auth`. The page must be live on GitHub Pages (main branch, `/docs`)
@@ -123,6 +128,7 @@ just hides those features.
 | 1.5 (7), 1.5 (8) | 0.2.3 | 0.3.14 ("Done, I set it", clean counts) |
 | 1.6 (9) | 0.2.3 | 0.3.15 (progress flow) |
 | 1.7 (10) | 0.2.3 | 0.3.16 (per-card purchase review) |
+| 1.8 (11) | 0.2.3 | 0.3.16 (app-only: missing Home/Remote address added automatically) |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
 

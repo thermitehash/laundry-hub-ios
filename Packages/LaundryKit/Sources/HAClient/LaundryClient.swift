@@ -70,13 +70,68 @@ public actor LaundryClient {
     private var opening: Task<Void, any Error>?
     /// Bumped by `stop()`: a connect that started before it must not take over.
     private var generation = 0
+    /// 1.8: what's announced on the local network (Bonjour). Nil turns the
+    /// address finder off (tests, the demo).
+    public typealias Nearby = @Sendable () async -> [DiscoveredServer]
+    private let nearby: Nearby?
+    private var finding: Task<Void, Never>?
+    /// Called after the finder saved a new address (Settings refreshes from it).
+    private var onServerChange: (@Sendable (ServerConfig) -> Void)?
 
     public init(tokens: TokenProvider, transportFactory: @escaping TransportFactory = URLSessionWebSocketTransport.factory,
-                http: any HTTPTransport = URLSessionHTTP(), selector: EndpointSelector = EndpointSelector()) {
+                http: any HTTPTransport = URLSessionHTTP(), selector: EndpointSelector = EndpointSelector(),
+                nearby: Nearby? = nil) {
         self.tokens = tokens
         self.transportFactory = transportFactory
         self.http = http
         self.selector = selector
+        self.nearby = nearby
+    }
+
+    public func onServerChange(_ handler: @escaping @Sendable (ServerConfig) -> Void) { onServerChange = handler }
+
+    /// After a connect: fill a missing Home or Remote address (`AddressFinder`).
+    /// Once per connection, in the background; failures only log. Only while
+    /// `start()`ed: a sign-in check (`connectOnce`) must not save anything.
+    private func findAddresses(on connection: HAConnection) {
+        guard let nearby, runTask != nil, finding == nil else { return }
+        let started = generation
+        finding = Task {
+            defer { self.finishFinding() }
+            let account = await tokens.current
+            guard !account.isDemo, AddressFinder.needsLookup(account.server) else { return }
+            guard let json = try? await connection.send("get_config", timeout: .seconds(10)) else {
+                diag("connection", "address finder: get_config failed", level: .warning)
+                return
+            }
+            let config = HAConfigInfo(json)
+            let records = await nearby()
+            let current = await tokens.current.server
+            guard let updated = AddressFinder.propose(server: current, config: config, nearby: records) else {
+                diag("connection", "address finder: nothing to add (\(records.count) nearby)")
+                return
+            }
+            // stop() (sign-out) since: never write the account back.
+            guard !Task.isCancelled, await self.generation == started else { return }
+            await tokens.updateServer(updated)
+            let added = [updated.internalURL != current.internalURL ? "Home" : nil,
+                         updated.externalURL != current.externalURL ? "Remote" : nil].compactMap { $0 }
+            diag("connection", "address finder: added \(added.joined(separator: " and ")) address")
+            self.onServerChange?(updated)
+        }
+    }
+
+    private func finishFinding() { finding = nil }
+
+    /// Settings → Remove on an address the app found. Reconnects when it was in use.
+    public func removeFoundAddress(_ which: ServerRoute.Using) async {
+        let current = await tokens.current.server
+        let updated = AddressFinder.remove(which, from: current)
+        guard updated != current else { return }
+        await tokens.updateServer(updated)
+        onServerChange?(updated)
+        let removed = which == .home ? current.internalURL : current.externalURL
+        if let base, let removed, ServerRoute.sameEndpoint(base, removed) { reconnect() }
     }
 
     public var account: Account { get async { await tokens.current } }
@@ -120,6 +175,7 @@ public actor LaundryClient {
 
     public func stop() {
         generation += 1
+        finding?.cancel()
         runTask?.cancel()
         runTask = nil
         opening?.cancel()
@@ -264,6 +320,7 @@ public actor LaundryClient {
         let route = ServerRoute(server: account.server, connected: base)
         diag("connection", "using \(route.using?.rawValue ?? "server") \(ServerRoute.redacted(base))")
         setState(.connected(base: base))
+        findAddresses(on: connection)
     }
 
     // MARK: Commands
