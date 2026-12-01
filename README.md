@@ -52,6 +52,11 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
     splits the load by each garment's dry type, with the gentlest heat and what to take out before drying; a timer,
     a smart-plug power sensor or a linked washer (Settings → Washer). Start load always asks before a washer can start
     remotely. After a load, machine-dried garments show under "Clean (to put away)".
+  - **0.3.16 (app 1.7):** review one purchase at a time. Each card has its own Review button (or tap its photo or
+    title): Whose is it? → details → care → Tag it now or Wardrobe only. Name, brand, size, colour, material and care
+    come prefilled from the order email, and wash bin and dry type as suggestions, each tagged "from email" or
+    "suggested"; edit anything and the tag goes. A ×2 card or a multi-item order goes one item at a time with Next,
+    and Done returns to Purchases where you were.
   - **0.3.15 (app 1.6):** the progress flow at the top of Home: Standby pile → Laundry bin → Drying → Closet for
     your own garments, live. Tap a step to see those garments.
   - **0.3.14 (app 1.5):** "Done, I set it" on drying set by hand, and the server's own Clean (to put away) count.
@@ -117,6 +122,7 @@ just hides those features.
 | 1.4 (6) | 0.2.3 | 0.3.13 (washer parity) |
 | 1.5 (7), 1.5 (8) | 0.2.3 | 0.3.14 ("Done, I set it", clean counts) |
 | 1.6 (9) | 0.2.3 | 0.3.15 (progress flow) |
+| 1.7 (10) | 0.2.3 | 0.3.16 (per-card purchase review) |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
 

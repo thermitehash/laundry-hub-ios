@@ -158,5 +158,10 @@ free numbers.
 - **The progress flow** uses `data.flow`, then each garment's server `flow` once garments move (`changes` doesn't
   carry `data.flow`), so it's live and always the server's mapping. "Home" sits in the navigation bar where the
   panel has its header button.
+- **Per-card purchase review** (0.3.16) has the panel's four steps (Whose is it?, details, care, finish) with the
+  same dots, tags and wording, as a full-screen cover over Purchases instead of replacing the list in place; the
+  list keeps its scroll position underneath. The text fields stack under their labels as in the panel; wash bin and
+  dry type are chips with "Suggest for me" first. iOS adds a keyboard Done button. Side by side: panel 39–42 next
+  to the app's 44–47 (the app numbers the details step before care, in step order).
 - **"Done, I set it"** shows on the load card only, as in the panel's home.js; the plan shows the steps without it.
 

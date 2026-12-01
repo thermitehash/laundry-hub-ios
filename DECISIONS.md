@@ -594,3 +594,57 @@ Decisions made while building Laundry Hub for iOS, newest last. Each says what w
        - the optimistic stamp touches only moved garments.
      - The fake server keeps flow.py's rules (it stands in for flow.py), with `setFlowOverride` for a
        different mapping.
+
+## 1.7 (10): per-card purchase review (Laundry Hub 0.3.16)
+
+Decided without asking, with Laundry Hub v0.3.16 (`docs/app-api.md`, `frontend/closet.js`, panel screenshots 39–42)
+as the source of truth.
+
+149. **Four steps, like the panel, not three.** The brief listed Owner → Details (with wash bin and dry type) →
+     Finish. The panel's review (closet.js `purchaseReview`, screenshots 39–42) has care as its own step: Whose is
+     it? → details → care → finish. The app follows the panel, so the two match step for step and the dots read
+     "Step n of 4" (members: of 3).
+150. **Members skip "Whose is it?"**, as in the panel (`reviewStepFor`). The server only lets a member add a
+     garment for themselves, so the step would have one choice. Members don't send `owner`, and they don't call
+     `review_values`: their card's `review_fields` is already for them.
+151. **The owner step preselects `data.me`**, or "No owner" for an admin not linked to a person (closet.js
+     `freshReview`). The owner chosen last carries over to the next unit or item within the same review only.
+     Closing the review forgets it.
+152. **A full-screen cover over Purchases, not in place.** The panel swaps its list for the review. On iOS a cover
+     keeps the list, with its scroll position, untouched underneath, so Done (or finishing) returns to exactly
+     where you were with no scroll bookkeeping.
+153. **Wardrobe only on the last unit closes the review with a toast**, as the panel does for a single card
+     ("<name> added to the closet"). When the card or order has more, it shows "added" with Next item in this
+     order and Done. **Tag it now always stays** on a "Tap the tag now" card (the server's `data.link` countdown)
+     with Next / Done, so the user decides when to move on. Nothing finishes on its own.
+154. **"Next item in this order" counts `updated` cards as waiting.** The contract says `status: "new"`. The
+     panel's `nextInOrder` uses every unmatched card, and an `updated` card (a later email changed it) is still
+     waiting for review. The same card comes first while it has units left.
+155. **Tags show exactly the server's `source`:** "from email" for `email`, "suggested" for `suggested`, and a
+     newer source as its own words (`by_user` → "by user"). The app never parses or guesses a value. Editing a
+     field (any change to its text, or another chip) drops its tag. Typing the same value back doesn't bring it
+     back.
+156. **`review_values` fills only wash bin and dry type, and never overwrites a pick.** The text fields come from
+     the card's `review_fields`, which don't depend on the owner. A later `review_values` (going Back and choosing
+     another owner) updates wash bin and dry type unless the user already picked one, as in closet.js
+     `reviewStep`. If the call fails (offline), the review carries on with the card's values.
+157. **`new_garment` sends what closet.js `reviewAdd` sends:** `fields` with brand / colour / material / care as
+     text or `null`, and `name` only when not empty. `size` is the field's text (≤20) or `null`. `care` is "later"
+     when Decide care later is on, `{wash_bin, dry_type}` with whatever was chosen, else "accept".
+158. **The card's photo and title open the review only when the review is offered** (0.3.16 and the user may
+     add from that card). Otherwise they stay plain text, so 0.3.15 behaves exactly as 1.6. The top Review button
+     and its flow are unchanged.
+159. **Not clothing and It's a garment I have** show on the first step, as in the panel. Both close the review
+     afterwards: they end that card, and the panel returns to Purchases too.
+160. **VoiceOver.** A field reads "Size, M Tall, from email" (label = field name, value = text and tag). The tag
+     beside the label is hidden, because the field already says it. Chips read "Wash bin, Darks, selected,
+     suggested". Dots read "Step 2 of 4". The card's Review button reads "Review <name>". The photo and title are
+     buttons with the hint "Opens the review of this purchase".
+161. **The keyboard gets a Done button and keeps focus** (`@FocusState`). Without it, the first keystroke in a
+     prefilled field removed its tag and re-rendered the label row. The UI test caught later keystrokes being lost.
+162. **FakeHA follows prefill.py closely enough to test against.** Cards get `order_key` (`store_key:order_ref`)
+     and `review_fields` (seeded email values plus the card's own; a wash bin and dry type from care or fabric
+     text first, else from the owner's past garments of that brand). `review_values` follows the same rules.
+     `new_garment` takes owner / size / fields and matches one unit per call. An older capability set (scenario
+     `v0315`) sends neither field. The demo now reports 0.3.16. Scenario `order` adds a second item to the
+     Northfold order.

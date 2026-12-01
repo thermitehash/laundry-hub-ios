@@ -207,6 +207,29 @@ What the first 1.3 branch guessed, and what v0.3.9 really sends:
   It's in the command set and the fake server. The app filters its own cache instead, which works offline and
   live.
 
+## v0.3.16: per-card purchase review (app 1.7)
+
+Built against the `v0.3.16` tag (PR #30, `eaf0ec0`): `docs/app-api.md` "Purchase review, one card at a time",
+`websocket.py` (`ws_purchases_new_garment`, `ws_purchases_review_values`) and `prefill.py`.
+
+- **Capability `purchase_prefill`.** The whole per-card review is gated on it. Without it, Purchases is exactly 1.6
+  plus "Reviewing one purchase at a time, prefilled from the email needs Laundry Hub 0.3.16." for admins.
+- **Cards** add `order_key` and `review_fields: {field: {value, source, …}}` (`PurchaseCard.orderKey` /
+  `.reviewFields`, decoded additively and kept in the cached server JSON):
+  - `name`, `brand`, `color`, `material`, `care`, `quantity` (a number, read as text): `source: "email"`;
+  - `size`: `{value, label, system, cut, note, raw, source}`; the review shows `value` ("L Tall");
+  - `wash_bin`, `dry_type`: `{value, source: "suggested", basis}` with `basis` `care`, `material` or `history`;
+  - a missing field is blank; a malformed entry is skipped (counted in `DecodeIssues`), never fatal.
+- **`purchases/review_values {card_id, owner?}`** (read, purchase policy) → `{card_id, owner, fields}`. Called when
+  leaving the owner step; only `wash_bin` / `dry_type` are taken from it, and only if the user hasn't picked them.
+- **`purchases/new_garment {card_id, owner?, size?, care?, fields?}`**: admins send `owner` (a person or `null`),
+  members leave it out; `size` is the field's text (≤20); `fields` sends brand / colour / material / care as text
+  or `null`, and `name` only when not empty (closet.js `reviewAdd`). Each call matches one unit.
+- **Tag it now** = `garment/attach_tag {garment_id}` without `uid` (`AppModel.startAttach`); **Wardrobe only** =
+  just `new_garment`.
+- **Next item in this order**: the same card while it still waits with units left, then another waiting card with
+  the same `order_key` not yet opened in this review.
+
 ## Server wishlist
 
 - Shipped in v0.3.11 and used by 1.4: `care/undo_learned` (phone-tap Undo removes the learned rule) and admin-only

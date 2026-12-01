@@ -41,7 +41,8 @@ public enum Policy: String, Sendable {
         // v0.3.8: anyone may run a load (members see only their own garments in it).
         case "load/start", "load/done", "load/cancel", "load/pause", "load/dry_set": .tap
         // v0.2.6 "purchase" policy: members match and dismiss cards assigned to them.
-        case "purchases/match", "purchases/dismiss", "tryon/from_card", "purchases/new_garment": .assigned
+        case "purchases/match", "purchases/dismiss", "tryon/from_card", "purchases/new_garment",
+             "purchases/review_values": .assigned
         default: .admin
         }
     }
@@ -250,6 +251,7 @@ public struct Permissions: Sendable, Hashable {
     public var hasDrySetByHand: Bool { has(Capability.drySetByHand) }
     public var hasCleanCounts: Bool { has(Capability.cleanCounts) }
     public var hasFlow: Bool { has(Capability.flow) }
+    public var hasPurchasePrefill: Bool { has(Capability.purchasePrefill) }
 
     public func canConfirmCare(_ garment: Garment) -> Bool {
         hasCareSuggest && garment.v3.careToConfirm && allows(.careConfirm(garment.id), garment: garment)
@@ -263,6 +265,13 @@ public struct Permissions: Sendable, Hashable {
     public func canNewGarmentFromCard(_ card: PurchaseCard) -> Bool {
         hasCareSuggest && allows(.newGarmentFromCard(card.id), card: card)
     }
+
+    /// 0.3.16: the per-card review (its own Review button, photo or title).
+    public func canReviewCard(_ card: PurchaseCard) -> Bool {
+        hasPurchasePrefill && canNewGarmentFromCard(card)
+    }
+    /// The review's "Whose is it?" step: admins only (members add for themselves).
+    public var reviewAsksOwner: Bool { isAdmin }
 
     /// Smart add makes untagged garments: admins, or members with an owner.
     public var canSmartAdd: Bool { hasSmartAdd && (isAdmin || owner != nil) }

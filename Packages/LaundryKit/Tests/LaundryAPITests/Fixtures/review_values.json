@@ -1,0 +1,10 @@
+{
+  "card_id": "01JD2RUMIA0000000000000001",
+  "owner": "person.sam",
+  "fields": {
+    "name": {"value": "RUMIA Dress", "source": "email"},
+    "size": {"value": "L Tall", "label": "L", "system": "letter", "cut": "tall", "note": null, "raw": "L Tall", "source": "email"},
+    "wash_bin": {"value": "bin_colors", "source": "suggested", "basis": "history"},
+    "dry_type": {"value": "dry_flat", "source": "suggested", "basis": "history"}
+  }
+}

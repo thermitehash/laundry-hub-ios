@@ -14,6 +14,8 @@ struct PurchasesView: View {
     @State private var selection: Set<String> = []
     @State private var assigningSelection = false
     @State private var whose: PurchaseCard?
+    /// 1.7: the card under review (its own Review button, photo or title).
+    @State private var reviewing: PurchaseCard?
 
     enum OwnerFilter: Hashable { case all, unassigned, person(String) }
 
@@ -60,6 +62,10 @@ struct PurchasesView: View {
             }
             .presentationDetents([.large])
             .scanButton()
+        }
+        .fullScreenCover(item: $reviewing) { card in
+            PurchaseCardReview(card: card, isMember: !permissions.isAdmin, me: model.store.meta.me)
+                .scanButton()
         }
         .fullScreenCover(isPresented: $router.reviewingPurchases) {
             PurchaseReview(cards: model.store.purchasesToReview(for: permissions))
@@ -166,6 +172,10 @@ struct PurchasesView: View {
         if permissions.isAdmin, !permissions.hasPurchaseAssign {
             NeedsVersionNote(feature: "Assigning purchases to people", capability: Capability.purchaseAssign)
         }
+        if permissions.isAdmin, !permissions.hasPurchasePrefill, !archived {
+            NeedsVersionNote(feature: "Reviewing one purchase at a time, prefilled from the email", capability: Capability.purchasePrefill)
+                .accessibilityIdentifier("review-needs-version")
+        }
     }
 
     // MARK: Rows
@@ -180,7 +190,8 @@ struct PurchasesView: View {
                     .padding(.top, 4)
                     .accessibilityHidden(true)
             }
-            InboxCard(card: card, archived: archived, onMatch: canMatch ? { matching = card } : nil)
+            InboxCard(card: card, archived: archived, onMatch: canMatch ? { matching = card } : nil,
+                      onReview: !archived && !selecting && permissions.canReviewCard(card) ? { reviewing = card } : nil)
         }
         .contentShape(Rectangle())
         .onTapGesture { if selecting { toggle(card.id) } }
@@ -298,6 +309,8 @@ struct InboxCard: View {
     let card: PurchaseCard
     var archived = false
     var onMatch: (() -> Void)?
+    /// 1.7 (0.3.16): opens the review of this one card (the Review button, photo or title).
+    var onReview: (() -> Void)?
     @State private var showHistory = false
     @State private var pickingOwner = false
     @State private var splitting = false
@@ -307,11 +320,17 @@ struct InboxCard: View {
         let permissions = model.permissions
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                CardPhoto(card: card)
-                    .frame(width: 96, height: 96)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                reviewTap {
+                    CardPhoto(card: card)
+                        .frame(width: 96, height: 96)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                }
+                .accessibilityHidden(onReview == nil)
+                .accessibilityLabel("Photo of \(card.name)")
+                .accessibilityIdentifier("purchase-photo-\(card.id)")
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(card.name).font(.headline).foregroundStyle(Hub.ink)
+                    reviewTap { Text(card.name).font(.headline).foregroundStyle(Hub.ink).multilineTextAlignment(.leading) }
+                        .accessibilityIdentifier("purchase-title-\(card.id)")
                     let fitLine = card.fit.map { $0.capitalized } ?? card.cut
                     let details = [card.brand, card.color, card.size, card.sizeCut?.capitalized, fitLine]
                         .compactMap { $0?.isEmpty == false ? $0 : nil }
@@ -328,6 +347,14 @@ struct InboxCard: View {
                 Spacer(minLength: 0)
             }
             // v0.3.2: an earlier try-on, the brand's size notes, and Tried — returning.
+            if let onReview {
+                Button("Review", action: onReview)
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .accessibilityLabel("Review \(card.name)")
+                    .accessibilityHint("Whose it is, its details and care, then add it to the closet")
+                    .accessibilityIdentifier("review-card-\(card.id)")
+            }
             if let tried = card.triedBefore { TriedBeforeBadge(tried: tried) }
             if let brand = card.brand {
                 let notes = model.store.meta.tryons.values.flatMap { $0.notes(forBrand: brand) }
@@ -370,6 +397,17 @@ struct InboxCard: View {
                     model.perform(.splitPurchase(card.id, purchaseID: line.id), label: "splitting \(card.name)")
                 }
             }
+        }
+    }
+
+    /// The photo and title open the review when it's offered; otherwise they're plain.
+    @ViewBuilder private func reviewTap<Label: View>(@ViewBuilder _ label: () -> Label) -> some View {
+        if let onReview {
+            Button(action: onReview, label: label)
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens the review of this purchase")
+        } else {
+            label()
         }
     }
 
