@@ -255,7 +255,12 @@ struct PurchaseCardReview: View {
                 get: { state.value(key) },
                 set: { state.set(key, String($0.prefix(max))) }
             ))
-            .textFieldStyle(.roundedBorder)
+            // The panel's inputs: card-coloured with a border, in light and dark (.roundedBorder is black in dark).
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 12)
+            .frame(minHeight: Hub.touch)
+            .background(Hub.card, in: RoundedRectangle(cornerRadius: Hub.radiusControl))
+            .overlay(RoundedRectangle(cornerRadius: Hub.radiusControl).strokeBorder(Hub.borderStrong))
             .focused($focused, equals: key)
             .submitLabel(.done)
             .onSubmit { focused = nil }
