@@ -15,11 +15,16 @@ public struct ServerRoute: Equatable, Sendable {
     public var remote: URL?
     /// The URL of the open connection; nil while offline or connecting.
     public var active: URL?
+    /// 1.8: the app added this address by itself ("Found automatically").
+    public var homeFound = false
+    public var remoteFound = false
 
     public init(server: ServerConfig, connected: URL?) {
         home = server.internalURL
         remote = server.externalURL
         active = connected
+        homeFound = server.homeWasFound
+        remoteFound = server.remoteWasFound
     }
 
     public init(home: URL?, remote: URL?, active: URL?) {

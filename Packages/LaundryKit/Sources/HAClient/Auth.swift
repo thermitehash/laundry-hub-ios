@@ -135,12 +135,22 @@ public struct ServerConfig: Codable, Sendable, Hashable {
     public var internalURL: URL?
     public var externalURL: URL?
     public var name: String?
+    /// 1.8: which address the app added by itself, and the Home Assistant
+    /// instance (its uuid) both were checked against. Nil on accounts from
+    /// before 1.8 and when nothing was found.
+    public var found: FoundAddresses?
 
-    public init(internalURL: URL?, externalURL: URL?, name: String? = nil) {
+    public init(internalURL: URL?, externalURL: URL?, name: String? = nil, found: FoundAddresses? = nil) {
         self.internalURL = internalURL
         self.externalURL = externalURL
         self.name = name
+        self.found = found
     }
+
+    /// The Home address was added automatically (not typed at sign-in).
+    public var homeWasFound: Bool { internalURL != nil && found?.home == true }
+    /// The Remote address was added automatically (not typed at sign-in).
+    public var remoteWasFound: Bool { externalURL != nil && found?.remote == true }
 
     public var candidates: [URL] { [internalURL, externalURL].compactMap { $0 } }
     public var primary: URL? { internalURL ?? externalURL }
@@ -164,6 +174,26 @@ public struct ServerConfig: Codable, Sendable, Hashable {
         components.user = nil
         components.password = nil
         return components.url
+    }
+}
+
+/// What `AddressFinder` added to a `ServerConfig`. `removedHome`/`removedRemote`
+/// remember a "Remove" in Settings so the address isn't added straight back.
+public struct FoundAddresses: Codable, Sendable, Hashable {
+    /// Home Assistant's instance id (the `uuid` it announces over Bonjour).
+    public var instanceID: String
+    public var home: Bool
+    public var remote: Bool
+    public var removedHome: Bool
+    public var removedRemote: Bool
+
+    public init(instanceID: String, home: Bool = false, remote: Bool = false,
+                removedHome: Bool = false, removedRemote: Bool = false) {
+        self.instanceID = instanceID
+        self.home = home
+        self.remote = remote
+        self.removedHome = removedHome
+        self.removedRemote = removedRemote
     }
 }
 
@@ -199,6 +229,13 @@ public actor TokenProvider {
     }
 
     public var current: Account { account }
+
+    /// Replace the saved addresses (1.8 auto-add, or Remove in Settings) and save.
+    public func updateServer(_ server: ServerConfig) {
+        guard server != account.server else { return }
+        account.server = server
+        persist(account)
+    }
 
     public func accessToken(base: URL) async throws -> String {
         switch account.credentials {

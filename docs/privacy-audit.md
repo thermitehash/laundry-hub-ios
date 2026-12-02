@@ -18,7 +18,7 @@ or a permission is added.
 | User's Home Assistant (WebSocket `/api/websocket`) | Signed in, while the app is open (and in background refresh) | The HA access token, Laundry Hub commands and edits | `HAClient/LaundryClient.swift`, `HAClient/WebSocketTransport.swift` |
 | User's Home Assistant (HTTP) | Photos, the Clean (to put away) sensor (`/api/states/…`), token refresh and revoke (`/auth/token`) | Photos the user adds, the token | `HAClient/LaundryClient.swift`, `HAClient/Auth.swift` |
 | User's Home Assistant login page | Sign in with Home Assistant (`ASWebAuthenticationSession`) | The user types their HA credentials into HA's own page | `App/Auth/SignInView.swift` |
-| Home network (Bonjour `_home-assistant._tcp`) | Sign-in screen only | A local multicast browse; nothing about the user | `HAClient/Discovery.swift` |
+| Home network (Bonjour `_home-assistant._tcp`) | Sign-in screen; and (1.8) after connecting when the account is missing its Home or Remote address, and before using a Home address the app found itself | A local multicast browse; nothing about the user. The token is never sent to a found address until its instance id (`uuid`) matches | `HAClient/Discovery.swift`, `HAClient/AddressFinder.swift` |
 | Links the user taps (product pages, Privacy, Support) | Only when tapped | Opened in Safari / `SFSafariViewController`, outside the app's data | `GarmentDetailView`, `GarmentV3Sections`, `AboutSection` |
 | Share sheet (Share diagnostics) | Only when the user shares it | The app's own log, without tokens, wherever the user sends it | `SettingsView`, `HAClient/Diagnostics.swift` |
 

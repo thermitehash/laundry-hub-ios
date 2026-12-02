@@ -35,6 +35,10 @@ actor FakeSession {
                   "result": ["id": .string(user.id), "name": .string(user.name), "is_admin": .bool(user.role == .admin)]])
             return
         }
+        if type == "get_config" {
+            emit(["id": .number(Double(id)), "type": "result", "success": true, "result": await server.haConfig])
+            return
+        }
         guard type.hasPrefix("laundry_hub/") else {
             emitError(id, code: "unknown_command", message: "Unknown command.")
             return

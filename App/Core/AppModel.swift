@@ -210,9 +210,11 @@ final class AppModel {
         // A new sign-in always starts from an empty cache; the first connect
         // claims it for this (server, user) and does a full load.
         await wipeLocalData()
-        keychain.setCodable(account, for: Self.accountKey)
+        // The latest copy: the 1.8 address finder may already have added an address.
+        let saved = await engine.client.account
+        keychain.setCodable(saved, for: Self.accountKey)
         diag("auth", "signed in")
-        await activate(account, engine: engine)
+        await activate(saved, engine: engine)
     }
 
     /// "Try the demo" (and `-demo` in UI tests): a sample household on an
@@ -226,11 +228,16 @@ final class AppModel {
         demoServer = server
         // A home address and a remote one, like a real install. `-demoNetwork remote`
         // simulates cellular (home doesn't answer); the default is home Wi-Fi.
+        // `-demoFoundHome` (UI tests, screenshots): the Home address shows as found
+        // automatically (1.8), as after signing in away from home.
+        let found = arguments.contains("-demoFoundHome") ? FoundAddresses(instanceID: "demo", home: true) : nil
         let account = Account(server: ServerConfig(internalURL: URL(string: "http://homeassistant.local:8123"),
-                                                   externalURL: URL(string: "https://example.ui.nabu.casa"), name: "Demo home"),
+                                                   externalURL: URL(string: "https://example.ui.nabu.casa"), name: "Demo home",
+                                                   found: found),
                               credentials: member ? .longLived("member-token") : .demo)
         let atHome = argument("-demoNetwork") != "remote"
-        let selector = EndpointSelector(probe: { base, _ in base.host() == "homeassistant.local" ? atHome : true })
+        let selector = EndpointSelector(probe: { base, _ in base.host() == "homeassistant.local" ? atHome : true },
+                                        verifier: { _, _ in true })
         // Demo accounts aren't saved: the demo always starts fresh.
         let engine = makeEngine(for: account, transport: FakeWebSocket.factory(server, latency: .milliseconds(15)),
                                 http: FakeHTTP(server: server), demo: true, selector: selector)
@@ -279,7 +286,17 @@ final class AppModel {
             keychain.setCodable(account, for: key)
         }
         let tokens = TokenProvider(account: account, persist: persist)
-        let client = LaundryClient(tokens: tokens, transportFactory: transport, http: http, selector: selector)
+        // 1.8: real accounts fill a missing Home/Remote address and check a found
+        // Home address against the instance's uuid before using it. The demo doesn't.
+        let chosen: EndpointSelector = demo ? selector : EndpointSelector(verifier: EndpointSelector.bonjour)
+        let bonjour: LaundryClient.Nearby = { @Sendable in await ServerBrowser.nearby() }
+        let nearby: LaundryClient.Nearby? = demo ? nil : bonjour
+        let client = LaundryClient(tokens: tokens, transportFactory: transport, http: http, selector: chosen,
+                                   nearby: nearby)
+        let onChange: @Sendable (ServerConfig) -> Void = { [weak self] server in
+            Task { @MainActor [weak self] in self?.foundAddressChanged(server, client: client) }
+        }
+        Task { await client.onServerChange(onChange) }
         let engine = SyncEngine(store: store, client: client)
         engine.photoStore = outboxPhotos
         engine.deviceName = settings.deviceName
@@ -291,6 +308,9 @@ final class AppModel {
         self.account = account
         self.engine = engine
         let client = engine.client
+        // An address found between sign-in and here (the change callback skipped it).
+        let latest = await client.account
+        if latest.server != account.server { self.account?.server = latest.server }
         photos = PhotoCache(
             directory: Self.directory("Photos"),
             download: { try await client.download($0) },
@@ -310,6 +330,17 @@ final class AppModel {
            let url = URL(string: arguments[index + 1]) {
             router.handle(url, scanner: scanner)
         }
+    }
+
+    /// The 1.8 address finder (or a Remove) changed the saved addresses: Settings follows.
+    private func foundAddressChanged(_ server: ServerConfig, client: LaundryClient) {
+        guard engine?.client === client else { return }
+        account?.server = server
+    }
+
+    /// Settings → Remove on an address the app found by itself (1.8).
+    func removeFoundAddress(_ which: ServerRoute.Using) async {
+        await engine?.client.removeFoundAddress(which)
     }
 
     // MARK: Sign-out

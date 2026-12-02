@@ -474,6 +474,41 @@ extension ScreenshotTests {
         app.swipeDown()
         snap(app, "26-settings-server-remote-light")
     }
+
+    /// 1.8: a Home address the app found by itself says so, and Remove takes it
+    /// away (the app then uses Remote and doesn't add it straight back).
+    private func foundHome(dark: Bool) {
+        let app = launch(dark: dark, extra: ["-demoNetwork", "home", "-demoFoundHome"])
+        waitForData(app)
+        app.tabBars.buttons["Settings"].tap()
+        let home = app.descendants(matching: .any)["server-home"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(home.label.contains("homeassistant.local:8123"), home.label)
+        XCTAssertTrue(home.label.contains("found automatically"), home.label)
+        let remote = app.descendants(matching: .any)["server-remote"].firstMatch
+        XCTAssertFalse(remote.label.contains("found automatically"), remote.label)
+        XCTAssertFalse(app.buttons["remove-found-remote"].exists)
+        let using = app.descendants(matching: .any)["server-using"].firstMatch
+        XCTAssertTrue(waitForLabel(using, containing: "Home"), using.label)
+        snap(app, "48-settings-found-home-\(dark ? "dark" : "light")")
+        guard !dark else { return }
+
+        app.buttons["remove-found-home"].tap()
+        let confirm = app.buttons["Remove"].firstMatch
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        confirm.tap()
+        XCTAssertTrue(waitForLabel(home, containing: "not set"), home.label)
+        XCTAssertFalse(app.buttons["remove-found-home"].exists)
+        XCTAssertTrue(waitForLabel(using, containing: "Remote"), using.label)
+    }
+
+    private func waitForLabel(_ element: XCUIElement, containing text: String, timeout: TimeInterval = 15) -> Bool {
+        let predicate = NSPredicate(format: "label CONTAINS %@", text)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: predicate, object: element)], timeout: timeout) == .completed
+    }
+
+    func testFoundHomeAddressLight() { foundHome(dark: false) }
+    func testFoundHomeAddressDark() { foundHome(dark: true) }
 }
 
 extension XCUIElement {

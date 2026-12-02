@@ -43,6 +43,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.5 (7) | 2026-11-29 | Server v0.3.14: "Done, I set it" on drying set by hand and the server's Clean (to put away) count. Distribution prep: Try the demo on the first screen (release builds too), Settings → About (versions, Privacy, Support), plain-word permission strings, the token cleared on the first launch after a reinstall, docs/app-store.md and docs/privacy-audit.md. Uploaded internal-only (`make testflight INTERNAL=1` sets `testFlightInternalTestingOnly`), so it can't go to the external group; the first external build needs a plain `make testflight`. |
 | 1.6 (9) | 2026-11-30 | Server v0.3.15: the progress flow at the top of Home (Standby pile → Laundry bin → Drying → Closet, your own garments, live), each step opening the filtered Closet. |
 | 1.7 (10) | | Server v0.3.16: review one purchase at a time (each card's own Review button, or tap its photo or title): Whose is it? → details → care → Tag it now / Wardrobe only, prefilled from the order email and tagged "from email" / "suggested"; ×N cards and multi-item orders one item at a time. Upload with plain `make testflight`. |
+| 1.8 (11) | | App-only: when the account has only a Home or only a Remote address, the app adds the missing one from Home Assistant's `get_config` (Bonjour on home Wi-Fi as the fallback), only after Bonjour shows the same instance `uuid`; Settings marks it "Found automatically" with Remove. Not uploaded yet: needs Heather's OK. |
 | 1.5 (8) | 2026-11-30 | Same code as 1.5 (7), uploaded with plain `make testflight` so it can go to the Public (external) group and Beta App Review. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
@@ -112,6 +113,10 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - [ ] 1.6: Each step opens the filtered Closet ("Yours · <step>" chip removes it; Home goes back); Drying shows both groups.
 - [ ] 1.6: VoiceOver on the strip reads "Laundry bin, N items, button".
 - [ ] 1.6: A member sees only their own counts; an HA user not linked to a person sees no strip.
+- [ ] 1.8: Sign out, sign in away from home (cellular) with only the Remote address; back on home Wi-Fi, open the app: Settings → Home shows the home address with "Found automatically" and Using switches to Home (allow Local Network when asked).
+- [ ] 1.8: Settings → Remove found Home address: Home says "Not set", Using goes to Remote, and it isn't added back on the next launch.
+- [ ] 1.8: Turn Local Network off for Laundry Hub in iOS Settings: a found Home address isn't used (Using stays Remote), and nothing new is added.
+- [ ] 1.8: An account with both addresses typed: nothing changes, no "Found automatically".
 - [ ] 1.5: A Samsung load with machine-dry garments: "Done, I set it" hides the banner, on this phone and in the panel.
 - [ ] 1.5: Home → Clean (to put away) matches the panel's count after a load (a member: their own count).
 - [ ] 1.5: Resume shows only for an admin with remote start on; a member sees Pause only.
