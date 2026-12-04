@@ -255,8 +255,9 @@ public final class SyncEngine {
     /// Returns true when the cache was wiped (or empty) and needs a full `data` load.
     private func claimCache(_ info: APIInfo) async -> Bool {
         let account = await client.account
-        let server = (account.server.primary?.absoluteString ?? "").lowercased()
-            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        // 1.9: frozen when the server identity is pinned, so adding or editing an
+        // address keeps the cache and the outbox (the 1.0–1.8 value until then).
+        let server = account.server.cacheKeyServer
         var userKey: String
         do {
             let user = try await client.currentUser()

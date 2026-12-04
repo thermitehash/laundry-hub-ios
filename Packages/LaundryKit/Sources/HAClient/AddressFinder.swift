@@ -79,16 +79,70 @@ public enum AddressFinder {
     static func identity(server: ServerConfig, config: HAConfigInfo, nearby: [DiscoveredServer]) -> DiscoveredServer? {
         let matches = nearby.filter { record in
             guard let uuid = record.uuid else { return false }
-            if let pinned = server.found?.instanceID, pinned != uuid { return false }
-            let sharesAddress = server.externalURL.map { ours in record.externalURL.map { ServerRoute.sameEndpoint($0, ours) } ?? false } == true
-                || server.internalURL.map { ours in record.internalURL.map { ServerRoute.sameEndpoint($0, ours) } ?? false } == true
-            guard sharesAddress else { return false }
-            if let version = config.version, let theirs = record.version, version != theirs { return false }
-            if let location = config.locationName, location != record.name { return false }
-            return true
+            if let pinned = pinnedInstance(server), pinned != uuid { return false }
+            return sharesAddress(record, server) && sameServer(record, config)
         }
         let ids = Set(matches.compactMap(\.uuid))
         return ids.count == 1 ? matches.first : nil
+    }
+
+    /// The instance uuid this account is tied to, if one was ever proven.
+    static func pinnedInstance(_ server: ServerConfig) -> String? {
+        (server.found?.instanceID).nonEmpty ?? (server.pinned?.instanceID).nonEmpty
+    }
+
+    /// The record announces an address the account already uses.
+    static func sharesAddress(_ record: DiscoveredServer, _ server: ServerConfig) -> Bool {
+        server.externalURL.map { ours in record.externalURL.map { ServerRoute.sameEndpoint($0, ours) } ?? false } == true
+            || server.internalURL.map { ours in record.internalURL.map { ServerRoute.sameEndpoint($0, ours) } ?? false } == true
+    }
+
+    /// Same location name and version as the signed-in server's `get_config`.
+    static func sameServer(_ record: DiscoveredServer, _ config: HAConfigInfo) -> Bool {
+        if let version = config.version, let theirs = record.version, version != theirs { return false }
+        if let location = config.locationName, location != record.name { return false }
+        return true
+    }
+
+    /// 1.9 diagnostics: why `propose` saved nothing (no URLs, no tokens).
+    public static func whyNothing(server: ServerConfig, config: HAConfigInfo, nearby: [DiscoveredServer]) -> String {
+        if nearby.isEmpty {
+            return "no Home Assistant announced nearby (not on home Wi-Fi, or Local Network access is off for Laundry Hub)"
+        }
+        let withUUID = nearby.filter { $0.uuid != nil }
+        if withUUID.isEmpty { return "no uuid in \(nearby.count) nearby record(s)" }
+        let sharing = withUUID.filter { sharesAddress($0, server) }
+        if sharing.isEmpty {
+            return "remote address mismatch: none of \(withUUID.count) nearby record(s) announces this account's address (its external_url may be another domain)"
+        }
+        let same = sharing.filter { sameServer($0, config) }
+        if same.isEmpty { return "version/location mismatch with get_config in \(sharing.count) record(s)" }
+        if let pinned = pinnedInstance(server), !same.contains(where: { $0.uuid == pinned }) {
+            return "instance uuid differs from the pinned one"
+        }
+        if Set(same.compactMap(\.uuid)).count > 1 { return "more than one instance announces this account's address" }
+        return "the matching record has no usable address for the missing slot"
+    }
+
+    /// 1.9: when `propose` can't prove the instance, a Home address worth offering
+    /// in Settings ("Use as Home?"): exactly one internal address announced by a
+    /// record with the signed-in server's location name and version (and its uuid,
+    /// if one is pinned). Using it runs the same connect check as a typed address.
+    public static func suggestHome(server: ServerConfig, config: HAConfigInfo, nearby: [DiscoveredServer]) -> URL? {
+        guard server.internalURL == nil, server.found?.removedHome != true,
+              let location = config.locationName, let version = config.version else { return nil }
+        let pinned = pinnedInstance(server)
+        let matches = nearby.filter { record in
+            record.internalURL != nil && record.name == location && record.version == version
+                && (pinned == nil || record.uuid == nil || record.uuid == pinned)
+        }
+        var addresses: [URL] = []
+        for url in matches.compactMap(\.internalURL) where !addresses.contains(where: { ServerRoute.sameEndpoint($0, url) }) {
+            addresses.append(url)
+        }
+        guard addresses.count == 1, let url = addresses.first,
+              server.externalURL.map({ !ServerRoute.sameEndpoint($0, url) }) ?? true else { return nil }
+        return url
     }
 
     /// `get_config`'s address when Bonjour announces the same one; Bonjour's when

@@ -6,6 +6,9 @@ import UniformTypeIdentifiers
 
 /// A made-up household for demo mode, screenshots and UI tests.
 public enum DemoData {
+    /// 1.9 screenshots (`-demoToken`): a long-lived token, masked as "••••••abcd" in Settings.
+    public static let longLivedToken = "demo-long-lived-token-abcd"
+
     public static let persons = [
         Person(entityID: "person.alex", name: "Alex"),
         Person(entityID: "person.sam", name: "Sam"),

@@ -44,6 +44,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.6 (9) | 2026-11-30 | Server v0.3.15: the progress flow at the top of Home (Standby pile → Laundry bin → Drying → Closet, your own garments, live), each step opening the filtered Closet. |
 | 1.7 (10) | — | Server v0.3.16: review one purchase at a time (each card's own Review button, or tap its photo or title): Whose is it? → details → care → Tag it now / Wardrobe only, prefilled from the order email and tagged "from email" / "suggested"; ×N cards and multi-item orders one item at a time. Archived, not uploaded on its own: folded into 1.8 (11). |
 | 1.8 (11) | 2026-12-01 | App-only: when the account has only a Home or only a Remote address, the app adds the missing one from Home Assistant's `get_config` (Bonjour on home Wi-Fi as the fallback), only after Bonjour shows the same instance `uuid`; Settings marks it "Found automatically" with Remove. Includes 1.7 (10)'s per-card purchase review. Uploaded with plain `make testflight` export settings (public group allowed). |
+| 1.9 (12) | — | App-only. Not uploaded yet. Settings → Home Assistant: add, edit or clear Home and Remote after sign-in (each checked by connecting first: same Home Assistant or nothing changes), Access token → Replace for long-lived tokens, "Use as Home?" when a matching Home Assistant is seen on home Wi-Fi. The Remote address and the token are masked everywhere. Home and Remote pointing at two different Home Assistants is detected on every connect: the wrong one is never synced through and Settings says so. |
 | 1.5 (8) | 2026-11-30 | Same code as 1.5 (7), uploaded with plain `make testflight` so it can go to the Public (external) group and Beta App Review. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
 | 1.0 (202611280602) | 2026-11-28 | Same app code. Uploaded after the store name changed to "Laundry Hub: NFC Wardrobe" (the store name comes from App Store Connect, not the build). |
@@ -55,6 +56,13 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - Or with the phone plugged in: Xcode → Window → Devices and Simulators → the phone → View Device Logs.
 - TestFlight crashes also appear in Xcode → Window → Organizer → Crashes (that's where the 1.0 wake crash came from).
 - In the app: Settings → Sync → Share diagnostics sends the app's own log (connection and sync events, no tokens).
+
+**Release notes, 1.9 (12)** (What to Test for this build):
+
+> Settings → Home Assistant now lets you add or change your Home and Remote addresses after signing in, and replace a
+> long-lived access token. Each change is checked by connecting first, and nothing changes if it's a different Home
+> Assistant or doesn't answer. Your remote address and token are only ever shown partly. If Home and Remote ever
+> point at two different Home Assistants, the app keeps using the right one and tells you which to fix.
 
 **What to Test** text for TestFlight (paste it under the build):
 
@@ -117,6 +125,14 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - [ ] 1.8: Settings → Remove found Home address: Home says "Not set", Using goes to Remote, and it isn't added back on the next launch.
 - [ ] 1.8: Turn Local Network off for Laundry Hub in iOS Settings: a found Home address isn't used (Using stays Remote), and nothing new is added.
 - [ ] 1.8: An account with both addresses typed: nothing changes, no "Found automatically".
+- [ ] 1.9: Heather's account (Remote + long-lived token, Home "Not set"): on home Wi-Fi, Settings → Home → Add → 192.168.1.38:8123 → Save. Home shows it, Using switches to Home, Remote and Access token unchanged, nothing reloads.
+- [ ] 1.9: Settings → Home → Edit → an address of another Home Assistant (or a wrong IP): an error, nothing saved.
+- [ ] 1.9: Settings → Remote → Edit: the field is empty with "nz78…ui.nabu.casa" as the hint; Cancel leaves it as it was.
+- [ ] 1.9: Settings → Access token shows ••••••xxxx; Replace with a mistyped token: an error, the old one still works; Replace with a new token from the HA profile: still connected after.
+- [ ] 1.9: Nowhere shows the full Remote address or the token: Settings, Sync → Server, About, Share diagnostics.
+- [ ] 1.9: If 1.9 shows "Found 192.168.1.38:8123 on your network. Use as Home?": Use saves it; Not now hides it until the next launch.
+- [ ] 1.9: Share diagnostics after a launch on home Wi-Fi with Home not set: an "address finder: saved nothing: …" line says why.
+- [ ] 1.9: Update from 1.8 keeps the sign-in, the cache and anything waiting to send.
 - [ ] 1.5: A Samsung load with machine-dry garments: "Done, I set it" hides the banner, on this phone and in the panel.
 - [ ] 1.5: Home → Clean (to put away) matches the panel's count after a load (a member: their own count).
 - [ ] 1.5: Resume shows only for an admin with remote start on; a member sees Pause only.

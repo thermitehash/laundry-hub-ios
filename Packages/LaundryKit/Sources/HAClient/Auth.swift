@@ -139,12 +139,67 @@ public struct ServerConfig: Codable, Sendable, Hashable {
     /// instance (its uuid) both were checked against. Nil on accounts from
     /// before 1.8 and when nothing was found.
     public var found: FoundAddresses?
+    /// 1.9: the Home Assistant this account belongs to, pinned on the first
+    /// successful connect. Nil on older accounts until they next connect.
+    public var pinned: ServerIdentity?
+    /// 1.9: the server part of the cache's key, frozen when the identity is
+    /// pinned (or an address is first edited), so adding or editing an address
+    /// never wipes the cache or the outbox. Nil: derived from `primary` as before.
+    public var cacheServer: String?
 
-    public init(internalURL: URL?, externalURL: URL?, name: String? = nil, found: FoundAddresses? = nil) {
+    public init(internalURL: URL?, externalURL: URL?, name: String? = nil, found: FoundAddresses? = nil,
+                pinned: ServerIdentity? = nil, cacheServer: String? = nil) {
         self.internalURL = internalURL
         self.externalURL = externalURL
         self.name = name
         self.found = found
+        self.pinned = pinned
+        self.cacheServer = cacheServer
+    }
+
+    /// The server part of the cache key (the 1.0–1.8 formula until frozen).
+    public var cacheKeyServer: String {
+        cacheServer ?? (primary?.absoluteString ?? "").lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+    }
+
+    /// The address saved in a slot.
+    public func address(_ slot: ServerRoute.Using) -> URL? {
+        slot == .home ? internalURL : externalURL
+    }
+
+    /// The same config without the given addresses (the client skips addresses
+    /// that point at another Home Assistant).
+    public func excluding(_ slots: Set<ServerRoute.Using>) -> ServerConfig {
+        var copy = self
+        if slots.contains(.home) { copy.internalURL = nil }
+        if slots.contains(.remote) { copy.externalURL = nil }
+        return copy
+    }
+
+    /// 1.9 Settings → Edit / Add / Clear: changes only that slot. A typed address
+    /// is never "found"; clearing remembers not to add it back by itself.
+    public func setting(_ slot: ServerRoute.Using, to url: URL?) -> ServerConfig {
+        var copy = self
+        if copy.cacheServer == nil { copy.cacheServer = cacheKeyServer }
+        var marks = copy.found
+        switch slot {
+        case .home:
+            copy.internalURL = url
+            marks?.home = false
+            if url == nil {
+                if marks == nil { marks = FoundAddresses(instanceID: "") }
+                marks?.removedHome = true
+            }
+        case .remote:
+            copy.externalURL = url
+            marks?.remote = false
+            if url == nil {
+                if marks == nil { marks = FoundAddresses(instanceID: "") }
+                marks?.removedRemote = true
+            }
+        }
+        copy.found = marks
+        return copy
     }
 
     /// The Home address was added automatically (not typed at sign-in).
@@ -234,6 +289,27 @@ public actor TokenProvider {
     public func updateServer(_ server: ServerConfig) {
         guard server != account.server else { return }
         account.server = server
+        persist(account)
+    }
+
+    /// 1.9: change the latest saved config in place (no read-then-write race
+    /// with another change), saving unless `save` is false (a sign-in check
+    /// must not write anything). Returns the result.
+    @discardableResult
+    public func modifyServer(save: Bool = true, _ change: (inout ServerConfig) -> Void) -> ServerConfig {
+        var server = account.server
+        change(&server)
+        guard server != account.server else { return server }
+        account.server = server
+        if save { persist(account) }
+        return server
+    }
+
+    /// 1.9 Settings → Access token → Replace (already validated). The addresses
+    /// stay exactly as they are; the pinned user follows the new token.
+    public func replaceLongLivedToken(_ token: String, userID: String?) {
+        account.credentials = .longLived(token)
+        if let userID { account.server.pinned?.userID = userID }
         persist(account)
     }
 

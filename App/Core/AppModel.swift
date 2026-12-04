@@ -57,6 +57,24 @@ final class AppModel {
         return ServerRoute(server: account.server, connected: connected)
     }
 
+    /// 1.9: an address pointing at another Home Assistant, and a Home address
+    /// seen on this network (Settings → Home Assistant).
+    private(set) var addressStatus = AddressStatus()
+    /// "Not now" on the found-address suggestion: hidden until the next launch.
+    var homeSuggestionDismissed = false
+
+    /// The Home suggestion to show, if any.
+    var homeSuggestion: URL? {
+        guard !homeSuggestionDismissed, account?.server.internalURL == nil else { return nil }
+        return addressStatus.homeSuggestion
+    }
+
+    /// Settings → Access token: "••••••abcd" for a long-lived token, nil otherwise.
+    var maskedToken: String? {
+        guard case .longLived(let token)? = account?.credentials else { return nil }
+        return ServerRoute.maskToken(token)
+    }
+
     @ObservationIgnored private var networkMonitor: NWPathMonitor?
     @ObservationIgnored private var lastPath: (status: NWPath.Status, interfaces: Set<String>)?
 
@@ -231,10 +249,18 @@ final class AppModel {
         // `-demoFoundHome` (UI tests, screenshots): the Home address shows as found
         // automatically (1.8), as after signing in away from home.
         let found = arguments.contains("-demoFoundHome") ? FoundAddresses(instanceID: "demo", home: true) : nil
-        let account = Account(server: ServerConfig(internalURL: URL(string: "http://homeassistant.local:8123"),
-                                                   externalURL: URL(string: "https://example.ui.nabu.casa"), name: "Demo home",
+        // 1.9 screenshots: `-demoRemoteOnly` (signed in with Remote only, as Heather was),
+        // `-demoToken` (a long-lived token, so Settings shows Access token → Replace).
+        let home = arguments.contains("-demoRemoteOnly") ? nil : URL(string: "http://homeassistant.local:8123")
+        var credentials: Credentials = member ? .longLived("member-token") : .demo
+        if !member, arguments.contains("-demoToken") {
+            await server.addUser(.init(token: DemoData.longLivedToken, role: .admin))
+            credentials = .longLived(DemoData.longLivedToken)
+        }
+        let account = Account(server: ServerConfig(internalURL: home,
+                                                   externalURL: URL(string: "https://nz78demo4kq.ui.nabu.casa"), name: "Demo home",
                                                    found: found),
-                              credentials: member ? .longLived("member-token") : .demo)
+                              credentials: credentials)
         let atHome = argument("-demoNetwork") != "remote"
         let selector = EndpointSelector(probe: { base, _ in base.host() == "homeassistant.local" ? atHome : true },
                                         verifier: { _, _ in true })
@@ -243,6 +269,14 @@ final class AppModel {
                                 http: FakeHTTP(server: server), demo: true, selector: selector)
         diag("lifecycle", "demo started")
         await activate(account, engine: engine)
+        #if DEBUG
+        // 1.9 screenshots: `-demoSuggestHome` (the "Use as Home?" row), `-demoMismatch`
+        // (Home points at another Home Assistant).
+        if arguments.contains("-demoSuggestHome") {
+            addressStatus.homeSuggestion = URL(string: "http://192.168.1.38:8123")
+        }
+        if arguments.contains("-demoMismatch") { addressStatus.mismatched = [.home] }
+        #endif
     }
 
     #if DEBUG
@@ -297,6 +331,13 @@ final class AppModel {
             Task { @MainActor [weak self] in self?.foundAddressChanged(server, client: client) }
         }
         Task { await client.onServerChange(onChange) }
+        let onStatus: @Sendable (AddressStatus) -> Void = { [weak self] status in
+            Task { @MainActor [weak self] in
+                guard let self, self.engine?.client === client else { return }
+                self.addressStatus = status
+            }
+        }
+        Task { await client.onStatusChange(onStatus) }
         let engine = SyncEngine(store: store, client: client)
         engine.photoStore = outboxPhotos
         engine.deviceName = settings.deviceName
@@ -343,6 +384,46 @@ final class AppModel {
         await engine?.client.removeFoundAddress(which)
     }
 
+    // MARK: Addresses and token (1.9)
+
+    /// Settings → Home / Remote → Save: checks the typed address reaches the same
+    /// Home Assistant with the current sign-in, then saves that slot only.
+    /// Throws (and changes nothing) on any failure.
+    func saveAddress(_ slot: ServerRoute.Using, text: String) async throws {
+        guard let client = engine?.client else { return }
+        guard let url = ServerConfig.normalize(text) else { throw AddressCheckError.invalid }
+        try await client.checkAddress(url, for: slot)
+        try await client.setAddress(slot, to: url)
+        account = await client.account
+    }
+
+    /// Settings → Clear (never both).
+    func clearAddress(_ slot: ServerRoute.Using) async throws {
+        guard let client = engine?.client else { return }
+        try await client.setAddress(slot, to: nil)
+        account = await client.account
+    }
+
+    /// "Found 192.168.1.38:8123 on your network. Use as Home?" → Use.
+    func useSuggestedHome() async throws {
+        guard let url = homeSuggestion, let client = engine?.client else { return }
+        try await client.checkAddress(url, for: .home)
+        try await client.setAddress(.home, to: url)
+        account = await client.account
+    }
+
+    func dismissHomeSuggestion() {
+        homeSuggestionDismissed = true
+        if let client = engine?.client { Task { await client.dismissHomeSuggestion() } }
+    }
+
+    /// Settings → Access token → Replace: saved only after it connects.
+    func replaceToken(_ token: String) async throws {
+        guard let client = engine?.client else { return }
+        try await client.replaceToken(token)
+        account = await client.account
+    }
+
     // MARK: Sign-out
 
     /// Sign out and delete everything on this device: cache, outbox, photos.
@@ -353,6 +434,7 @@ final class AppModel {
         engine?.stop()
         engine = nil
         account = nil
+        addressStatus = AddressStatus()
         demoServer = nil
         keychain.remove(Self.accountKey)
         notifications.clear()
@@ -587,7 +669,7 @@ final class AppModel {
         ]
         if let engine {
             lines += [
-                "Server: \(account?.server.primary?.host() ?? "-") · Laundry Hub \(store.apiInfo?.integrationVersion ?? "?") · API \(store.apiInfo?.apiVersion ?? 0)",
+                "Server: \(ServerRoute.masked(account?.server.primary) ?? "-") · Laundry Hub \(store.apiInfo?.integrationVersion ?? "?") · API \(store.apiInfo?.apiVersion ?? 0)",
                 "Role: \(store.apiInfo?.role.rawValue ?? "?") · user \(store.userName ?? "?")",
                 "Connection: \(String(describing: engine.connection).replacingOccurrences(of: #"base: .*\)"#, with: ")", options: .regularExpression))",
                 "Compatibility: \(engine.compatibility)",

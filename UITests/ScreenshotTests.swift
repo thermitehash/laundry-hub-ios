@@ -448,11 +448,16 @@ extension ScreenshotTests {
         XCTAssertTrue(using.waitForExistence(timeout: 10))
         let home = app.descendants(matching: .any)["server-home"].firstMatch
         XCTAssertTrue(home.label.contains("homeassistant.local:8123"), home.label)
-        XCTAssertTrue(app.descendants(matching: .any)["server-remote"].firstMatch.label.contains("example.ui.nabu.casa"))
+        // 1.9: the Remote address is masked everywhere.
+        let remote = app.descendants(matching: .any)["server-remote"].firstMatch.label
+        XCTAssertTrue(remote.contains("nz78…ui.nabu.casa"), remote)
+        XCTAssertFalse(remote.contains("nz78demo4kq"), remote)
+        // Read before scrolling: the list unloads rows that scroll away (1.9 added rows above Sync).
+        let usingLabel = using.label
         let sync = app.descendants(matching: .any)["sync-server"].firstMatch
         for _ in 0..<5 where !sync.isHittable { app.swipeUp() }
         XCTAssertTrue(sync.waitForExistence(timeout: 5))
-        return (using.label, sync.label)
+        return (usingLabel, sync.label)
     }
 
     func testServerRowsOnHomeWiFi() {
@@ -469,7 +474,8 @@ extension ScreenshotTests {
         waitForData(app)
         let rows = serverRows(app)
         XCTAssertTrue(rows.using.contains("Remote"), rows.using)
-        XCTAssertTrue(rows.sync.contains("example.ui.nabu.casa (Remote)"), rows.sync)
+        XCTAssertTrue(rows.sync.contains("nz78…ui.nabu.casa (Remote)"), rows.sync)
+        XCTAssertFalse(rows.sync.contains("nz78demo4kq"), "never the full Remote address")
         XCTAssertFalse(rows.sync.contains("homeassistant.local"), "Sync never shows the home address on cellular")
         app.swipeDown()
         snap(app, "26-settings-server-remote-light")
@@ -509,6 +515,119 @@ extension ScreenshotTests {
 
     func testFoundHomeAddressLight() { foundHome(dark: false) }
     func testFoundHomeAddressDark() { foundHome(dark: true) }
+}
+
+/// 1.9 (12): add a Home address after signing in with Remote only, edit Remote
+/// without ever showing it in full, replace the token, the "Use as Home?"
+/// suggestion and the two-servers warning. Screenshots at 390×844 (iPhone 17e).
+extension ScreenshotTests {
+    private func settingsRow(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        let row = app.descendants(matching: .any)[id].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10), id)
+        return row
+    }
+
+    private func addHomeAfterRemoteOnly(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        let app = launch(dark: dark, extra: ["-demoNetwork", "remote", "-demoRemoteOnly", "-demoToken"])
+        waitForData(app)
+        app.tabBars.buttons["Settings"].tap()
+        let home = settingsRow(app, "server-home")
+        let remote = settingsRow(app, "server-remote")
+        XCTAssertTrue(home.label.contains("not set"), home.label)
+        XCTAssertTrue(remote.label.contains("nz78…ui.nabu.casa"), remote.label)
+        XCTAssertFalse(remote.label.contains("nz78demo4kq"), remote.label)
+        let token = settingsRow(app, "access-token")
+        XCTAssertTrue(token.label.contains("abcd"), token.label)
+        XCTAssertFalse(token.label.contains("long-lived"), token.label)
+        snap(app, "50-settings-remote-only-\(mode)")
+
+        // Add Home: checked against the connected server, then saved as typed.
+        home.tap()
+        let field = app.textFields["address-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        snap(app, "51-address-add-home-\(mode)")
+        field.typeText("192.168.1.38:8123")
+        app.buttons["address-save"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 15), "the sheet closes after the check")
+        XCTAssertTrue(waitForLabel(home, containing: "192.168.1.38:8123"), home.label)
+        XCTAssertFalse(home.label.contains("found automatically"), home.label)
+        XCTAssertTrue(remote.label.contains("nz78…ui.nabu.casa"), "Remote unchanged: \(remote.label)")
+        XCTAssertTrue(settingsRow(app, "access-token").label.contains("abcd"), "token unchanged")
+        snap(app, "52-settings-home-added-\(mode)")
+
+        // Edit Remote: starts empty with the masked value as the hint; Cancel changes nothing.
+        remote.tap()
+        let remoteField = app.textFields["address-field"]
+        XCTAssertTrue(remoteField.waitForExistence(timeout: 5))
+        XCTAssertEqual(remoteField.placeholderValue, "nz78…ui.nabu.casa")
+        XCTAssertFalse((remoteField.value as? String ?? "").contains("nz78demo4kq"))
+        snap(app, "53-address-edit-remote-\(mode)")
+        app.buttons["address-cancel"].tap()
+        XCTAssertTrue(remoteField.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(remote.label.contains("nz78…ui.nabu.casa"), remote.label)
+
+        // Replace the token: a token Home Assistant rejects is refused; the old one stays.
+        settingsRow(app, "access-token").tap()
+        let tokenField = app.secureTextFields["token-field"]
+        XCTAssertTrue(tokenField.waitForExistence(timeout: 5))
+        snap(app, "54-token-replace-\(mode)")
+        tokenField.typeText("not-a-valid-token-9999")
+        app.buttons["token-save"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["token-error"].waitForExistence(timeout: 15))
+        snap(app, "55-token-rejected-\(mode)")
+        app.buttons["token-cancel"].tap()
+        XCTAssertTrue(waitForLabel(settingsRow(app, "access-token"), containing: "abcd"))
+    }
+
+    func testAddHomeAfterRemoteOnlyLight() { addHomeAfterRemoteOnly(dark: false) }
+    func testAddHomeAfterRemoteOnlyDark() { addHomeAfterRemoteOnly(dark: true) }
+
+    private func homeSuggestion(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        let app = launch(dark: dark, extra: ["-demoNetwork", "remote", "-demoRemoteOnly", "-demoSuggestHome"])
+        waitForData(app)
+        app.tabBars.buttons["Settings"].tap()
+        let suggestion = settingsRow(app, "home-suggestion")
+        XCTAssertTrue(app.staticTexts["Found 192.168.1.38:8123 on your network. Use as Home?"].exists)
+        snap(app, "56-settings-suggest-home-\(mode)")
+        guard !dark else { return }
+        app.buttons["suggestion-not-now"].tap()
+        XCTAssertTrue(suggestion.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(settingsRow(app, "server-home").label.contains("not set"))
+    }
+
+    func testHomeSuggestionLight() { homeSuggestion(dark: false) }
+    func testHomeSuggestionDark() { homeSuggestion(dark: true) }
+
+    private func suggestionUse() {
+        let app = launch(extra: ["-demoNetwork", "remote", "-demoRemoteOnly", "-demoSuggestHome"])
+        waitForData(app)
+        app.tabBars.buttons["Settings"].tap()
+        let suggestion = settingsRow(app, "home-suggestion")
+        app.buttons["suggestion-use"].tap()
+        XCTAssertTrue(suggestion.waitForNonExistence(timeout: 15))
+        XCTAssertTrue(waitForLabel(settingsRow(app, "server-home"), containing: "192.168.1.38:8123"))
+    }
+
+    func testHomeSuggestionUse() { suggestionUse() }
+
+    private func mismatch(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        let app = launch(dark: dark, extra: ["-demoNetwork", "remote", "-demoMismatch"])
+        waitForData(app)
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(settingsRow(app, "mismatch-home").exists)
+        XCTAssertTrue(app.staticTexts["Home points to a different Home Assistant than Remote. Laundry Hub isn't syncing through it."].exists)
+        snap(app, "57-settings-mismatch-\(mode)")
+        guard !dark else { return }
+        app.buttons["mismatch-edit-home"].tap()
+        XCTAssertTrue(app.textFields["address-field"].waitForExistence(timeout: 5))
+        app.buttons["address-cancel"].tap()
+    }
+
+    func testMismatchLight() { mismatch(dark: false) }
+    func testMismatchDark() { mismatch(dark: true) }
 }
 
 extension XCUIElement {

@@ -99,6 +99,13 @@ skips the sheet.
      It saves an address only after a Bonjour record with Home Assistant's instance id (`uuid`) shows it's the same
      server, and checks a found Home address again before each use, so your token never goes to another server.
      Settings → Home Assistant marks it "Found automatically", with Remove.
+   - **1.9:** Settings → Home Assistant → Home or Remote adds, edits or clears an address at any time, and
+     Access token → Replace swaps a long-lived token. Each change connects once first and is saved only if it's the
+     same Home Assistant (name, version and user); otherwise nothing changes. The Remote address and the token are
+     shown only partly (`nz78…ui.nabu.casa`, `••••••abcd`). The app pins the Home Assistant it first connected to
+     and checks it on every connect, so if Home and Remote ever point at two different servers it never syncs
+     through the wrong one and Settings says which address to fix. When a matching Home Assistant is seen on home
+     Wi-Fi but can't be proven automatically, Settings offers "Use as Home?".
 2. **Sign in with Home Assistant** opens HA's own login page. The app's OAuth client ID is
    `https://thermitehash.github.io/laundry-hub-ios/client/` ([docs/client/index.html](docs/client/index.html)),
    which declares the redirect URI `laundryhub://auth`. The page must be live on GitHub Pages (main branch, `/docs`)
@@ -129,6 +136,7 @@ just hides those features.
 | 1.6 (9) | 0.2.3 | 0.3.15 (progress flow) |
 | 1.7 (10) | 0.2.3 | 0.3.16 (per-card purchase review) |
 | 1.8 (11) | 0.2.3 | 0.3.16 (app-only: missing Home/Remote address added automatically) |
+| 1.9 (12) | 0.2.3 | 0.3.16 (app-only: edit addresses and the token, one Home Assistant per account) |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
 
