@@ -19,6 +19,7 @@ or a permission is added.
 | User's Home Assistant (HTTP) | Photos, the Clean (to put away) sensor (`/api/states/…`), token refresh and revoke (`/auth/token`) | Photos the user adds, the token | `HAClient/LaundryClient.swift`, `HAClient/Auth.swift` |
 | User's Home Assistant login page | Sign in with Home Assistant (`ASWebAuthenticationSession`) | The user types their HA credentials into HA's own page | `App/Auth/SignInView.swift` |
 | Home network (Bonjour `_home-assistant._tcp`) | Sign-in screen; and (1.8) after connecting when the account is missing its Home or Remote address, and before using a Home address the app found itself | A local multicast browse; nothing about the user. The token is never sent to a found address until its instance id (`uuid`) matches | `HAClient/Discovery.swift`, `HAClient/AddressFinder.swift` |
+| An address typed in Settings → Home / Remote (1.9) | Only when the user saves it (or taps Use on a suggested Home address) | One connect with the current access token to read `get_config` and `auth/current_user` and check it's the same Home Assistant; nothing is saved if it isn't. OAuth refresh tokens never go there | `HAClient/LaundryClient.swift` (`checkAddress`) |
 | Links the user taps (product pages, Privacy, Support) | Only when tapped | Opened in Safari / `SFSafariViewController`, outside the app's data | `GarmentDetailView`, `GarmentV3Sections`, `AboutSection` |
 | Share sheet (Share diagnostics) | Only when the user shares it | The app's own log, without tokens, wherever the user sends it | `SettingsView`, `HAClient/Diagnostics.swift` |
 
@@ -61,7 +62,7 @@ doesn't send or receive them.
 | HA access token (and the server addresses) | Keychain item `account`, shared with the share extension and widgets | Sign out; first launch after a reinstall (1.5) |
 | Garment cache, queued edits | SwiftData store in the App Group | Sign out; Settings → Reset local data; uninstall |
 | Photo thumbnails, queued photos | App Group `Library/Caches/LaundryHub` | Sign out; uninstall |
-| Diagnostics log (no tokens) | App container `Application Support/Diagnostics` | Uninstall |
+| Diagnostics log (no tokens; from 1.9 the Remote address is masked) | App container `Application Support/Diagnostics` | Uninstall |
 | Settings | UserDefaults (app and App Group) | Uninstall |
 
 ## Privacy manifest

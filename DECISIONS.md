@@ -678,3 +678,72 @@ as the source of truth.
      account back after the Keychain was cleared.
 170. **Demo and UI tests:** the demo never runs the finder. `-demoFoundHome` marks the demo's Home address as found
      (screenshots 48, and the Remove test).
+
+## 1.9 (12): edit addresses and the token after sign-in; one Home Assistant per account (app-only)
+
+Heather signed in with only her Remote (Nabu Casa) address and a long-lived token. 1.8's finder saved no Home
+address: her Bonjour TXT `external_url` is her own domain, not the Nabu Casa address she signed in with, so no
+record "announced the address the account already uses" (decision 164), and there was no way to add it by hand.
+
+171. **Settings → Home / Remote: Add, Edit, Clear.** Tapping a row opens a sheet with one field. Save first
+     connects once to the new address with the existing credentials (no saving during the check) and compares
+     `get_config`'s `location_name` and `version`, and the HA user id from `auth/current_user`, with the open
+     connection's (with the pinned identity when offline). Any failure (unreachable, sign-in rejected, another
+     server, the other slot's address) shows the reason and changes nothing. A typed address is "typed", so editing
+     clears that slot's "Found automatically". Clear needs the other address to exist: the last one can't go.
+     Clearing remembers not to add that address back by itself (`found.removedHome/Remote`).
+172. **The check sends the current access token to the typed address**, as signing in does, because connecting is
+     the only proof that works off home Wi-Fi. An OAuth refresh token never goes to it: refreshes use the address
+     already in use.
+173. **Settings → Access token** (long-lived accounts) shows "••••••" plus the last 4 characters. Replace takes a new
+     token in a SecureField, connects with it (to the address in use, else the best reachable one), checks it's the
+     same Home Assistant (location name and version; another user of the same server is allowed and the cache then
+     follows that user, as for any sign-in), then saves it. A rejected token keeps the old one. The addresses are
+     not touched. OAuth accounts show "Signed in with Home Assistant"; the demo shows "Demo".
+174. **Masking.** The Remote address is never shown in full: Settings rows, Sync → Server, the diagnostics header
+     and every diagnostics line show the first 4 characters of the host, "…" and the domain ("nz78…ui.nabu.casa").
+     Hosts that are private IPs, `.local` or single-label names are shown in full, so the Home address (a LAN IP)
+     is readable. The Remote Edit sheet starts empty with the masked value as its placeholder; Home's starts with
+     its current value. Tokens are never logged.
+175. **One Home Assistant per account (Heather's rule).** The first successful connect pins the server's identity
+     in the account (`ServerConfig.pinned`: location name, version, HA user id, and the Bonjour `uuid` when 1.8's
+     finder proved one). Every connect through either address reads it again (`get_config` + `auth/current_user`,
+     two small requests) before the connection counts as up. When it differs, that address is closed before
+     anything else is sent, marked mismatched for this run, and the other address is tried. Nothing is read into
+     the cache and no outbox write is sent through a mismatched address: the sync engine only runs on a connection
+     that passed. Settings shows "Home points to a different Home Assistant than Remote. Laundry Hub isn't syncing
+     through it." with Edit Home, and diagnostics log which field differed (no addresses). The mark clears when that
+     address is edited, cleared or removed, and on the next launch (it is checked again then). The Add/Edit check
+     applies the same rule before saving, so a mismatched address can't be saved in the first place.
+176. **Which differences count.** The user id is random per instance and stable across updates, so a different user
+     id, location name or `uuid` means another server. A different *version* alone is an HA update (the pin follows)
+     only when the user id matches; otherwise it's another server. The Add/Edit check compares two live reads, so
+     there the version must match exactly.
+177. **An address that rejects the token** is treated like a mismatch when another address exists: the other one is
+     tried, and the app is signed out only when every address rejects it. Before 1.9 a Home address pointing at
+     another server signed the app out.
+178. **A server that refuses `get_config` or `auth/current_user`** (not seen in practice) is used without a check and
+     nothing is pinned; another server couldn't have accepted this token anyway. A timeout or dropped socket during
+     the check counts as a failed connect and is retried.
+179. **The cache key no longer follows the addresses.** The cache belongs to `(server, HA user)`, where "server" was
+     the account's primary address (Home, else Remote). Adding Home would have changed it and wiped the cache and
+     the outbox (1.8's finder had the same problem). 1.9 freezes that value (`ServerConfig.cacheServer`) the first
+     time the identity is pinned or an address is edited, using the 1.8 formula, so updating keeps the cache.
+180. **Laundry Hub's own `entry_id` isn't part of the identity**: it comes only in the full `data` snapshot, after
+     the connection is already trusted. The HA user id is the stronger per-instance check and is read at connect.
+181. **Found-address suggestion.** When the finder can't prove the instance but exactly one Bonjour record on this
+     network has the same location name and version as `get_config` (and the pinned `uuid`, if any) and its
+     `internal_url` answers, Settings shows "Found 192.168.1.38:8123 on your network. Use as Home?" Use runs the same
+     check as a typed address and saves it as typed. Not now hides it until the next launch. Nothing is saved
+     without Use.
+182. **Finder diagnostics.** When the finder saves nothing it logs why: no nearby records (not on home Wi-Fi, or
+     Local Network access off), no `uuid`, remote address mismatch (the likely cause for Heather), version/location
+     mismatch, a different pinned `uuid`, or more than one instance. No URLs, no tokens.
+183. **Edits touch one field.** Every account change goes through `TokenProvider.modifyServer`, which applies the
+     change to the latest saved config (the finder's own saves too), so an edit of Home can't overwrite Remote or the
+     token, and a token replace can't touch either address. New fields are optional: 1.8 accounts decode unchanged
+     (tests decode the exact 1.8 JSON), and nothing new is written until something new is known.
+184. **Demo and screenshots.** The demo's Remote is `nz78demo4kq.ui.nabu.casa` (to show masking). New flags:
+     `-demoRemoteOnly` (Heather's account shape), `-demoToken` (a long-lived token, for Access token → Replace),
+     `-demoSuggestHome`, `-demoMismatch`. Screenshots 50–57 at 390×844 (iPhone 17e), light and dark. The demo's
+     address check always passes (one fake server); the two-server cases are unit tests with two FakeHA instances.

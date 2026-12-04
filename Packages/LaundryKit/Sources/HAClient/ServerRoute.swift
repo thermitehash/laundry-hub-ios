@@ -48,10 +48,12 @@ public struct ServerRoute: Equatable, Sendable {
         return url.port.map { "\(host):\($0)" } ?? host
     }
 
-    /// For diagnostics: scheme, host and port only, so no token or password can leak.
+    /// For diagnostics: scheme, host and port only, so no token or password can
+    /// leak. 1.9: a public host is masked too ("https://nz78…ui.nabu.casa").
     public static func redacted(_ url: URL?) -> String {
         guard let url, let host = url.host() else { return "—" }
-        return "\(url.scheme ?? "?")://\(host)\(url.port.map { ":\($0)" } ?? "")"
+        let shown = isLocalHost(host) ? host : maskHost(host)
+        return "\(url.scheme ?? "?")://\(shown)\(url.port.map { ":\($0)" } ?? "")"
     }
 
     static func sameEndpoint(_ a: URL, _ b: URL) -> Bool {

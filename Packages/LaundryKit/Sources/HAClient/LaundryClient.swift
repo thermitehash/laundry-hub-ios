@@ -77,6 +77,15 @@ public actor LaundryClient {
     private var finding: Task<Void, Never>?
     /// Called after the finder saved a new address (Settings refreshes from it).
     private var onServerChange: (@Sendable (ServerConfig) -> Void)?
+    /// 1.9: addresses that point at another Home Assistant (or rejected the
+    /// sign-in) this run, with the reason for diagnostics. Never used until the
+    /// address is edited or the app is launched again.
+    private var mismatched: [ServerRoute.Using: String] = [:]
+    /// 1.9: a Home address seen on this network that Settings may offer.
+    private var homeSuggestion: URL?
+    /// 1.9: the identity read on the open connection.
+    private var liveIdentity: ServerIdentity?
+    private var onStatusChange: (@Sendable (AddressStatus) -> Void)?
 
     public init(tokens: TokenProvider, transportFactory: @escaping TransportFactory = URLSessionWebSocketTransport.factory,
                 http: any HTTPTransport = URLSessionHTTP(), selector: EndpointSelector = EndpointSelector(),
@@ -89,6 +98,20 @@ public actor LaundryClient {
     }
 
     public func onServerChange(_ handler: @escaping @Sendable (ServerConfig) -> Void) { onServerChange = handler }
+    public func onStatusChange(_ handler: @escaping @Sendable (AddressStatus) -> Void) { onStatusChange = handler }
+
+    public var addressStatus: AddressStatus {
+        AddressStatus(mismatched: Set(mismatched.keys), homeSuggestion: homeSuggestion)
+    }
+
+    private func publishStatus() { onStatusChange?(addressStatus) }
+
+    private func markMismatch(_ slot: ServerRoute.Using, _ reason: String) {
+        mismatched[slot] = reason
+        let other: ServerRoute.Using = slot == .home ? .remote : .home
+        diag("connection", "\(slot.rawValue) address points to a different Home Assistant than \(other.rawValue) (\(reason)): not syncing through it", level: .warning)
+        publishStatus()
+    }
 
     /// After a connect: fill a missing Home or Remote address (`AddressFinder`).
     /// Once per connection, in the background; failures only log. Only while
@@ -108,17 +131,45 @@ public actor LaundryClient {
             let records = await nearby()
             let current = await tokens.current.server
             guard let updated = AddressFinder.propose(server: current, config: config, nearby: records) else {
-                diag("connection", "address finder: nothing to add (\(records.count) nearby)")
+                diag("connection", "address finder: saved nothing: \(AddressFinder.whyNothing(server: current, config: config, nearby: records))")
+                await self.offerHome(server: current, config: config, nearby: records, generation: started)
                 return
             }
             // stop() (sign-out) since: never write the account back.
             guard !Task.isCancelled, await self.generation == started else { return }
-            await tokens.updateServer(updated)
-            let added = [updated.internalURL != current.internalURL ? "Home" : nil,
-                         updated.externalURL != current.externalURL ? "Remote" : nil].compactMap { $0 }
+            // Only the slots the finder filled, onto the latest config (a Settings
+            // edit in the meantime wins).
+            let saved = await tokens.modifyServer { server in
+                var added = false
+                if server.internalURL == nil, updated.homeWasFound { server.internalURL = updated.internalURL; added = true }
+                if server.externalURL == nil, updated.remoteWasFound { server.externalURL = updated.externalURL; added = true }
+                guard added else { return }
+                server.found = updated.found
+                if server.pinned != nil, server.pinned?.instanceID.nonEmpty == nil { server.pinned?.instanceID = updated.found?.instanceID }
+            }
+            let added = [saved.internalURL != current.internalURL ? "Home" : nil,
+                         saved.externalURL != current.externalURL ? "Remote" : nil].compactMap { $0 }
+            guard !added.isEmpty else { return }
             diag("connection", "address finder: added \(added.joined(separator: " and ")) address")
-            self.onServerChange?(updated)
+            await self.serverChanged(saved)
         }
+    }
+
+    private func serverChanged(_ server: ServerConfig) {
+        onServerChange?(server)
+    }
+
+    /// 1.9: the finder couldn't prove the instance, but a record on this network
+    /// looks like it (same location name and version) and its address answers.
+    private func offerHome(server: ServerConfig, config: HAConfigInfo, nearby: [DiscoveredServer], generation started: Int) async {
+        guard let candidate = AddressFinder.suggestHome(server: server, config: config, nearby: nearby) else { return }
+        guard await selector.reachable(candidate, timeout: 3), generation == started else {
+            diag("connection", "address finder: a nearby Home address didn't answer")
+            return
+        }
+        homeSuggestion = candidate
+        diag("connection", "address finder: offering \(ServerRoute.redacted(candidate)) as Home in Settings")
+        publishStatus()
     }
 
     private func finishFinding() { finding = nil }
@@ -130,6 +181,7 @@ public actor LaundryClient {
         guard updated != current else { return }
         await tokens.updateServer(updated)
         onServerChange?(updated)
+        if mismatched.removeValue(forKey: which) != nil { publishStatus() }
         let removed = which == .home ? current.internalURL : current.externalURL
         if let base, let removed, ServerRoute.sameEndpoint(base, removed) { reconnect() }
     }
@@ -182,6 +234,7 @@ public actor LaundryClient {
         opening = nil
         if let connection { Task { await connection.close() } }
         connection = nil
+        liveIdentity = nil
         setState(.offline)
         retryNow()
     }
@@ -204,7 +257,7 @@ public actor LaundryClient {
             diag("connection", "network changed; retrying now")
             retryNow()
         case .connected(let current):
-            let server = await tokens.current.server
+            let server = await tokens.current.server.excluding(Set(mismatched.keys))
             guard let preferred = await selector.preferred(server) else { return }
             // Still connected to the same socket after the probe?
             guard case .connected(let still) = state, still == current else { return }
@@ -291,10 +344,60 @@ public actor LaundryClient {
     }
 
     private func openConnection(generation started: Int) async throws {
-        let account = await tokens.current
-        // The demo has no network: its selector's probe simulates home or remote.
-        let chosen = await selector.choose(account.server) ?? (account.isDemo ? URL(string: "http://demo.invalid") : nil)
-        guard let base = chosen else { throw HAError.noServerReachable }
+        // 1.9: an address that turns out to be another Home Assistant is skipped
+        // and the next one tried, so at most one attempt per saved address.
+        for _ in 0..<3 {
+            let account = await tokens.current
+            let usable = account.server.excluding(Set(mismatched.keys))
+            // The demo has no network: its selector's probe simulates home or remote.
+            let chosen = await selector.choose(usable) ?? (account.isDemo ? URL(string: "http://demo.invalid") : nil)
+            guard let base = chosen else {
+                if !mismatched.isEmpty {
+                    diag("connection", "no reachable address matches the pinned Home Assistant", level: .warning)
+                }
+                throw HAError.noServerReachable
+            }
+            let slot = ServerRoute(server: account.server, connected: base).using
+            let connection: HAConnection
+            do {
+                connection = try await authenticate(base: base, account: account)
+            } catch let error as HAError where error.isUnauthorized && usable.candidates.count > 1 && slot != nil {
+                // The other saved address may still accept it: this one may be another server.
+                guard started == generation, !Task.isCancelled else { throw CancellationError() }
+                markMismatch(slot!, "rejected the sign-in")
+                continue
+            }
+            // A stop() (or reconnect) happened while connecting: this socket is stale.
+            guard started == generation, !Task.isCancelled else {
+                await connection.close()
+                throw CancellationError()
+            }
+            switch try await checkIdentity(connection, server: account.server) {
+            case .different(let reason):
+                await connection.close()
+                guard started == generation, !Task.isCancelled else { throw CancellationError() }
+                guard let slot else { throw HAError.noServerReachable }
+                markMismatch(slot, reason)
+                continue
+            case .same(let live):
+                liveIdentity = live
+            }
+            guard started == generation, !Task.isCancelled else {
+                await connection.close()
+                throw CancellationError()
+            }
+            self.connection = connection
+            self.base = base
+            let route = ServerRoute(server: account.server, connected: base)
+            diag("connection", "using \(route.using?.rawValue ?? "server") \(ServerRoute.redacted(base))")
+            setState(.connected(base: base))
+            findAddresses(on: connection)
+            return
+        }
+        throw HAError.noServerReachable
+    }
+
+    private func authenticate(base: URL, account: Account) async throws -> HAConnection {
         let tokens = tokens
         let makeConnection = { [transportFactory] in
             HAConnection(transport: transportFactory(websocketURL(for: base)),
@@ -310,17 +413,144 @@ public actor LaundryClient {
             connection = makeConnection()
             try await connection.connect()
         }
-        // A stop() (or reconnect) happened while connecting: this socket is stale.
-        guard started == generation, !Task.isCancelled else {
+        return connection
+    }
+
+    private enum IdentityCheck { case same(ServerIdentity?), different(String) }
+
+    /// 1.9: the server behind this connection against the pinned identity. The
+    /// first connect pins it (saved only while `start()`ed: a sign-in check
+    /// keeps it in memory and sign-in saves it). An HA update moves the pin.
+    private func checkIdentity(_ connection: HAConnection, server: ServerConfig) async throws -> IdentityCheck {
+        let live: ServerIdentity
+        do {
+            live = try await ServerIdentity.read(connection).0
+        } catch let error as HAError where !error.isTransient {
+            // A server that refuses get_config or auth/current_user: nothing to
+            // compare. Another server couldn't have accepted this token anyway.
+            diag("connection", "couldn't read the server identity: \(error.localizedDescription)", level: .warning)
+            return .same(nil)
+        } catch {
             await connection.close()
-            throw CancellationError()
+            throw error
         }
-        self.connection = connection
-        self.base = base
-        let route = ServerRoute(server: account.server, connected: base)
-        diag("connection", "using \(route.using?.rawValue ?? "server") \(ServerRoute.redacted(base))")
-        setState(.connected(base: base))
-        findAddresses(on: connection)
+        let save = runTask != nil
+        guard let pinned = server.pinned else {
+            var pin = live
+            pin.instanceID = server.found?.instanceID.isEmpty == false ? server.found?.instanceID : nil
+            await tokens.modifyServer(save: save) { server in
+                guard server.pinned == nil else { return }
+                if server.cacheServer == nil { server.cacheServer = server.cacheKeyServer }
+                server.pinned = pin
+            }
+            diag("connection", "pinned this Home Assistant (version \(live.version ?? "?"))")
+            return .same(live)
+        }
+        switch live.compare(to: pinned) {
+        case .same:
+            return .same(live)
+        case .upgraded:
+            await tokens.modifyServer(save: save) { $0.pinned?.version = live.version }
+            diag("connection", "Home Assistant updated \(pinned.version ?? "?") → \(live.version ?? "?")")
+            return .same(live)
+        case .different(let field):
+            return .different("\(field) differs")
+        }
+    }
+
+    // MARK: Settings (1.9)
+
+    /// Connects once to `url` with the account's credentials (or `token`) and
+    /// reads its identity. Saves nothing. An OAuth refresh never goes to `url`.
+    private func probe(_ url: URL, token: String? = nil) async throws -> ServerIdentity {
+        let account = await tokens.current
+        let tokens = tokens
+        let refreshBase = base ?? account.server.primary ?? url
+        let source: HAConnection.TokenSource = if let token { { token } } else { { try await tokens.accessToken(base: refreshBase) } }
+        let connection = HAConnection(transport: transportFactory(websocketURL(for: url)), token: source)
+        defer { Task { await connection.close() } }
+        do {
+            try await connection.connect(timeout: .seconds(15))
+            return try await ServerIdentity.read(connection).0
+        } catch let error as HAError where error.isUnauthorized {
+            throw AddressCheckError.rejected
+        } catch let error as AddressCheckError {
+            throw error
+        } catch {
+            diag("connection", "address check: \(ServerRoute.redacted(url)) didn't answer: \(error.localizedDescription)", level: .warning)
+            throw AddressCheckError.unreachable(ServerRoute.masked(url))
+        }
+    }
+
+    /// What a new address must match: the open connection's identity, else the pin.
+    private var reference: (identity: ServerIdentity, live: Bool)? {
+        get async {
+            if case .connected = state, let liveIdentity { return (liveIdentity, true) }
+            return await tokens.current.server.pinned.map { ($0, false) }
+        }
+    }
+
+    /// Settings → Edit / Add: is `url` the same Home Assistant? Connects once with
+    /// the existing credentials and compares `get_config`'s location name and
+    /// version (and the HA user) with the current connection's. Saves nothing.
+    public func checkAddress(_ url: URL, for slot: ServerRoute.Using) async throws {
+        let server = await tokens.current.server
+        let other: ServerRoute.Using = slot == .home ? .remote : .home
+        if let theirs = server.address(other), ServerRoute.sameEndpoint(theirs, url) {
+            throw AddressCheckError.duplicate(other)
+        }
+        guard let reference = await reference else { throw AddressCheckError.noReference }
+        let live = try await probe(url)
+        let verdict = live.compare(to: reference.identity, strict: reference.live)
+        if case .different(let field) = verdict {
+            diag("connection", "address check: \(slot.rawValue) refused, \(field) differs from the signed-in Home Assistant", level: .warning)
+            throw AddressCheckError.differentServer(name: live.locationName, version: live.version)
+        }
+        diag("connection", "address check: \(slot.rawValue) \(ServerRoute.redacted(url)) is the same Home Assistant")
+    }
+
+    /// Settings → Save / Clear (after `checkAddress` for a new address). Touches
+    /// only that slot, then reconnects so the best address is picked again.
+    public func setAddress(_ slot: ServerRoute.Using, to url: URL?) async throws {
+        let current = await tokens.current.server
+        if url == nil, current.address(slot == .home ? .remote : .home) == nil { throw AddressCheckError.bothEmpty }
+        let saved = await tokens.modifyServer { $0 = $0.setting(slot, to: url) }
+        mismatched[slot] = nil
+        if slot == .home { homeSuggestion = nil }
+        diag("connection", "\(slot.rawValue) address \(url == nil ? "cleared" : "saved") in Settings")
+        onServerChange?(saved)
+        publishStatus()
+        if runTask != nil { reconnect() }
+    }
+
+    /// Settings → Not now on the found-address suggestion.
+    public func dismissHomeSuggestion() {
+        homeSuggestion = nil
+        publishStatus()
+    }
+
+    /// Settings → Access token → Replace: validates the new long-lived token by
+    /// connecting with it, then saves it. The old token stays on any failure.
+    public func replaceToken(_ token: String) async throws {
+        let token = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else { throw AddressCheckError.emptyToken }
+        let account = await tokens.current
+        guard case .longLived = account.credentials else { throw AddressCheckError.notLongLived }
+        let usable = account.server.excluding(Set(mismatched.keys))
+        var target: URL?
+        if case .connected(let open) = state { target = open } else { target = await selector.choose(usable) }
+        guard let target else { throw AddressCheckError.unreachable(nil) }
+        let reference = await reference
+        let live = try await probe(target, token: token)
+        if let reference, case .different(let field) = live.compare(to: reference.identity, strict: reference.live, ignoringUser: true) {
+            diag("auth", "token replace refused: \(field) differs", level: .warning)
+            throw AddressCheckError.differentServer(name: live.locationName, version: live.version)
+        }
+        await tokens.replaceLongLivedToken(token, userID: live.userID)
+        mismatched.removeAll()
+        publishStatus()
+        diag("auth", "access token replaced in Settings")
+        if runTask != nil { reconnect() }
     }
 
     // MARK: Commands

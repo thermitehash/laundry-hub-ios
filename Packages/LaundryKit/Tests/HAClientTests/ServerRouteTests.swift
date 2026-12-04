@@ -38,7 +38,7 @@ struct ServerRouteTests {
     @Test func redactedNeverCarriesCredentialsOrQuery() {
         let url = URL(string: "https://user:secret@abcd1234.ui.nabu.casa/api/websocket?access_token=TOKEN")!
         let text = ServerRoute.redacted(url)
-        #expect(text == "https://abcd1234.ui.nabu.casa")
+        #expect(text == "https://abcd…ui.nabu.casa")  // 1.9: masked
         #expect(!text.contains("secret") && !text.contains("TOKEN") && !text.contains("user"))
         #expect(ServerRoute.display(url) == "abcd1234.ui.nabu.casa")
     }

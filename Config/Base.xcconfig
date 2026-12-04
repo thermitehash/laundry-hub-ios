@@ -4,7 +4,7 @@ LH_BUNDLE_ID = com.thermitehash.laundryhub
 DEVELOPMENT_TEAM =
 // Build numbers count up from 1 (`make bump`); the server's min_client uses the same numbers.
 // Version 1.0 used timestamp builds, so the sequence restarts at 1.1 (1).
-MARKETING_VERSION = 1.8
-CURRENT_PROJECT_VERSION = 11
+MARKETING_VERSION = 1.9
+CURRENT_PROJECT_VERSION = 12
 
 #include? "Local.xcconfig"

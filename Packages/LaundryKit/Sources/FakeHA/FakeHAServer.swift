@@ -155,6 +155,8 @@ public actor FakeHAServer {
     public func setMinimumRev(_ value: Int) { minimumRev = value }
     public func setMeta(_ value: SnapshotMeta) { meta = value }
     public func clearLog() { commandLog.removeAll() }
+    /// Tests: a garment's name as the server has it.
+    public func garmentName(_ id: String) -> String? { garments[id]?.name }
     public func registerCode(_ code: String, token: String) { authCodes[code] = token }
 
     // MARK: Seeding

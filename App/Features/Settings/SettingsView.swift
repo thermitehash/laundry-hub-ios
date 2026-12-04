@@ -8,6 +8,9 @@ struct SettingsView: View {
     @State private var confirmReset = false
     @State private var confirmRemove: ServerRoute.Using?
     @State private var diagnostics: URL?
+    /// 1.9: the Add/Edit sheet for Home or Remote.
+    @State private var editing: ServerRoute.Using?
+    @State private var replacingToken = false
 
     var body: some View {
         @Bindable var settings = model.settings
@@ -16,18 +19,32 @@ struct SettingsView: View {
         List {
             Section("Home Assistant") {
                 let route = model.serverRoute
-                AddressRow(label: "Home", address: route?.home, found: route?.homeFound == true)
-                    .accessibilityIdentifier("server-home")
+                // 1.9: an address that turned out to be another Home Assistant.
+                ForEach([ServerRoute.Using.home, .remote].filter { model.addressStatus.mismatched.contains($0) }, id: \.self) { slot in
+                    MismatchRow(slot: slot) { editing = slot }
+                }
+                if let suggestion = model.homeSuggestion {
+                    HomeSuggestionRow(address: suggestion)
+                }
+                Button { editing = .home } label: {
+                    AddressRow(slot: .home, address: route?.home, found: route?.homeFound == true)
+                }
+                .tint(.primary)
+                .accessibilityIdentifier("server-home")
                 if route?.homeFound == true {
                     Button("Remove found Home address", role: .destructive) { confirmRemove = .home }
                         .accessibilityIdentifier("remove-found-home")
                 }
-                AddressRow(label: "Remote", address: route?.remote, found: route?.remoteFound == true)
-                    .accessibilityIdentifier("server-remote")
+                Button { editing = .remote } label: {
+                    AddressRow(slot: .remote, address: route?.remote, found: route?.remoteFound == true)
+                }
+                .tint(.primary)
+                .accessibilityIdentifier("server-remote")
                 if route?.remoteFound == true {
                     Button("Remove found Remote address", role: .destructive) { confirmRemove = .remote }
                         .accessibilityIdentifier("remove-found-remote")
                 }
+                CredentialRow { replacingToken = true }
                 LabeledContent("Using") { UsingBadge(using: route?.using, connected: route?.active != nil) }
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("server-using")
@@ -187,6 +204,8 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
+        .sheet(item: $editing) { slot in AddressEditSheet(slot: slot) }
+        .sheet(isPresented: $replacingToken) { TokenReplaceSheet() }
         .task(id: store.lastSync) { diagnostics = model.diagnosticsReport() }
         .confirmationDialog("Reset local data?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Delete and reload", role: .destructive) { Task { await model.resetLocalData() } }
@@ -224,7 +243,8 @@ struct SettingsView: View {
     ]
 
     private var syncServerText: String {
-        guard let route = model.serverRoute, let active = ServerRoute.display(route.active) else { return "Not connected" }
+        // 1.9: the Remote address is masked here too.
+        guard let route = model.serverRoute, let active = ServerRoute.label(route.active, slot: route.using) else { return "Not connected" }
         return route.using.map { "\(active) (\($0.rawValue))" } ?? active
     }
 
@@ -277,22 +297,29 @@ struct SettingsView: View {
     }
 }
 
-/// Settings → Home Assistant → Home / Remote: the address, and "Found
-/// automatically" under it when the app added it by itself (1.8).
+/// Settings → Home Assistant → Home / Remote: the address (Remote masked,
+/// 1.9), "Found automatically" under it when the app added it by itself (1.8),
+/// and Add or Edit (1.9).
 struct AddressRow: View {
-    let label: String
+    let slot: ServerRoute.Using
     let address: URL?
     let found: Bool
 
     var body: some View {
+        let text = ServerRoute.label(address, slot: slot)
         LabeledContent {
-            Text(ServerRoute.display(address) ?? "Not set")
+            HStack(spacing: 8) {
+                Text(text ?? "Not set")
+                    .foregroundStyle(text == nil ? Hub.muted : .secondary)
+                Text(address == nil ? "Add" : "Edit").foregroundStyle(Hub.accent)
+            }
         } label: {
-            Text(label)
+            Text(slot.rawValue).foregroundStyle(.primary)
             if found { Text("Found automatically") }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label), \(ServerRoute.display(address) ?? "not set")\(found ? ", found automatically" : "")")
+        .accessibilityLabel("\(slot.rawValue), \(text ?? "not set")\(found ? ", found automatically" : "")")
+        .accessibilityHint(address == nil ? "Adds the \(slot.rawValue) address" : "Edits the \(slot.rawValue) address")
     }
 }
 
