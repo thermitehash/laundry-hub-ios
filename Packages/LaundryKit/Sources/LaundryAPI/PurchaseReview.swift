@@ -152,11 +152,13 @@ public extension LaundryCommand {
     /// 0.3.16: one garment from the review (one unit of the card). `fields` holds the
     /// values the user confirmed or edited; `nil` clears one, a missing key leaves it.
     static func newGarmentFromReview(_ card: String, owner: ReviewOwner = .omit, size: String?, care: CareChoice,
-                                     fields: [String: String?]) -> LaundryCommand {
+                                     fields: [String: String?], review: JSONValue? = nil) -> LaundryCommand {
         var params: [String: JSONValue] = ["card_id": .string(card), "care": care.json]
         if let value = owner.json { params["owner"] = value }
         params["size"] = size.map(JSONValue.string) ?? .null
         params["fields"] = .object(fields.mapValues { $0.map(JSONValue.string) ?? .null })
+        // 0.3.18 `structured_review`: the pickers' values (size, colors, materials, care symbols...).
+        if let review { params["review"] = review }
         return .init("purchases/new_garment", params)
     }
 }
@@ -197,6 +199,14 @@ public struct PurchaseReviewState: Sendable, Hashable {
     public var seen: [String]
     public var garmentID: String?
     public var garmentName: String?
+    /// 0.3.18: the pickers' values (nil before 0.3.18: the text fields above are used).
+    public var structured: StructuredValues?
+    /// Each picker's server `source` while it's unchanged (`kind`, `size`, `colors`...).
+    public var structuredSources: [String: String] = [:]
+    /// Blend percentages shown and sent.
+    public var blend = false
+    /// The picked color whose shades are shown.
+    public var colorFocus: Int?
 
     public init(card: PurchaseCard, isMember: Bool, me: String?, carryOwner: String?? = nil,
                 added: Int = 0, seen: [String] = []) {
@@ -214,6 +224,12 @@ public struct PurchaseReviewState: Sendable, Hashable {
         }
         self.values = values
         self.sources = sources
+        if let start = card.reviewStructured?.values.start {
+            structured = start.values
+            structuredSources = start.sources
+            blend = start.values.materials.contains { $0.percent != nil }
+            colorFocus = start.values.colors.isEmpty ? nil : 0
+        }
         self.added = added
         self.seen = seen.contains(card.id) ? seen : seen + [card.id]
     }
@@ -248,15 +264,152 @@ public struct PurchaseReviewState: Sendable, Hashable {
             : (washBin.isEmpty && dryType.isEmpty) ? .accept
             : .chosen(washBin: washBin.isEmpty ? nil : washBin, dryType: dryType.isEmpty ? nil : dryType)
         var fields: [String: String?] = [:]
-        for key in ["brand", "color", "material", "care"] {
+        // 0.3.18: color, material and care come from the pickers (the server writes the care words).
+        for key in structured == nil ? ["brand", "color", "material", "care"] : ["brand"] {
             let text = value(key).trimmingCharacters(in: .whitespacesAndNewlines)
             fields[key] = text.isEmpty ? nil : text
         }
         let name = value("name").trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty { fields["name"] = name }
+        if let structured {
+            return .newGarmentFromReview(cardID, owner: isMember ? .omit : .set(owner), size: nil, care: care,
+                                         fields: fields, review: structured.json(blend: blend))
+        }
         let size = value("size").trimmingCharacters(in: .whitespacesAndNewlines)
         return .newGarmentFromReview(cardID, owner: isMember ? .omit : .set(owner),
                                      size: size.isEmpty ? nil : String(size.prefix(20)), care: care, fields: fields)
+    }
+
+    // MARK: 0.3.18 pickers
+
+    /// The tag beside a picker, exactly as its source says.
+    public func structuredTag(_ field: String) -> String? {
+        switch structuredSources[field] {
+        case "name": "from name"
+        case "store": "from store"
+        case let other: ReviewField.tag(for: other)
+        }
+    }
+
+    /// Change one picker's values; the change drops its tag.
+    public mutating func edit(_ field: String, _ change: (inout StructuredValues) -> Void) {
+        guard var values = structured else { return }
+        change(&values)
+        guard values != structured else { return }
+        structured = values
+        structuredSources[field] = nil
+    }
+
+    /// A kind of item: its own size systems and Fit & shape rows (others are dropped).
+    public mutating func setKind(_ kind: String?, vocabulary: ReviewVocabulary) {
+        edit("kind") { v in
+            v.kind = v.kind == kind ? nil : kind
+            let rows = Set((vocabulary.kind(v.kind)?.shape ?? []).map(\.key))
+            v.shape = v.shape.filter { rows.contains($0.key) }
+            if let size = v.size, !vocabulary.sizeSystems(for: v.kind).contains(size.system) { v.size = nil }
+        }
+    }
+
+    /// Tap a color: add it (up to `max`), focus it for shades, or drop it when
+    /// it already has focus. With a shade (a suggestion or a camera match), set it.
+    /// Returns false when `max` colors are already picked.
+    @discardableResult
+    public mutating func tapColor(_ family: String, shade: String? = nil, max: Int) -> Bool {
+        guard let colors = structured?.colors else { return true }
+        if let i = colors.firstIndex(where: { $0.family == family }) {
+            if let shade {
+                edit("colors") { $0.colors[i].shade = shade }
+                colorFocus = i
+            } else if colorFocus == i {
+                edit("colors") { $0.colors.remove(at: i) }
+                colorFocus = (structured?.colors.isEmpty ?? true) ? nil : 0
+            } else {
+                colorFocus = i
+            }
+            return true
+        }
+        guard colors.count < max else { return false }
+        edit("colors") { $0.colors.append(ReviewColor(family: family, shade: shade)) }
+        colorFocus = (structured?.colors.count ?? 1) - 1
+        return true
+    }
+
+    /// Tap a shade of the focused color (again to clear it).
+    public mutating func tapShade(_ shade: String) {
+        guard let i = colorFocus, let colors = structured?.colors, colors.indices.contains(i) else { return }
+        let color = colors[i]
+        edit("colors") { $0.colors[i].shade = color.shade == shade ? nil : shade }
+    }
+
+    /// Tap a material: on or off (up to `max`). Returns false when full.
+    @discardableResult
+    public mutating func tapMaterial(_ name: String, max: Int, onlyAdd: Bool = false) -> Bool {
+        guard let materials = structured?.materials else { return true }
+        if materials.contains(where: { $0.name == name }) {
+            if !onlyAdd { edit("materials") { $0.materials.removeAll { $0.name == name } } }
+            return true
+        }
+        guard materials.count < max else { return false }
+        edit("materials") { $0.materials.append(ReviewMaterial(name: name)) }
+        return true
+    }
+
+    /// One Fit & shape row (tap the picked choice again to clear it).
+    public mutating func tapShape(_ row: String, _ value: String) {
+        edit("shape") { v in v.shape[row] = v.shape[row] == value ? nil : value }
+    }
+
+    /// The size pickers (the panel's rvSize): a new system starts fresh in US
+    /// sizes; a gender keeps the width; a new country clears the size; length and
+    /// width clear when tapped again.
+    public mutating func pickSize(_ field: String, _ value: String) {
+        edit("size") { v in
+            var size = v.size ?? ReviewSize(system: "")
+            switch field {
+            case "system":
+                guard size.system != value else { return }
+                size = ReviewSize(system: value, label: value == "one-size" ? "One size" : nil, region: "US")
+            case "gender":
+                size = ReviewSize(system: "shoe", region: value == "kids" ? "US" : (size.region ?? "US"), gender: value,
+                                  width: size.width)
+            case "region":
+                size.region = value
+                size.label = nil
+            case "label":
+                size.label = value
+            case "length":
+                size.length = size.length == value ? nil : value
+            case "width":
+                size.width = size.width == value ? nil : value
+            default:
+                return
+            }
+            v.size = size
+        }
+    }
+
+    /// Waist or inseam in whole inches (nil clears it).
+    public mutating func setInches(_ field: String, _ value: Int?) {
+        edit("size") { v in
+            var size = v.size?.system == "waist-inseam" ? v.size! : ReviewSize(system: "waist-inseam")
+            if field == "waist" { size.waist = value } else if field == "inseam" { size.inseam = value }
+            v.size = size
+        }
+    }
+
+    /// A size "as printed" (up to 20 characters).
+    public mutating func setPrintedSize(_ text: String) {
+        edit("size") { v in v.size = ReviewSize(system: "other", label: String(text.prefix(20))) }
+    }
+
+    /// Blend on with percentages that don't add up to 100 can't be sent.
+    public var blendIsValid: Bool {
+        guard blend, let materials = structured?.materials, !materials.isEmpty else { return true }
+        return materials.allSatisfy { ($0.percent ?? 0) > 0 } && materials.reduce(0) { $0 + ($1.percent ?? 0) } == 100
+    }
+
+    public mutating func tapCare(_ code: String, vocabulary: ReviewVocabulary) {
+        edit("care_symbols") { $0.careSymbols = vocabulary.toggleCare(code, in: $0.careSymbols) }
     }
 
     /// "Next item in this order": the same card while units remain, then another

@@ -377,7 +377,7 @@ struct DraftEditor: View {
                 TextField("Name", text: $name).accessibilityIdentifier("draft-name")
                 TextField("Brand", text: $brand)
                 TextField("Size", text: $size)
-                TextField("Colour", text: $color)
+                TextField("Color", text: $color)
             }
             Section {
                 Picker("Wash bin", selection: $bin) { ForEach(model.store.washBins) { Text($0.name).tag($0.id) } }

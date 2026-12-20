@@ -767,3 +767,40 @@ Home Assistant refused the message. The server was fixed in ha-laundry-hub 0.3.1
      so a regression fails the tests instead of a TestFlight build. The demo now reports 0.3.17; scenario `v0316`
      gives the old behaviour.
 188. **Version 1.10 (13).** App-side only; no UI change beyond the toast, so no new screenshots.
+
+## 1.11 (14): pickers, suggestions and care symbols in the purchase review (Laundry Hub 0.3.18)
+
+Heather's Lands' End vest showed empty Brand, Size, Colour, Material and Care with no suggestions. The server
+(ha-laundry-hub 0.3.18) now sends every choice and prefills what the email, the product name and the store give;
+the app shows the same pickers as the panel. Mockups approved in the project thread before building.
+
+189. **Pickers only with `structured_review` and a vocabulary.** Older servers, or a snapshot without
+     `review_vocabulary`, keep 1.7's text boxes, so nothing breaks before Heather updates. Name and Brand stay text
+     (brands are open-ended); Brand gets tap-to-use chips (the store's own brand first, then the owner's).
+190. **Every choice comes from the server.** The app hard-codes no sizes, colors, materials or symbols; it only
+     knows how to lay them out. The rules that need to run while tapping (one symbol per row, "Do not" turns its
+     row off, `turns_off`, three colors, four materials, blend adds up to 100) are in `ReviewVocabulary` and
+     `PurchaseReviewState`, and the server checks them again (`invalid_review_value`).
+191. **Size by kind.** The kind's `size_systems` decide which ways of sizing are offered (first = default), with
+     "As printed" always last for odd tags. Changing the kind drops a size and Fit & shape rows that no longer fit.
+     Length is its own row (letter and number sizes only); `Saved as …` shows the label the closet will store.
+192. **Waist × inseam uses menus**, not chips: 41 × 21 chips would be a wall. Shoe sizes stay chips (one row per
+     half size is what the tag shows).
+193. **Live camera color match** reads the middle of the frame four times a second (AVFoundation, nothing saved or
+     sent), shows the nearest color or shade by name in large type, and announces it to VoiceOver when it changes
+     (at most every 1.5 s). "From a photo" averages the middle 40% of a picked photo. Both use the server's colors
+     in CIE Lab, the same math as the panel. Multicolor and metallic are never guessed. The camera permission
+     string now mentions color matching.
+194. **Care symbols are drawn in SwiftUI** (`CareGlyph`, ISO 3758 shapes ported from the panel's SVG paths), not
+     images, so they follow Dynamic Type colors and dark mode. Each chip shows the word tags print (Cold, Warm,
+     Hot…) and the temperature; VoiceOver reads "Wash Temperature, Cold 30 degrees".
+195. **Blend percentages** are optional; with Blend on they must add up to 100 before Next (a stepper in 5s).
+196. **"Read the email again"** shows for admins only when the card has neither color nor size and purchase emails
+     are connected; after it the review restarts from the refreshed card, keeping the step, owner and count.
+197. **US English labels.** The vocabulary's labels are US (Gray, Color). The app's own strings were checked: "Colour"
+     became "Color" in Smart add, the AI preview form and the closet's field labels; taxonomy values show "Gray" and
+     "Multicolor" while stored keys stay `grey` and `multicolour`.
+198. **FakeHA** serves the server's exact vocabulary (`DemoVocabulary`) with a simplified prefill, the `review`
+     checks and `purchases/reread`. The demo reports 0.3.18; scenario `v0317` keeps the text boxes (the 1.7 UI test
+     runs there).
+199. **Version 1.11 (14).** Screenshots 48–49 (pickers, care symbols), light and dark; 45–46 now show the pickers.

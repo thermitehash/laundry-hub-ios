@@ -245,3 +245,24 @@ Built against ha-laundry-hub PR #31: `docs/app-api.md` "`if_rev` on every write"
   ("not a valid option at 'if_rev'"). Without the capability the app sends those writes without `if_rev`
   (`LaundryStore.serverRev`); with it they get the record's rev, and a `card_id` write's conflict is `kind: "purchase"`.
 - FakeHA refuses `if_rev` on those writes with `invalid_format` unless `if_rev_all` is listed; scenario `v0316`.
+
+## v0.3.18: pickers, suggestions and care symbols in the purchase review (app 1.11)
+
+Built against ha-laundry-hub PR #32: `docs/app-api.md` "Structured review, suggestions and care symbols (0.3.18)"
+and `docs/releases/v0.3.18.md`.
+
+- **Capabilities** `review_suggestions`, `structured_review`, `care_symbols` (wardrobe on) and `purchase_reread`
+  (purchase emails connected). The pickers show only with `structured_review` and a `review_vocabulary`; otherwise
+  the 0.3.16 text boxes.
+- **`data.review_vocabulary`** (`ReviewVocabulary`): kinds with their size systems, Length and Fit & shape rows;
+  sizes (letters, US numbers, regions, lengths, waist and inseam inches, genders, shoe sizes to women's 15, widths,
+  US → UK/EU conversions); colors (max 3, families with shades, patterns); materials (max 4, groups); care groups,
+  symbols (`pick`, `add`, `never`) and `turns_off`. Labels are US English; keys keep the server's spelling.
+- **Cards add `review_structured`**: `values` (each `{value, source}`, source `email` or `name`) and `options`
+  (brand, size, colors, materials, basis). `review_fields.brand` may be `source: "store"`.
+- **`purchases/new_garment` adds `review`** (`StructuredValues.json(blend:)`); with it the app sends `size: null`
+  and only `name` and `brand` in `fields`. Refusals are `invalid_review_value`.
+- **`purchases/reread {card_ids}`** (admins): "Read the email again" when a card has no color or size.
+- FakeHA serves the same vocabulary (`DemoVocabulary`, copied from the server's `tests/panel/vocabulary.json`),
+  a simplified prefill, `review` validation and `purchases/reread`. The demo reports 0.3.18; scenario `v0317`
+  keeps the text boxes.

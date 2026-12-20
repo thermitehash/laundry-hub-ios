@@ -252,6 +252,12 @@ public struct Permissions: Sendable, Hashable {
     public var hasCleanCounts: Bool { has(Capability.cleanCounts) }
     public var hasFlow: Bool { has(Capability.flow) }
     public var hasPurchasePrefill: Bool { has(Capability.purchasePrefill) }
+    /// 0.3.18: the review's pickers, closet suggestions and care symbols.
+    public var hasStructuredReview: Bool { has(Capability.structuredReview) }
+    public var hasReviewSuggestions: Bool { has(Capability.reviewSuggestions) }
+    public var hasCareSymbols: Bool { has(Capability.careSymbols) }
+    /// 0.3.18: "Read the email again" (admins, purchase emails connected).
+    public var canRereadPurchases: Bool { isAdmin && has(Capability.purchaseReread) }
 
     public func canConfirmCare(_ garment: Garment) -> Bool {
         hasCareSuggest && garment.v3.careToConfirm && allows(.careConfirm(garment.id), garment: garment)

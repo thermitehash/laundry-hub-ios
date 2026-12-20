@@ -72,6 +72,8 @@ struct V0316Tests {
 
     @Test func newGarmentTakesOwnerSizeAndFields() async throws {
         let server = await Self.demo()
+        // The text boxes (0.3.18 sends the pickers' `review` instead; see V0318Tests).
+        await server.setCapabilities(DemoData.capabilities0317)
         let h = try await Harness(token: "demo", server: server)
         try await h.start()
         var state = PurchaseReviewState(card: try #require(h.store.purchaseCard("c1")), isMember: false, me: "person.alex")

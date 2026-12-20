@@ -566,8 +566,9 @@ final class LaundryUITests: XCTestCase {
     }
 
     /// The card's own Review button opens its review; owner first, preselected to Alex.
+    /// A 0.3.17 server: the plain text boxes (0.3.18 has the pickers, below).
     func testPerCardReviewFlowAndVoiceOver() {
-        let app = launch(["order"])
+        let app = launch(["order", "v0317"])
         openPurchases(app)
         XCTAssertTrue(app.buttons["purchases-review"].exists, "the top Review stays")
         reveal(app, app.buttons["review-card-c1"]).tap()
@@ -681,4 +682,86 @@ final class LaundryUITests: XCTestCase {
 
     func testReviewScreensLight() { reviewScreens("light", dark: false) }
     func testReviewScreensDark() { reviewScreens("dark", dark: true) }
+
+    // MARK: 1.11: pickers, suggestions and care symbols (0.3.18 structured_review)
+
+    /// The sweater arrives prefilled: kind, size, color, material and care symbols,
+    /// each picked with its tag; the rules turn contradicting symbols off.
+    func testStructuredReviewPickers() {
+        let app = launch()
+        openPurchases(app)
+        reveal(app, app.buttons["review-card-c1"]).tap()
+        XCTAssertTrue(app.buttons["review-owner-person.alex"].waitForExistence(timeout: 5))
+        app.buttons["review-next"].tap()
+        // Details: no free-text size, color, material or care boxes.
+        XCTAssertTrue(element(app, "review-field-name").waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "review-field-size").exists)
+        XCTAssertFalse(element(app, "review-field-color").exists)
+        XCTAssertTrue(app.buttons["review-kind-top"].isSelected, "from the name")
+        XCTAssertTrue(app.buttons["review-size-M"].isSelected, "from the email")
+        XCTAssertTrue(app.buttons["review-color-grey"].isSelected)
+        XCTAssertEqual(app.buttons["review-color-grey"].label, "Gray, main color", "US English labels")
+        XCTAssertTrue(reveal(app, app.buttons["review-shade-charcoal"]).isSelected)
+        XCTAssertTrue(reveal(app, app.buttons["review-material-merino"]).isSelected)
+        // Length is its own row; the saved size reads like the tag.
+        reveal(app, app.buttons["review-length-tall"]).tap()
+        XCTAssertEqual(element(app, "review-size-saved").label, "Saved as M Tall")
+        // A shirt's Fit & shape has a sleeve length.
+        reveal(app, element(app, "review-shape")).tap()
+        reveal(app, app.buttons["review-shape-sleeve_length-long"]).tap()
+        XCTAssertTrue(app.buttons["review-shape-sleeve_length-long"].isSelected)
+        reveal(app, app.buttons["review-next"]).tap()
+        // Care: hand wash cold, dry flat from the email; hand wash turns the machine cycles off.
+        let hand = app.buttons["review-care-hand"]
+        XCTAssertTrue(hand.waitForExistence(timeout: 5))
+        XCTAssertTrue(hand.isSelected)
+        XCTAssertFalse(app.buttons["review-care-gentle"].isEnabled, "no cycle with hand wash")
+        XCTAssertTrue(app.buttons["review-care-flat"].isSelected)
+        app.buttons["review-care-nobleach"].tap()
+        XCTAssertTrue(app.buttons["review-care-nobleach"].isSelected)
+        XCTAssertFalse(app.buttons["review-care-bleach"].isEnabled, "Do not turns its row off")
+        // Wash temperatures carry the word tags print.
+        XCTAssertTrue(app.buttons["review-care-w30"].label.contains("Cold"), app.buttons["review-care-w30"].label)
+        reveal(app, app.buttons["review-next"]).tap()
+        XCTAssertTrue(element(app, "review-summary").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "review-summary").label.contains("size M Tall"), element(app, "review-summary").label)
+        app.buttons["review-wardrobe-only"].tap()
+        XCTAssertTrue(app.navigationBars["Purchases"].waitForExistence(timeout: 10))
+    }
+
+    /// Size choices follow the kind of item: shoes get gender, sizes to women's 15 and width.
+    func testSizeFollowsKindOfItem() {
+        let app = launch()
+        openPurchases(app)
+        reveal(app, app.buttons["review-card-c1"]).tap()
+        app.buttons["review-next"].tap()
+        XCTAssertTrue(app.buttons["review-kind-shoes"].waitForExistence(timeout: 5))
+        app.buttons["review-kind-shoes"].tap()
+        XCTAssertTrue(app.buttons["review-size-system-shoe"].exists)
+        XCTAssertFalse(app.buttons["review-size-system-letter"].exists, "no letter sizes for shoes")
+        app.buttons["review-size-system-shoe"].tap()
+        XCTAssertTrue(reveal(app, app.buttons["review-size-15"]).exists, "women's shoes go to 15")
+        app.buttons["review-size-15"].tap()
+        reveal(app, app.buttons["review-width-wide"]).tap()
+        XCTAssertEqual(element(app, "review-size-saved").label, "Saved as Women's 15 W")
+        reveal(app, app.buttons["review-kind-bottom"]).tap()
+        XCTAssertTrue(reveal(app, app.buttons["review-size-system-waist-inseam"]).exists)
+    }
+
+    /// 48–49: the pickers and the care symbols, for the side-by-side with the panel's 43–45.
+    private func pickerScreens(_ suffix: String, dark: Bool) {
+        let app = launch(dark: dark)
+        openPurchases(app)
+        reveal(app, app.buttons["review-card-c1"]).tap()
+        app.buttons["review-next"].tap()
+        XCTAssertTrue(app.buttons["review-color-grey"].waitForExistence(timeout: 5))
+        reveal(app, app.buttons["review-color-grey"])
+        snap(app, "48-review-pickers-\(suffix)")
+        reveal(app, app.buttons["review-next"]).tap()
+        XCTAssertTrue(app.buttons["review-care-hand"].waitForExistence(timeout: 5))
+        snap(app, "49-review-care-symbols-\(suffix)")
+    }
+
+    func testPickerScreensLight() { pickerScreens("light", dark: false) }
+    func testPickerScreensDark() { pickerScreens("dark", dark: true) }
 }

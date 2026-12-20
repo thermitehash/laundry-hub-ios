@@ -86,7 +86,7 @@ Each permission is asked for only when a feature first needs it. The strings mat
 | Permission | Asked when | String |
 |---|---|---|
 | NFC | The first Scan | "To read a garment's tag when you hold it to your iPhone. Laundry Hub never writes to tags." |
-| Camera | The first time Camera is chosen for a photo | "To take photos of your garments and their labels. Photos go only to your own Home Assistant." |
+| Camera | The first time Camera is chosen for a photo, or Match with camera in a purchase review (1.11) | "To take photos of your garments and their labels, and to name the color of a garment when you match it with the camera. Photos go only to your own Home Assistant; color matching stays on your iPhone." Color matching reads frames in memory only: nothing is saved or sent. |
 | Photo library | Never: the system photo picker runs outside the app and hands over only what the person picks | "To pick garment photos and product-page screenshots. Only the photos you choose are used, and they go only to your own Home Assistant." (kept for any future direct read) |
 | Notifications | The first time there's something to notify about with notifications on, or when they're turned on | iOS shows its own prompt (no Info.plist string) |
 | Local network | The sign-in screen's search for Home Assistant | "To find your Home Assistant server on your home network." |

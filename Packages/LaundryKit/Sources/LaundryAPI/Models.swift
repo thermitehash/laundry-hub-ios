@@ -856,6 +856,8 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
     public var orderKey: String?
     /// v0.3.16 `purchase_prefill`: the next unit's values from the email, each with its source.
     public var reviewFields: ReviewFields?
+    /// v0.3.18 `structured_review`: the pickers' starting values and closet suggestions.
+    public var reviewStructured: ReviewStructured?
 
     public init(
         id: String, status: String = "new", store: String? = nil, storeKey: String? = nil,
@@ -867,8 +869,9 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         owner: String? = nil, suggestedOwner: String? = nil, quantityLocked: Bool = false,
         history: [PurchaseEntry] = [], matches: [PurchaseMatch] = [], remaining: Int? = nil,
         dismissedUnits: Int = 0, fit: String? = nil, sizeCut: String? = nil,
-        orderKey: String? = nil, reviewFields: ReviewFields? = nil
+        orderKey: String? = nil, reviewFields: ReviewFields? = nil, reviewStructured: ReviewStructured? = nil
     ) {
+        self.reviewStructured = reviewStructured
         self.orderKey = orderKey
         self.reviewFields = reviewFields
         self.cut = cut
@@ -915,6 +918,7 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         case dismissedUnits = "dismissed_units", fit, sizeCut = "size_cut"
         case triedBefore = "tried_before", tryonID = "tryon_id"
         case orderKey = "order_key", reviewFields = "review_fields"
+        case reviewStructured = "review_structured"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -955,6 +959,7 @@ public struct PurchaseCard: Codable, Sendable, Hashable, Identifiable {
         tryonID = c.optional(.tryonID)
         orderKey = c.optional(.orderKey)
         reviewFields = c.optional(.reviewFields)
+        reviewStructured = c.optional(.reviewStructured)
         // Before v0.2.6 a matched card was one match of all its units.
         if matches.isEmpty, status == "matched", let garmentID { matches = [PurchaseMatch(garmentID: garmentID, units: units)] }
     }

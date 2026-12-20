@@ -144,7 +144,7 @@ public struct Taxonomy: Codable, Sendable, Hashable {
 
     public static func fieldLabel(_ field: String) -> String {
         [
-            "type": "Type", "subtype": "Kind", "colors": "Colour", "pattern": "Pattern",
+            "type": "Type", "subtype": "Kind", "colors": "Color", "pattern": "Pattern",
             "sleeve_length": "Sleeve", "neckline": "Neckline", "length": "Length", "fit": "Fit",
             "rise": "Rise", "material": "Material", "formality": "Formality", "warmth": "Warmth",
             "seasons": "Seasons", "occasions": "Occasions", "style_tags": "Style", "summary": "Summary",
@@ -166,8 +166,18 @@ public struct Taxonomy: Codable, Sendable, Hashable {
         case "wear_for": wearForLabel(value)
         case "uniform": value == "yes" ? "Uniform" : "Not uniform"
         case "size": value.split(separator: ":", maxSplits: 1).last.map(String.init) ?? value
-        default: value.prefix(1).uppercased() + value.dropFirst()
+        default: usWord(value.prefix(1).uppercased() + value.dropFirst())
         }
+    }
+
+    /// Labels are US English; stored keys keep the server's spelling (`grey`, `multicolour`).
+    public static func usWord(_ label: String) -> String {
+        label.replacingOccurrences(of: "Multicolour", with: "Multicolor")
+            .replacingOccurrences(of: "multicolour", with: "multicolor")
+            .replacingOccurrences(of: "Grey", with: "Gray")
+            .replacingOccurrences(of: "grey", with: "gray")
+            .replacingOccurrences(of: "Colour", with: "Color")
+            .replacingOccurrences(of: "colour", with: "color")
     }
 
     public static func colorHex(_ name: String) -> String {

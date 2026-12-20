@@ -297,7 +297,7 @@ app_target = target(
      "INFOPLIST_KEY_LSApplicationCategoryType": '"public.app-category.lifestyle"',
      # Plain words, matching PRIVACY.md in thermitehash/ha-laundry-hub ("iPhone permissions").
      "INFOPLIST_KEY_NFCReaderUsageDescription": '"To read a garment\'s tag when you hold it to your iPhone. Laundry Hub never writes to tags."',
-     "INFOPLIST_KEY_NSCameraUsageDescription": '"To take photos of your garments and their labels. Photos go only to your own Home Assistant."',
+     "INFOPLIST_KEY_NSCameraUsageDescription": '"To take photos of your garments and their labels, and to name the color of a garment when you match it with the camera. Photos go only to your own Home Assistant; color matching stays on your iPhone."',
      "INFOPLIST_KEY_NSLocalNetworkUsageDescription": '"To find your Home Assistant server on your home network."',
      # The photo picker runs outside the app and hands over only what you pick, so iOS never asks
      # for photo library access; this string is here for any future direct library read.
