@@ -286,6 +286,10 @@ extension FakeHAServer {
                 }
                 if case .object(let fields)? = p["fields"] { applyReviewFields(&g, fields) }
             }
+            // v0.3.18: the pickers' values; with `review.size` the plain size is ignored.
+            if let review = p["review"], review != .null, capabilities.contains(Capability.structuredReview) {
+                try applyReview(&g, review)
+            }
             if capabilities.contains(Capability.careSuggest) {
                 let suggestion = suggestCare(g, text: [card.name, g.v3.care ?? ""].joined(separator: " "))
                 switch p["care"] {
@@ -393,13 +397,13 @@ extension FakeHAServer {
         } else if ["towel", "bedding", "sheet", "linen"].contains(where: n.contains) {
             s.cycle = "Bedding"; s.waterTemperature = "hot"; s.spin = "extra_high"; s.extraRinse = true; s.cycleMinutes = 75
         } else if n.contains("red") {
-            s.spin = "medium"; s.notes = "Wash with like colours; new reds alone the first few times"
+            s.spin = "medium"; s.notes = "Wash with like colors; new reds alone the first few times"
         } else if ["white", "light"].contains(where: n.contains) {
             s.waterTemperature = "warm"; s.softener = "standard"; s.cycleMinutes = 65; s.notes = "Bleach compartment only for whites"
         } else if ["dark", "black"].contains(where: n.contains) {
-            s.spin = "medium"; s.notes = "Inside out; wash with like colours"
+            s.spin = "medium"; s.notes = "Inside out; wash with like colors"
         } else if ["color", "colour", "bright"].contains(where: n.contains) {
-            s.spin = "medium"; s.notes = "Wash with like colours"
+            s.spin = "medium"; s.notes = "Wash with like colors"
         }
         return s
     }
@@ -1054,6 +1058,11 @@ extension FakeHAServer {
         }
         email("name", card.name)
         email("brand", card.brand)
+        // v0.3.18: a single-brand store's own brand when the email prints none.
+        if fields["brand"] == nil, capabilities.contains(Capability.structuredReview),
+           let house = Self.houseBrands[card.storeKey ?? ""] {
+            fields["brand"] = ReviewField(value: house, source: "store")
+        }
         email("color", card.color)
         if fields["size"] == nil, let size = card.size, !size.isEmpty {
             let norm = Self.normalizeSize(size)

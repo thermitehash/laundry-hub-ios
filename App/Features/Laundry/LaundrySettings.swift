@@ -117,7 +117,7 @@ struct ZoneSettingsView: View {
                 .accessibilityIdentifier("wash-minutes")
         }
         Section {
-            TextField("Handling notes", text: $wash.notes, prompt: Text("Inside out, mesh bag, wash with like colours"), axis: .vertical)
+            TextField("Handling notes", text: $wash.notes, prompt: Text("Inside out, mesh bag, wash with like colors"), axis: .vertical)
         } header: { Text("Handling notes") } footer: {
             Text("Drying is per garment: each garment's dry type decides how it dries, never the bin.")
         }

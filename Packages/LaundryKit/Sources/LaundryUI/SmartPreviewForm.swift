@@ -123,7 +123,7 @@ public struct SmartPreviewForm: View {
                     }
                 }
                 field("Size", $edits.size, prompt: preview.sizeNeeded ? "Pick a size" : nil, id: "smart-size")
-                field("Colour", $edits.color, id: "smart-color")
+                field("Color", $edits.color, id: "smart-color")
                 field("Material", $edits.material, id: "smart-material")
                 field("Care", $edits.care, id: "smart-care")
                 field("Store", $edits.store, id: "smart-store")

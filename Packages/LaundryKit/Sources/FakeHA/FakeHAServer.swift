@@ -44,6 +44,8 @@ public actor FakeHAServer {
     public internal(set) var zones: [String: Zone] = [:]
     public internal(set) var unknownTags: [String: UnknownTag] = [:]
     public internal(set) var cards: [String: PurchaseCard] = [:]
+    /// v0.3.18: how many times `purchases/reread` ran.
+    public internal(set) var rereadCount = 0
     public internal(set) var tombstones: [Tombstone] = []
     public internal(set) var rev = 0
     /// Oldest `since_rev` still answerable; older ones get `{reset: true}`.
@@ -967,6 +969,8 @@ public actor FakeHAServer {
             copy.orderKey = nil
             copy.reviewFields = nil
         }
+        // v0.3.18: the pickers' prefill and suggestions.
+        copy.reviewStructured = card.isWaiting ? structuredReview(card, owner: card.owner) : nil
         return copy
     }
 
@@ -1004,6 +1008,8 @@ public actor FakeHAServer {
         decorateV3(&meta, for: user)
         decorateLaundry(&meta, for: user)
         decorateV039(&meta, for: user)
+        // v0.3.18: every choice the review's pickers offer.
+        meta.reviewVocabulary = capabilities.contains(Capability.structuredReview) ? DemoVocabulary.vocabulary : nil
         // v0.3.15 `data.flow`: the requesting user's own garments; null without a person.
         if capabilities.contains(Capability.flow) {
             meta.flow = user.owner.map { me in FlowCounts(garments: garments.values.filter { $0.owner == me }.map(view)) }

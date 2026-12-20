@@ -45,6 +45,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.7 (10) | — | Server v0.3.16: review one purchase at a time (each card's own Review button, or tap its photo or title): Whose is it? → details → care → Tag it now / Wardrobe only, prefilled from the order email and tagged "from email" / "suggested"; ×N cards and multi-item orders one item at a time. Archived, not uploaded on its own: folded into 1.8 (11). |
 | 1.8 (11) | 2026-12-01 | App-only: when the account has only a Home or only a Remote address, the app adds the missing one from Home Assistant's `get_config` (Bonjour on home Wi-Fi as the fallback), only after Bonjour shows the same instance `uuid`; Settings marks it "Found automatically" with Remove. Includes 1.7 (10)'s per-card purchase review. Uploaded with plain `make testflight` export settings (public group allowed). |
 | 1.9 (12) | 2026-12-04 | App-only. Settings → Home Assistant: add, edit or clear Home and Remote after sign-in (each checked by connecting first: same Home Assistant or nothing changes), Access token → Replace for long-lived tokens, "Use as Home?" when a matching Home Assistant is seen on home Wi-Fi. The Remote address and the token are masked everywhere. Home and Remote pointing at two different Home Assistants is detected on every connect: the wrong one is never synced through and Settings says so. Uploaded with plain `make testflight` export settings (public group allowed). |
+| 1.11 (14) | — | Laundry Hub 0.3.18: the purchase review's pickers (kind, size by kind with length, colors with shades and a photo or live camera match, materials with blend, Fit & shape), suggestions from the store's brand and the closet, care symbols with their words, and "Read the email again". US English throughout. |
 | 1.10 (13) | 2026-12-20 | Fix: Tried — returning on a purchase card is saved again (if_rev only sent where the server accepts it; Laundry Hub 0.3.17 accepts it on every write). A refused change takes down its success toast. Uploaded with plain `make testflight` export settings (public group allowed). |
 | 1.5 (8) | 2026-11-30 | Same code as 1.5 (7), uploaded with plain `make testflight` so it can go to the Public (external) group and Beta App Review. |
 | 1.0 (202611280546) | 2026-11-28 | The saved sign-in is updated in place, so a failed Keychain write can't lose it. |
@@ -57,6 +58,14 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - Or with the phone plugged in: Xcode → Window → Devices and Simulators → the phone → View Device Logs.
 - TestFlight crashes also appear in Xcode → Window → Organizer → Crashes (that's where the 1.0 wake crash came from).
 - In the app: Settings → Sync → Share diagnostics sends the app's own log (connection and sync events, no tokens).
+
+**Release notes, 1.11 (14)** (What to Test for this build):
+
+> Reviewing a purchase now uses pickers instead of typing. Pick the kind of item and its size the way it's sized
+> (letter, number with US/UK/EU, waist × inseam, or shoe size with width), Length, up to three colors with an
+> optional shade, the materials, and optional Fit & shape. "Match with camera" or "From a photo" names the color
+> for you. On the care step, tap the symbols from the tag; choices that contradict each other turn off. Needs
+> Laundry Hub 0.3.18; older versions keep the text boxes.
 
 **Release notes, 1.10 (13)** (What to Test for this build):
 

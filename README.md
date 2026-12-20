@@ -21,7 +21,11 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
 - **Garment detail:** photo carousel (cover, delete), description chips with locks (edit, Reset to AI,
   Re-describe), size, wear for, uniform, purchase, tags, recent taps, and move or delete.
 - **Purchases:** waiting and archived cards, Match (searchable), Dismiss, Not clothing, Restore, and the uniform
-  offer.
+  offer. Each card's review (Laundry Hub 0.3.18) uses pickers instead of text boxes: kind of item, size by the way
+  it's sized (letter, number with US/UK/EU, waist × inseam, shoe with width), length, up to three colors with
+  shades, a photo or live camera color match that says the color's name, materials with an optional blend, Fit &
+  shape, and the care symbols from the tag (with the words tags print). Suggestions come from the store's own brand
+  and the owner's closet.
 - **Settings:** server and role, sync status, iPhone tap settings, bins, dry types, station health, purchase-email
   status, and a link to Laundry Hub's options in Home Assistant. Setup itself stays in HA.
 - **Offline-first:** every screen reads the on-device cache. Edits apply at once and are sent in order with
@@ -138,6 +142,7 @@ just hides those features.
 | 1.8 (11) | 0.2.3 | 0.3.16 (app-only: missing Home/Remote address added automatically) |
 | 1.9 (12) | 0.2.3 | 0.3.16 (app-only: edit addresses and the token, one Home Assistant per account) |
 | 1.10 (13) | 0.2.3 | 0.3.16; 0.3.17 for `if_rev` on every write (fix: "Tried — returning" wasn't saved) |
+| 1.11 (14) | 0.2.3 | 0.3.16; 0.3.18 for the review's pickers, suggestions and care symbols |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
 

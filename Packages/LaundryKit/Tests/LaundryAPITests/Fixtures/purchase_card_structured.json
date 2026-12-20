@@ -1,0 +1,118 @@
+{
+  "id": "01JE4LANDSEND00000000000001",
+  "status": "new",
+  "store": "Lands' End",
+  "store_key": "lands_end",
+  "order_ref": "8176491-1",
+  "order_date": "2026-11-24",
+  "currency": "USD",
+  "name": "Women's Tall FeatherFree Quilted Insulated Vest",
+  "brand": null,
+  "color": "Estate Green",
+  "size": "XL",
+  "quantity": 1,
+  "unit_price": 69.95,
+  "photos": [],
+  "garment_id": null,
+  "rev": 1203,
+  "order_key": "lands_end:8176491-1",
+  "review_fields": {
+    "name": {
+      "value": "Women's Tall FeatherFree Quilted Insulated Vest",
+      "source": "email"
+    },
+    "color": {
+      "value": "Estate Green",
+      "source": "email"
+    },
+    "care": {
+      "value": "Machine wash cold, gentle cycle. Tumble dry low.",
+      "source": "email"
+    },
+    "brand": {
+      "value": "Lands' End",
+      "source": "store"
+    },
+    "size": {
+      "value": "XL",
+      "label": "XL",
+      "system": "letter",
+      "cut": null,
+      "note": null,
+      "raw": "XL",
+      "source": "email"
+    },
+    "quantity": {
+      "value": 1,
+      "source": "email"
+    }
+  },
+  "review_structured": {
+    "values": {
+      "kind": {
+        "value": "outerwear",
+        "source": "name"
+      },
+      "size": {
+        "value": {
+          "system": "letter",
+          "label": "XL",
+          "length": "tall"
+        },
+        "source": "email"
+      },
+      "colors": {
+        "value": [
+          {
+            "family": "green",
+            "shade": null,
+            "name": "Estate Green"
+          }
+        ],
+        "source": "email"
+      },
+      "shape": {
+        "value": {
+          "sleeve_length": "sleeveless",
+          "warmth": "mid"
+        },
+        "source": "name"
+      },
+      "care_symbols": {
+        "value": [
+          "w30",
+          "gentle",
+          "tlow"
+        ],
+        "source": "email"
+      }
+    },
+    "options": {
+      "brand": [
+        "Lands' End",
+        "L.L.Bean"
+      ],
+      "size": [
+        {
+          "label": "XL Tall",
+          "value": {
+            "system": "letter",
+            "label": "XL",
+            "length": "tall"
+          }
+        }
+      ],
+      "colors": [
+        {
+          "family": "blue",
+          "shade": "navy"
+        }
+      ],
+      "materials": [
+        "nylon",
+        "down"
+      ],
+      "basis": "brand and kind"
+    }
+  }
+}

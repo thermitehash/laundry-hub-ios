@@ -14,6 +14,7 @@ struct PurchaseCardReview: View {
     @State private var state: PurchaseReviewState
     @State private var busy = false
     @State private var matching: PurchaseCard?
+    @State private var rereading = false
     /// Keeps the keyboard on the field being typed in while its tag disappears.
     @FocusState private var focused: String?
     /// The card as it was when opened, in case the store drops it mid-review.
@@ -26,6 +27,11 @@ struct PurchaseCardReview: View {
 
     private var card: PurchaseCard { model.store.purchaseCard(state.cardID) ?? opened }
     private var reviewCards: [PurchaseCard] { model.store.purchasesToReview(for: model.permissions) }
+    /// 0.3.18: the pickers' choices; nil on older servers (plain text boxes).
+    private var vocab: ReviewVocabulary? {
+        model.permissions.hasStructuredReview ? model.store.meta.reviewVocabulary : nil
+    }
+    private var structured: Bool { vocab != nil && state.structured != nil }
 
     var body: some View {
         NavigationStack {
@@ -60,6 +66,10 @@ struct PurchaseCardReview: View {
             }
         }
         .accessibilityIdentifier("card-review")
+        .onAppear {
+            // A card with pickers but no vocabulary to show them: the text boxes.
+            if vocab == nil { state.structured = nil }
+        }
     }
 
     // MARK: Header
@@ -114,19 +124,57 @@ struct PurchaseCardReview: View {
                 VStack(alignment: .leading, spacing: 14) {
                     field("name", "Name", max: 100)
                     field("brand", "Brand", max: 60)
-                    field("size", "Size", max: 20, placeholder: "e.g. M Tall, 32x30, 8.5 W")
-                    field("color", "Colour", max: 40)
-                    field("material", "Material", max: 80, placeholder: "e.g. 100% cotton")
-                    field("care", "Care", max: 200, placeholder: "e.g. machine wash cold")
+                    if let vocab, structured {
+                        brandSuggestions
+                        StructuredDetails(state: $state, vocab: vocab, options: card.reviewStructured?.options ?? ReviewOptions(),
+                                          showReread: showReread, rereading: rereading,
+                                          onReread: { Task { await reread() } },
+                                          onToast: { model.showToast($0) })
+                    } else {
+                        field("size", "Size", max: 20, placeholder: "e.g. M Tall, 32x30, 8.5 W")
+                        field("color", "Color", max: 40)
+                        field("material", "Material", max: 80, placeholder: "e.g. 100% cotton")
+                        field("care", "Care", max: 200, placeholder: "e.g. machine wash cold")
+                    }
                 }
             }
+            if !state.blendIsValid {
+                Text("Blend percentages need to add up to 100%, or turn Add blend percentages off.")
+                    .font(.footnote).foregroundStyle(Hub.problem)
+                    .accessibilityIdentifier("review-blend-problem")
+            }
             primary("Next", id: "review-next") { focused = nil; state.step = .care }
+                .disabled(!state.blendIsValid)
             if state.steps.first != .details { secondary("Back", id: "review-back") { state.step = .owner } }
         }
     }
 
+    /// 0.3.18 `review_suggestions`: the store's own brand and the owner's brands, tap to use.
+    @ViewBuilder private var brandSuggestions: some View {
+        let brands = (card.reviewStructured?.options.brand ?? []).filter { !$0.isEmpty && $0 != state.value("brand") }
+        if model.permissions.hasReviewSuggestions, !brands.isEmpty {
+            FlowLayout {
+                ForEach(brands, id: \.self) { brand in
+                    Chip(label: brand, clears: false) { state.set("brand", brand) }
+                        .accessibilityLabel("Use brand \(brand)")
+                        .accessibilityIdentifier("review-brand-\(brand)")
+                }
+            }
+            .accessibilityIdentifier("review-brand-suggestions")
+        }
+    }
+
+    /// "Read the email again": admins, emails connected, and the card has no color or size.
+    private var showReread: Bool {
+        model.permissions.canRereadPurchases && model.store.meta.purchases?.connected == true
+            && (card.color ?? "").isEmpty && (card.size ?? "").isEmpty
+    }
+
     private var careStep: some View {
         VStack(alignment: .leading, spacing: Hub.Space.s3) {
+            if let vocab, structured, model.permissions.hasCareSymbols {
+                HubCard { CareSymbolPicker(state: $state, vocab: vocab) }
+            }
             HubCard {
                 VStack(alignment: .leading, spacing: 12) {
                     zoneChoice("wash_bin", "Wash bin", zones: model.store.washBins)
@@ -142,7 +190,9 @@ struct PurchaseCardReview: View {
     }
 
     private var finishStep: some View {
-        let size = state.value("size").isEmpty ? "not set" : state.value("size")
+        let picked = vocab.map { $0.sizeLabel(state.structured?.size) } ?? ""
+        let text = structured ? picked : state.value("size")
+        let size = text.isEmpty ? "not set" : text
         let care = state.decideCareLater ? "care later" : [
             state.value("wash_bin").isEmpty ? "suggested bin" : model.store.zoneName(state.value("wash_bin")),
             state.value("dry_type").isEmpty ? "suggested drying" : model.store.zoneName(state.value("dry_type")),
@@ -320,6 +370,24 @@ struct PurchaseCardReview: View {
         }
         busy = false
         state.step = .details
+    }
+
+    /// 0.3.18: read this card's emails again, then start over from what came through
+    /// (keeping the step, owner and the count).
+    private func reread() async {
+        rereading = true
+        defer { rereading = false }
+        guard let result = await model.call(.purchaseReread([state.cardID]), timeout: .seconds(120)) else { return }
+        await model.engine?.refresh()
+        let updated = result["updated_cards"]?.intValue ?? 0
+        if updated > 0, let fresh = model.store.purchaseCard(state.cardID) {
+            var next = state.next(fresh, me: model.store.meta.me)
+            next.step = state.step
+            state = next
+            model.showToast("Filled in from the email")
+        } else {
+            model.showToast(result["error"]?.stringValue ?? "Nothing new in the email")
+        }
     }
 
     /// One garment for one unit; then wait for the tag, offer the next item, or go back.

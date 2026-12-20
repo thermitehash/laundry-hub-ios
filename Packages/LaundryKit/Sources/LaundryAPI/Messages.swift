@@ -77,6 +77,14 @@ public enum Capability {
     /// v0.3.17: every write accepts `if_rev` / `if_revs`. Before, `tryon/from_card` and
     /// other later writes refused it ("not a valid option at 'if_rev'").
     public static let ifRevAll = "if_rev_all"
+    /// v0.3.18: closet suggestions on purchase cards (`review_structured.options`), brand from the store.
+    public static let reviewSuggestions = "review_suggestions"
+    /// v0.3.18: the review's pickers (`data.review_vocabulary`, `review_structured`, `new_garment` `review`).
+    public static let structuredReview = "structured_review"
+    /// v0.3.18: care symbols in the review.
+    public static let careSymbols = "care_symbols"
+    /// v0.3.18: `purchases/reread` (admins, purchase emails connected).
+    public static let purchaseReread = "purchase_reread"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -95,6 +103,7 @@ public enum Capability {
         case flow: "0.3.15"
         case purchasePrefill: "0.3.16"
         case ifRevAll: "0.3.17"
+        case reviewSuggestions, structuredReview, careSymbols, purchaseReread: "0.3.18"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"
@@ -248,6 +257,8 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     public var cleanCounts: CleanCounts?
     /// v0.3.15: the requesting user's own flow counts; nil when they aren't linked to a person.
     public var flow: FlowCounts?
+    /// v0.3.18: every choice the purchase review's pickers offer (nil with the wardrobe off or before 0.3.18).
+    public var reviewVocabulary: ReviewVocabulary?
 
     public init(
         stations: [String] = Station.all, lastUnknown: JSONValue? = nil, missingAfterDays: Int = 14,
@@ -274,6 +285,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         case purchases, persons, role, link, suggestions, stats, tryons, drafts, weather
         case careRules = "care_rules", washer, load, me, unownedGarments = "unowned_garments"
         case cleanCounts = "clean_to_put_away", flow
+        case reviewVocabulary = "review_vocabulary"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -303,6 +315,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         unownedGarments = c.optional(.unownedGarments)
         cleanCounts = c.optional(.cleanCounts)
         flow = c.optional(.flow)
+        reviewVocabulary = c.optional(.reviewVocabulary)
     }
 
     /// A per-person map where one malformed entry is skipped.

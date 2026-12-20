@@ -178,7 +178,7 @@ struct CareLaundryTests {
         let h = try await Harness(server: server)
         try await h.start()
         let darks = try #require(h.store.zone("darks")?.washSettings)
-        #expect(darks.spin == "medium" && darks.notes == "Inside out; wash with like colours", "defaults from the name")
+        #expect(darks.spin == "medium" && darks.notes == "Inside out; wash with like colors", "defaults from the name")
         #expect(h.store.zone("darks")?.summary == "Normal · Cold · Medium spin · Detergent standard")
         #expect(h.store.zone("hang")?.drySettings?.method == "hang" && h.store.zone("low")?.drySettings?.heat == "low")
         var edited = darks
