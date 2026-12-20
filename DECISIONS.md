@@ -747,3 +747,23 @@ record "announced the address the account already uses" (decision 164), and ther
      `-demoRemoteOnly` (Heather's account shape), `-demoToken` (a long-lived token, for Access token → Replace),
      `-demoSuggestHome`, `-demoMismatch`. Screenshots 50–57 at 390×844 (iPhone 17e), light and dark. The demo's
      address check always passes (one fake server); the two-server cases are unit tests with two FakeHA instances.
+
+## 1.10 (13): "Tried — returning" saves again (Laundry Hub 0.3.17 optional)
+
+Heather's tap on "Tried — returning" (Alegria Paloma) showed "Added to Tried & returned", then "wasn't saved: not a
+valid option at 'if_rev'. Got 350". The app sends `if_rev` with every queued write that names a record, as the
+server's app guide says. Laundry Hub 0.3.16's `tryon/from_card` (and 27 other later writes) didn't declare it, so
+Home Assistant refused the message. The server was fixed in ha-laundry-hub 0.3.17 (capability `if_rev_all`).
+
+185. **These writes go without `if_rev` unless the server lists `if_rev_all`**
+     (`LaundryCommand.revNeedsIfRevAll`, the exact list 0.3.17 added). This makes the fix work on Heather's 0.3.16
+     today and keeps the conflict check once she updates. Without `if_rev`, a card changed elsewhere is overwritten
+     rather than reported, as with every write before 1.0's conflict handling; acceptable for one tap.
+186. **The success toast stays optimistic.** Writes are queued and applied at once so they work offline; waiting
+     for the server would break that. Instead, when a queued write is refused or conflicts, `SyncEngine.onWriteFailed`
+     fires and the app takes down the current toast, so "Added to …" never sits next to "… wasn't saved". The local
+     change was already rolled back (the card returns to To review).
+187. **FakeHA refuses `if_rev` on those writes like 0.3.16 did** (`invalid_format`) unless `if_rev_all` is listed,
+     so a regression fails the tests instead of a TestFlight build. The demo now reports 0.3.17; scenario `v0316`
+     gives the old behaviour.
+188. **Version 1.10 (13).** App-side only; no UI change beyond the toast, so no new screenshots.

@@ -137,6 +137,7 @@ just hides those features.
 | 1.7 (10) | 0.2.3 | 0.3.16 (per-card purchase review) |
 | 1.8 (11) | 0.2.3 | 0.3.16 (app-only: missing Home/Remote address added automatically) |
 | 1.9 (12) | 0.2.3 | 0.3.16 (app-only: edit addresses and the token, one Home Assistant per account) |
+| 1.10 (13) | 0.2.3 | 0.3.16; 0.3.17 for `if_rev` on every write (fix: "Tried — returning" wasn't saved) |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
 

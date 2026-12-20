@@ -497,6 +497,9 @@ public final class LaundryStore {
         // Answers and outing moves don't depend on the rest of the record (a fit
         // answer from a notification shouldn't fail because a tap moved the rev).
         if LaundryCommand.revFree.contains(command.name) { return nil }
+        // Laundry Hub 0.3.16 and older refuse `if_rev` on these (Tried — returning failed with
+        // "not a valid option at 'if_rev'").
+        if LaundryCommand.revNeedsIfRevAll.contains(command.name), !permissions.has(Capability.ifRevAll) { return nil }
         if command.name == "tap", let uid = command.params["uid"]?.stringValue {
             return server.garments.values.first { $0.uids.contains(uid) }?.rev
         }

@@ -43,6 +43,17 @@ public struct LaundryCommand: Codable, Sendable, Hashable {
         "care/confirm",
     ]
 
+    /// Writes that only accept `if_rev` from Laundry Hub 0.3.17 (capability `if_rev_all`).
+    /// Older servers refuse the key, so these go without it there.
+    public static let revNeedsIfRevAll: Set<String> = [
+        "tryon/from_card", "tryon/add", "tryon/update", "tryon/delete", "purchases/new_garment",
+        "purchases/retry_unreadable", "purchases/cleanup_seen", "purchases/reclassify",
+        "fit/skip", "fit/retire_dismiss", "fit/pause", "owner/settings", "suggest/respond",
+        "garment/listing", "garment/drafts", "garment/assign_unowned",
+        "care/bulk_confirm", "care/undo_learned", "care/suggest", "care/rule_delete", "zone/settings",
+        "washer/calibrate", "washer/config", "load/start", "load/done", "load/pause", "load/dry_set", "load/cancel",
+    ]
+
     /// Copy with `if_rev` set.
     public func withIfRev(_ rev: Int?) -> LaundryCommand {
         var copy = self

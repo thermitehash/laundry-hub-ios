@@ -73,6 +73,9 @@ public final class SyncEngine {
     /// (the app says so, with Undo).
     /// 0.3.11: the tap's `event_id` (for `care/undo_learned`), when the server sent one.
     @ObservationIgnored public var onCareAnswer: (@MainActor (Garment, String?) -> Void)?
+    /// A queued write was refused or conflicted, and its local change was dropped
+    /// (the app takes down a success toast it showed when the write was queued).
+    @ObservationIgnored public var onWriteFailed: (@MainActor (String) -> Void)?
     /// This build's number, for `hello` and `min_client` (tests override it).
     @ObservationIgnored public var clientBuild: Int? = Compatibility.clientBuild
     @ObservationIgnored private var warnedAboutUpdate = false
@@ -469,6 +472,7 @@ public final class SyncEngine {
             let banner = Banner(kind: .conflict(command: command.withIfRev(nil), kind: entry.outboxKind),
                                 message: "Changed on Home Assistant — \(entry.label) wasn't applied")
             store.addBanner(banner)
+            onWriteFailed?(entry.label)
             return true
         } catch let error as HAError where error.isTransient {
             entry.attempts += 1
@@ -479,6 +483,7 @@ public final class SyncEngine {
             if entry.outboxKind == .photo, let file = entry.photoFile { photoStore?.remove(file) }
             store.addBanner(Banner(kind: .error, message: "\(entry.label.prefix(1).uppercased() + entry.label.dropFirst()) wasn't saved: \(error.localizedDescription)"))
             noteUnexpected(error, command: command.name)
+            onWriteFailed?(entry.label)
             return true
         }
     }
