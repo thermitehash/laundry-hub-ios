@@ -57,6 +57,12 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - TestFlight crashes also appear in Xcode → Window → Organizer → Crashes (that's where the 1.0 wake crash came from).
 - In the app: Settings → Sync → Share diagnostics sends the app's own log (connection and sync events, no tokens).
 
+**Release notes, 1.10 (13)** (What to Test for this build):
+
+> Fixed: "Tried — returning" on a purchase card said "Added to Tried & returned" and then "wasn't saved: not a valid
+> option at 'if_rev'". It now saves with any Laundry Hub version. If a change is ever refused, the "Added…" message
+> goes away so it never shows next to the error.
+
 **Release notes, 1.9 (12)** (What to Test for this build):
 
 > Settings → Home Assistant now lets you add or change your Home and Remote addresses after signing in, and replace a

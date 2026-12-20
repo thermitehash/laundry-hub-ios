@@ -74,6 +74,9 @@ public enum Capability {
     /// v0.3.16: purchase cards carry `review_fields` / `order_key`, `purchases/review_values`,
     /// and `new_garment` takes `owner`, `size` and `fields` (the per-card review).
     public static let purchasePrefill = "purchase_prefill"
+    /// v0.3.17: every write accepts `if_rev` / `if_revs`. Before, `tryon/from_card` and
+    /// other later writes refused it ("not a valid option at 'if_rev'").
+    public static let ifRevAll = "if_rev_all"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -91,6 +94,7 @@ public enum Capability {
         case drySetByHand, cleanCounts: "0.3.14"
         case flow: "0.3.15"
         case purchasePrefill: "0.3.16"
+        case ifRevAll: "0.3.17"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"

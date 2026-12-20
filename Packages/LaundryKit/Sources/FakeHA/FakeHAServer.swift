@@ -318,6 +318,11 @@ public actor FakeHAServer {
             throw Failure(code: "unknown_command", message: "Unknown command.")
         }
         if let code = forcedErrors[command.name] { throw Failure(code: code, message: "Forced error \(code)") }
+        // Laundry Hub 0.3.16 and older: these writes' schemas don't declare `if_rev`.
+        if let rev = command.params["if_rev"], LaundryCommand.revNeedsIfRevAll.contains(command.name),
+           !capabilities.contains(Capability.ifRevAll) {
+            throw Failure(code: "invalid_format", message: "not a valid option at 'if_rev'. Got \(rev.intValue.map(String.init) ?? "?")")
+        }
         let p = command.params
         switch command.name {
         case "hello":

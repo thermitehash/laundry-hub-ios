@@ -362,6 +362,8 @@ final class AppModel {
             }
         )
         engine.onCareAnswer = { [weak self] garment, eventID in self?.announceCareAnswer(garment, eventID: eventID) }
+        // A queued write failed: don't leave "Added to …" up next to "… wasn't saved".
+        engine.onWriteFailed = { [weak self] _ in self?.dismissToast() }
         engine.start()
         phase = .signedIn
         if !account.isDemo { BackgroundRefresh.schedule() }
@@ -615,6 +617,12 @@ final class AppModel {
             try? await Task.sleep(for: .seconds(seconds))
             if undoToast?.id == toast.id { undoToast = nil; undoAction = nil }
         }
+    }
+
+    /// Take down the current toast (a write it announced was refused).
+    func dismissToast() {
+        undoToast = nil
+        undoAction = nil
     }
 
     func showUndo(_ message: String, seconds: TimeInterval = 10, undo: @escaping () -> Void) {
