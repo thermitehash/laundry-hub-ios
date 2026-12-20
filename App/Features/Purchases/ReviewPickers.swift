@@ -325,9 +325,10 @@ struct StructuredDetails: View {
                     .font(.subheadline.weight(.semibold)).foregroundStyle(Hub.ink)
                 sourceTag("shape")
             }
+            // On the title only: on the DisclosureGroup it replaced every chip's own identifier.
+            .accessibilityIdentifier("review-shape")
         }
         .tint(Hub.ink)
-        .accessibilityIdentifier("review-shape")
     }
 
     // MARK: Actions

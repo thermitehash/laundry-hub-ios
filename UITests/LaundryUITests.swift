@@ -56,6 +56,20 @@ final class LaundryUITests: XCTestCase {
         return element
     }
 
+    /// The review keeps its scroll offset between steps, so the next step's top rows can be above the screen
+    /// (and, in a lazy grid, not built yet): drag down until the element exists.
+    @discardableResult
+    private func revealAbove(_ app: XCUIApplication, _ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+        var tries = 0
+        while !element.waitForExistence(timeout: 2), tries < 8 {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)),
+                       withVelocity: .slow, thenHoldForDuration: 0.1)
+            tries += 1
+        }
+        return reveal(app, element, file: file, line: line)
+    }
+
     private func settle(_ app: XCUIApplication, _ card: XCUIElement) {
         var tries = 0
         while card.exists, card.frame.minY < app.frame.height * 0.14, tries < 6 {
@@ -699,7 +713,8 @@ final class LaundryUITests: XCTestCase {
         XCTAssertFalse(element(app, "review-field-color").exists)
         XCTAssertTrue(app.buttons["review-kind-top"].isSelected, "from the name")
         XCTAssertTrue(app.buttons["review-size-M"].isSelected, "from the email")
-        XCTAssertTrue(app.buttons["review-color-grey"].isSelected)
+        // The color grid is lazy: on 390×844 the swatches aren't built until scrolled to.
+        XCTAssertTrue(reveal(app, app.buttons["review-color-grey"]).isSelected)
         XCTAssertEqual(app.buttons["review-color-grey"].label, "Gray, main color", "US English labels")
         XCTAssertTrue(reveal(app, app.buttons["review-shade-charcoal"]).isSelected)
         XCTAssertTrue(reveal(app, app.buttons["review-material-merino"]).isSelected)
@@ -707,17 +722,17 @@ final class LaundryUITests: XCTestCase {
         reveal(app, app.buttons["review-length-tall"]).tap()
         XCTAssertEqual(element(app, "review-size-saved").label, "Saved as M Tall")
         // A shirt's Fit & shape has a sleeve length.
-        reveal(app, element(app, "review-shape")).tap()
+        // Tap the disclosure's own title: the middle of the group isn't its toggle.
+        reveal(app, app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fit & shape'")).firstMatch).tap()
         reveal(app, app.buttons["review-shape-sleeve_length-long"]).tap()
         XCTAssertTrue(app.buttons["review-shape-sleeve_length-long"].isSelected)
         reveal(app, app.buttons["review-next"]).tap()
         // Care: hand wash cold, dry flat from the email; hand wash turns the machine cycles off.
-        let hand = app.buttons["review-care-hand"]
-        XCTAssertTrue(hand.waitForExistence(timeout: 5))
+        let hand = revealAbove(app, app.buttons["review-care-hand"])
         XCTAssertTrue(hand.isSelected)
         XCTAssertFalse(app.buttons["review-care-gentle"].isEnabled, "no cycle with hand wash")
         XCTAssertTrue(app.buttons["review-care-flat"].isSelected)
-        app.buttons["review-care-nobleach"].tap()
+        reveal(app, app.buttons["review-care-nobleach"]).tap()
         XCTAssertTrue(app.buttons["review-care-nobleach"].isSelected)
         XCTAssertFalse(app.buttons["review-care-bleach"].isEnabled, "Do not turns its row off")
         // Wash temperatures carry the word tags print.
@@ -754,11 +769,11 @@ final class LaundryUITests: XCTestCase {
         openPurchases(app)
         reveal(app, app.buttons["review-card-c1"]).tap()
         app.buttons["review-next"].tap()
-        XCTAssertTrue(app.buttons["review-color-grey"].waitForExistence(timeout: 5))
-        reveal(app, app.buttons["review-color-grey"])
+        XCTAssertTrue(element(app, "review-field-name").waitForExistence(timeout: 5))
+        reveal(app, app.buttons["review-color-grey"])  // lazy grid: scroll to it before looking for it
         snap(app, "48-review-pickers-\(suffix)")
         reveal(app, app.buttons["review-next"]).tap()
-        XCTAssertTrue(app.buttons["review-care-hand"].waitForExistence(timeout: 5))
+        revealAbove(app, app.buttons["review-care-hand"])
         snap(app, "49-review-care-symbols-\(suffix)")
     }
 

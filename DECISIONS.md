@@ -804,3 +804,8 @@ the app shows the same pickers as the panel. Mockups approved in the project thr
      checks and `purchases/reread`. The demo reports 0.3.18; scenario `v0317` keeps the text boxes (the 1.7 UI test
      runs there).
 199. **Version 1.11 (14).** Screenshots 48–49 (pickers, care symbols), light and dark; 45–46 now show the pickers.
+200. **1.11 (14) UI tests on 390×844 (iPhone 17e).** The color and care-symbol grids are lazy, so the tests scroll to a
+     swatch or symbol before checking it, and scroll up on the Care step (the review keeps its scroll offset between
+     steps). The `review-shape` identifier moved from the Fit & shape DisclosureGroup to its title: on the group it
+     replaced every chip's own identifier (VoiceOver labels were unaffected). Test-only and identifier-only: the
+     uploaded 1.11 (14) build behaves the same for users.
