@@ -235,3 +235,13 @@ Built against the `v0.3.16` tag (PR #30, `eaf0ec0`): `docs/app-api.md` "Purchase
 - Shipped in v0.3.11 and used by 1.4: `care/undo_learned` (phone-tap Undo removes the learned rule) and admin-only
   remote start (`remote_start_allowed`). Done in v0.3.9: `tryon/from_card` on an unassigned card.
 - Shipped in v0.3.14 and used by 1.5: the `data` Clean (to put away) count and "Done, I set it". Nothing is waiting.
+
+## v0.3.17: `if_rev` on every write (app 1.10)
+
+Built against ha-laundry-hub PR #31: `docs/app-api.md` "`if_rev` on every write" and `docs/releases/v0.3.17.md`.
+
+- **Capability `if_rev_all`.** Every write declares `if_rev` / `if_revs`. Laundry Hub 0.3.16 and older refuse
+  `if_rev` on 28 later writes (`LaundryCommand.revNeedsIfRevAll`, the exact list), e.g. `tryon/from_card`
+  ("not a valid option at 'if_rev'"). Without the capability the app sends those writes without `if_rev`
+  (`LaundryStore.serverRev`); with it they get the record's rev, and a `card_id` write's conflict is `kind: "purchase"`.
+- FakeHA refuses `if_rev` on those writes with `invalid_format` unless `if_rev_all` is listed; scenario `v0316`.
