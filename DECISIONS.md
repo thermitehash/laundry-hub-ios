@@ -828,3 +828,13 @@ the app shows the same pickers as the panel. Mockups approved in the project thr
      vocabulary is decoded: the symbol's code and label stay as Laundry Hub sends them, so nothing stored changes. The
      server already reads "delicate" in an email as this symbol. The panel shows the server's word, "Gentle"; the next
      Laundry Hub release changes its vocabulary word to match, and then this app override is a no-op.
+204. **Done in the purchase review asks before dropping choices.** Heather tapped Done on "Add it to the closet" and
+     nothing was saved: Done only closed the review. Now, on the last step or once anything was changed since the
+     card was opened, Done asks "Add … to the closet?" with Add to closet (the same as Wardrobe only), Close without
+     adding, and Keep reviewing. Asking was chosen over saving silently: Done can't know whether she meant Tag it now
+     or Wardrobe only, and adding a garment she meant to skip is harder to undo than one more tap. A card opened and
+     closed without changes still closes at once.
+205. **Add errors show in the review.** The app's error banners sit behind the full-screen review, so a refused or
+     timed-out Add looked like nothing happened. The review now takes that banner's text and shows it on the last
+     step ("Not added: … Try again."). If Home Assistant saved the garment but its answer couldn't be read, the
+     review refreshes and closes with "Added to the closet" instead of staying silent.

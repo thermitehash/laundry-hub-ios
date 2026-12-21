@@ -15,6 +15,11 @@ struct PurchaseCardReview: View {
     @State private var busy = false
     @State private var matching: PurchaseCard?
     @State private var rereading = false
+    /// The review as it stood when this card was opened: Done asks first once it differs.
+    @State private var initial: PurchaseReviewState?
+    @State private var confirmLeave = false
+    /// Why the last Add failed, shown in the review (the app's banners sit behind this cover).
+    @State private var saveError: String?
     /// Keeps the keyboard on the field being typed in while its tag disappears.
     @FocusState private var focused: String?
     /// The card as it was when opened, in case the store drops it mid-review.
@@ -32,6 +37,15 @@ struct PurchaseCardReview: View {
         model.permissions.hasStructuredReview ? model.store.meta.reviewVocabulary : nil
     }
     private var structured: Bool { vocab != nil && state.structured != nil }
+    /// On the last step, or anything changed since the card was opened (the step itself aside).
+    private var hasUnsavedReview: Bool {
+        guard [.owner, .details, .care, .finish].contains(state.step), !busy else { return false }
+        if state.step == .finish { return true }
+        guard let initial else { return false }
+        var now = state
+        now.step = initial.step
+        return now != initial
+    }
     private static let top = "review-top"
 
     var body: some View {
@@ -64,8 +78,22 @@ struct PurchaseCardReview: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("card-review-done")
+                    Button("Done") {
+                        if hasUnsavedReview { confirmLeave = true } else { dismiss() }
+                    }
+                        .accessibilityIdentifier("card-review-done")
                 }
+            }
+            // 1.11 (15): Done used to close the review and drop every choice without a word.
+            .confirmationDialog("Add \(state.value("name").isEmpty ? "this garment" : state.value("name")) to the closet?",
+                                isPresented: $confirmLeave, titleVisibility: .visible) {
+                Button("Add to closet") { Task { await finish(tag: false) } }
+                    .accessibilityIdentifier("review-leave-add")
+                Button("Close without adding", role: .destructive) { dismiss() }
+                    .accessibilityIdentifier("review-leave-discard")
+                Button("Keep reviewing", role: .cancel) {}
+            } message: {
+                Text("Your choices are saved only when the garment is added. Add to closet adds it without a tag.")
             }
             .sheet(item: $matching) { card in
                 NavigationStack { MatchPicker(card: card) { dismiss() } }.scanButton()
@@ -75,7 +103,9 @@ struct PurchaseCardReview: View {
         .onAppear {
             // A card with pickers but no vocabulary to show them: the text boxes.
             if vocab == nil { state.structured = nil }
+            if initial == nil { initial = state }
         }
+        .onChange(of: state.cardID) { initial = state }
     }
 
     // MARK: Header
@@ -213,6 +243,11 @@ struct PurchaseCardReview: View {
                         .font(.subheadline).foregroundStyle(Hub.muted)
                         .accessibilityIdentifier("review-summary")
                 }
+            }
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline).foregroundStyle(Hub.problem)
+                    .accessibilityIdentifier("review-save-error")
             }
             primary(busy ? "Adding…" : "Tag it now", id: "review-tag-now") { Task { await finish(tag: true) } }
                 .disabled(busy)
@@ -400,8 +435,23 @@ struct PurchaseCardReview: View {
     private func finish(tag: Bool) async {
         busy = true
         defer { busy = false }
-        guard let result = await model.call(state.command, timeout: .seconds(90)),
-              let garment = try? result.decode(Garment.self) else { return }
+        saveError = nil
+        let shown = Set(model.store.banners.map(\.id))
+        guard let result = await model.call(state.command, timeout: .seconds(90)) else {
+            // The error went to a banner behind this cover: bring it here, on the last step.
+            let banner = model.store.banners.last { !shown.contains($0.id) }
+            if let banner { model.store.dismissBanner(banner.id) }
+            saveError = "Not added: \(banner?.message ?? "Home Assistant didn't answer.") Try again."
+            state.step = .finish
+            return
+        }
+        guard let garment = try? result.decode(Garment.self) else {
+            // Saved on Home Assistant; only its answer couldn't be read here.
+            await model.engine?.refresh()
+            model.showToast("Added to the closet")
+            dismiss()
+            return
+        }
         state.added += 1
         state.garmentID = garment.id
         state.garmentName = garment.name
