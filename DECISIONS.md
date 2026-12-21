@@ -908,3 +908,7 @@ project thread ("Looks good. Build it.") before building.
      picking them moves them. The closets list names each closet's people. The untagged Move row lists the owner's
      closet first, and Back to closet is predicted locally the way the server decides (came-from closet, else the
      owner's closet). The member's own closet isn't shown elsewhere yet (not asked).
+219. **1.13 (17): Clean goes to the owner's closet** (Heather 2026-12-21). For an untagged garment whose owner has a
+     closet, the button reads "Clean, to <closet>" and sends that closet with `garment/manual_state`, so it works and
+     shows at once on Laundry Hub 0.3.20 as well; 0.3.21 does the same server-side (`clean_to_closet`) for the panel.
+     Without an owner closet it stays "Clean, not put away".

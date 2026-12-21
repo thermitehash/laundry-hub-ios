@@ -449,6 +449,9 @@ public actor FakeHAServer {
             }
             garment.state = p["action"]?.stringValue == "to_laundry" ? GarmentState.inWash.rawValue : GarmentState.putAway.rawValue
             garment.location = closet
+            if closet == nil, p["action"]?.stringValue == "put_away", capabilities.contains(Capability.cleanToCloset) {
+                garment.location = defaultCloset(for: garment.owner)  // v0.3.21
+            }
             garment.v3.out = nil  // v0.3.20: ends a standby outing
             garment.stateSource = "manual"
             garment.stateUpdated = HADate.string(clock())

@@ -71,11 +71,16 @@ struct GarmentQuickActions: View {
                             .buttonStyle(.bordered)
                             .disabled(garment.garmentState == .inWash)
                             .accessibilityIdentifier("to-laundry")
-                            Button { model.perform(.manualState(garment.id, "put_away"), label: "\(garment.name) clean") } label: {
-                                Label(p.hasManageClosets ? "Clean, not put away" : "Clean", systemImage: "sparkles").frame(minHeight: Hub.touch)
+                            // v0.3.21 (Heather): Clean puts it in its owner's closet when they have one.
+                            let ownerCloset = garment.owner.flatMap { owner in model.store.closets.first { $0.people.contains(owner) } }
+                            Button {
+                                model.perform(.manualState(garment.id, "put_away", closet: ownerCloset?.id), label: "\(garment.name) clean")
+                            } label: {
+                                Label(ownerCloset.map { "Clean, to \($0.name)" } ?? (p.hasManageClosets ? "Clean, not put away" : "Clean"),
+                                      systemImage: "sparkles").frame(minHeight: Hub.touch)
                             }
                             .buttonStyle(.bordered)
-                            .disabled(garment.garmentState == .putAway && garment.location == nil)
+                            .disabled(garment.garmentState == .putAway && garment.location == ownerCloset?.id)
                             .accessibilityIdentifier("mark-clean")
                         }
                     }

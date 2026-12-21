@@ -82,6 +82,21 @@ struct V0320Tests {
         await h.stop()
     }
 
+    /// v0.3.21: Clean without a closet goes to the owner's closet on the server;
+    /// the app sends the closet itself, so the change shows at once on 0.3.20 too.
+    @Test func cleanGoesToTheOwnersCloset() async throws {
+        #expect(Capability.minimumVersion(Capability.cleanToCloset) == "0.3.21")
+        let h = try await Harness(server: await Self.server())
+        try await h.start()
+        _ = try await h.engine.call(.closetAssign(Station.closet2, people: ["person.alex"]))
+        try await h.until("assigned") { h.store.closets.last?.people == ["person.alex"] }
+        h.engine.perform(.manualState("u1", "to_laundry"), label: "to laundry")
+        try await h.until("sent") { h.store.outboxCount == 0 }
+        _ = try await h.engine.call(.manualState("u1", "put_away"))
+        try await h.until("in Alex's closet") { h.store.garment("u1")?.location == Station.closet2 }
+        await h.stop()
+    }
+
     @Test func closetPeopleDecodeLeniently() throws {
         let json = #"{"id":"closet_1","type":"closet","name":"Closet 1","people":["person.alex"]}"#
         let zone = try JSONDecoder().decode(Zone.self, from: Data(json.utf8))
