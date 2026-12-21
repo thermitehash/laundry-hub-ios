@@ -655,28 +655,21 @@ final class LaundryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["review-card-c2"].waitForExistence(timeout: 5), "still in To review with a unit left")
     }
 
-    /// 1.11 (15): Done closes an untouched review at once, but asks on the last step instead of dropping it.
-    func testDoneAsksBeforeDroppingTheReview() {
+    /// 1.11 (15): Cancel keeps the choices so far without adding the item; reopening picks up there.
+    func testCancelKeepsTheReviewChoices() {
         let app = launch()
         openPurchases(app)
-        reveal(app, app.buttons["purchase-title-c2"]).tap()
-        XCTAssertTrue(element(app, "card-review-header").waitForExistence(timeout: 5))
-        app.buttons["card-review-done"].tap()
-        XCTAssertTrue(app.buttons["review-card-c2"].waitForExistence(timeout: 5), "nothing changed: Done just closes")
         reveal(app, app.buttons["purchase-title-c2"]).tap()
         XCTAssertTrue(element(app, "card-review-header").waitForExistence(timeout: 5))
         app.buttons["review-next"].tap()
         reveal(app, app.buttons["review-next"]).tap()
         reveal(app, app.buttons["review-next"]).tap()
         XCTAssertTrue(app.buttons["review-wardrobe-only"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["card-review-done"].label, "Cancel")
         app.buttons["card-review-done"].tap()
-        XCTAssertTrue(app.buttons["review-leave-discard"].waitForExistence(timeout: 5), "Done asks on the last step")
-        XCTAssertTrue(app.buttons["review-leave-add"].exists)
-        app.buttons["Keep reviewing"].tap()
-        XCTAssertTrue(app.buttons["review-wardrobe-only"].waitForExistence(timeout: 5))
-        app.buttons["card-review-done"].tap()
-        app.buttons["review-leave-discard"].tap()
-        XCTAssertTrue(app.buttons["review-card-c2"].waitForExistence(timeout: 5), "closed without adding")
+        XCTAssertTrue(app.buttons["review-card-c2"].waitForExistence(timeout: 5), "not added")
+        reveal(app, app.buttons["purchase-title-c2"]).tap()
+        XCTAssertTrue(app.buttons["review-wardrobe-only"].waitForExistence(timeout: 5), "back on the step it was left")
     }
 
     /// A member skips "Whose is it?".

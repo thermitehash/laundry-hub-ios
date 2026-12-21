@@ -239,4 +239,28 @@ struct StructuredReviewTests {
         #expect(command.name == "purchases/reread" && command.isMutating)
         #expect(command.params["card_ids"]?.arrayValue?.count == 2)
     }
+
+    // MARK: 1.11 (15): Cancel keeps the choices so far
+
+    @Test func cancelledReviewComesBackWhereItWasLeft() throws {
+        let card = try Self.card()
+        var state = PurchaseReviewState(card: card, isMember: false, me: "person.heather")
+        state.owner = "person.sam"
+        state.set("brand", "Lands' End")
+        state.edit("pattern") { $0.pattern = "striped" }
+        state.step = .care
+        let data = try JSONEncoder().encode(state.draft)
+        let draft = try JSONDecoder().decode(ReviewDraft.self, from: data)
+        var reopened = PurchaseReviewState(card: card, isMember: false, me: "person.heather")
+        reopened.restore(draft)
+        #expect(reopened.step == .care)
+        #expect(reopened.owner == "person.sam")
+        #expect(reopened.value("brand") == "Lands' End")
+        #expect(reopened.structured?.pattern == "striped")
+        #expect(reopened.added == 0, "the item itself isn't added")
+        var fresh = PurchaseReviewState(card: card, isMember: false, me: "person.heather")
+        fresh.cardID = "another"
+        fresh.restore(draft)
+        #expect(fresh.step == .owner, "a draft only restores its own card")
+    }
 }

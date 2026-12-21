@@ -828,12 +828,14 @@ the app shows the same pickers as the panel. Mockups approved in the project thr
      vocabulary is decoded: the symbol's code and label stay as Laundry Hub sends them, so nothing stored changes. The
      server already reads "delicate" in an email as this symbol. The panel shows the server's word, "Gentle"; the next
      Laundry Hub release changes its vocabulary word to match, and then this app override is a no-op.
-204. **Done in the purchase review asks before dropping choices.** Heather tapped Done on "Add it to the closet" and
-     nothing was saved: Done only closed the review. Now, on the last step or once anything was changed since the
-     card was opened, Done asks "Add … to the closet?" with Add to closet (the same as Wardrobe only), Close without
-     adding, and Keep reviewing. Asking was chosen over saving silently: Done can't know whether she meant Tag it now
-     or Wardrobe only, and adding a garment she meant to skip is harder to undo than one more tap. A card opened and
-     closed without changes still closes at once.
+204. **Cancel in the purchase review keeps the choices so far, not the item.** Heather tapped Done on "Add it to the
+     closet" and nothing was saved: Done only closed the review. Her call (2026-12-21): the button becomes Cancel,
+     and Cancel saves the options chosen so far but doesn't add the item. The draft (owner, text fields, pickers,
+     care, and the step reached) is kept on this iPhone per card and restored when that card's review is opened
+     again, then deleted once the item is added. A card opened and closed without changes keeps nothing new. After
+     an item is added the button reads Done again. Drafts stay on the device for now (no server command), so the
+     panel and other phones don't see them; syncing them would need a Laundry Hub change behind a capability.
+     (An ask-first dialog was built first and replaced by this.)
 205. **Add errors show in the review.** The app's error banners sit behind the full-screen review, so a refused or
      timed-out Add looked like nothing happened. The review now takes that banner's text and shows it on the last
      step ("Not added: … Try again."). If Home Assistant saved the garment but its answer couldn't be read, the
