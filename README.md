@@ -26,8 +26,12 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
   shades, a photo or live camera color match that says the color's name, materials with an optional blend, Fit &
   shape, and the care symbols from the tag (with the words tags print). Suggestions come from the store's own brand
   and the owner's closet.
-- **Settings:** server and role, sync status, iPhone tap settings, bins, dry types, station health, purchase-email
-  status, and a link to Laundry Hub's options in Home Assistant. Setup itself stays in HA.
+- **Settings:** server and role, sync status, iPhone tap settings, closets, bins, dry types, station health,
+  purchase-email status, and a link to Laundry Hub's options in Home Assistant. Setup itself stays in HA.
+- **Closets and wash bins** (Laundry Hub 0.3.19, admins): add, rename and delete closets; add wash bins and rename,
+  recolor or delete them from the bin's settings page. Deleting asks where everything inside goes (another closet
+  or "Not put away"; another bin), then asks once more. Garments without a tag get a Move row to put them in a
+  closet by hand.
 - **Offline-first:** every screen reads the on-device cache. Edits apply at once and are sent in order with
   `if_rev` when Home Assistant is reachable. If someone changed the same garment meanwhile, Home Assistant's version
   wins and a banner offers **Re-apply**.
@@ -144,6 +148,7 @@ just hides those features.
 | 1.10 (13) | 0.2.3 | 0.3.16; 0.3.17 for `if_rev` on every write (fix: "Tried — returning" wasn't saved) |
 | 1.11 (14) | 0.2.3 | 0.3.16; 0.3.18 for the review's pickers, suggestions and care symbols |
 | 1.11 (15) | 0.2.3 | 0.3.16; 0.3.18 (review opens each step at its top; Scan button no longer covers choices) |
+| 1.12 (16) | 0.2.3 | 0.3.16; 0.3.19 to add, rename and delete closets and wash bins and to move untagged garments |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
 

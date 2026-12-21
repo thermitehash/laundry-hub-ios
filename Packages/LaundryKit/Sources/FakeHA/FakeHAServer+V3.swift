@@ -95,7 +95,7 @@ extension FakeHAServer {
 
     /// Split by feature: one big switch overflows the cooperative threads' stacks.
     func handleV3(_ command: LaundryCommand, user: User) throws -> JSONValue? {
-        for group in [v3Outings, v3Fit, v3Suggestions, v3Lifecycle, v3Tryons, v3Smart, laundryCare, laundryLoads, v0318Review] {
+        for group in [v3Outings, v3Fit, v3Suggestions, v3Lifecycle, v3Tryons, v3Smart, laundryCare, laundryLoads, v0318Review, v0319Closets] {
             if let answer = try group(command, user) { return answer }
         }
         return nil
@@ -115,7 +115,7 @@ extension FakeHAServer {
                 g.v3.washCount += 1
             } else {
                 g.state = GarmentState.putAway.rawValue
-                g.location = g.isTagged ? Station.closet1 : nil
+                g.location = g.isTagged ? (g.lastSeen?.station.flatMap { isKnownCloset($0) ? $0 : nil } ?? knownClosetIDs().first) : nil
             }
             g.v3.out = nil
             g.wornSince = nil

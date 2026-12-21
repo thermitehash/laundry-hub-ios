@@ -215,8 +215,8 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
-        // The demo shows everything the app can do, v0.3.18 features included.
-        await server.setIntegrationVersion("0.3.18")
+        // The demo shows everything the app can do, v0.3.19 features included.
+        await server.setIntegrationVersion("0.3.19")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities(capabilities)
@@ -224,8 +224,11 @@ public enum DemoData {
         return server
     }
 
-    /// Every capability Laundry Hub 0.3.18 lists with the wardrobe and purchases on.
-    public static let capabilities = capabilities0317 + [
+    /// Every capability Laundry Hub 0.3.19 lists with the wardrobe and purchases on.
+    public static let capabilities = capabilities0318 + [Capability.manageClosets, Capability.manageBins]
+
+    /// What 0.3.18 listed (the `v0318` scenario: two fixed closets, no bin management).
+    public static let capabilities0318 = capabilities0317 + [
         Capability.reviewSuggestions, Capability.structuredReview, Capability.careSymbols, Capability.purchaseReread,
     ]
 
@@ -379,6 +382,9 @@ public enum DemoData {
                 // A 0.3.9 server: phone-tap Undo re-confirms, everyone is asked before Start load.
                 await server.setIntegrationVersion("0.3.9")
                 await server.setCapabilities(capabilities039)
+            case "v0318":
+                await server.setIntegrationVersion("0.3.18")
+                await server.setCapabilities(capabilities0318)
             case "v0317":
                 await server.setIntegrationVersion("0.3.17")
                 await server.setCapabilities(capabilities0317)

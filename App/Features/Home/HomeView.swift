@@ -76,10 +76,11 @@ struct HomeView: View {
 
         SectionLabel("Closets")
         LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(Station.closets, id: \.self) { closet in
-                let items = garments.filter { $0.garmentState == .putAway && $0.location == closet }
-                Tile(name: Station.label(closet), items: items, hint: "Empty") {
-                    model.router.drill(.location(LocationKey(rawValue: closet) ?? .closet1))
+            // v0.3.19: the server's closets (added and renamed ones too).
+            ForEach(model.store.closets) { closet in
+                let items = garments.filter { $0.garmentState == .putAway && $0.location == closet.id }
+                Tile(name: closet.name, items: items, hint: "Empty") {
+                    model.router.drill(.closet(closet.id))
                 }
             }
             // v0.3.0: out of the closet (wearing, or on the pile); shown while anything is out.

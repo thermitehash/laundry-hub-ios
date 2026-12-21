@@ -840,3 +840,44 @@ the app shows the same pickers as the panel. Mockups approved in the project thr
      timed-out Add looked like nothing happened. The review now takes that banner's text and shows it on the last
      step ("Not added: … Try again."). If Home Assistant saved the garment but its answer couldn't be read, the
      review refreshes and closes with "Added to the closet" instead of staying silent.
+
+## 1.12 (16): manage closets and wash bins in the app (Laundry Hub 0.3.19)
+
+Heather asked for closet renaming, adding and deleting in the app, then the same for wash bins ("basket types"), with
+everything inside moved before a delete, and a way to move an untagged garment. The server (ha-laundry-hub 0.3.19)
+stores closets as data and adds the commands behind `manage_closets` and `manage_bins`. Mockups approved in the
+project thread ("Looks good. Build it.") before building.
+
+206. **Closets come from the server.** With `manage_closets`, `data.closets` (and `changes`) carry every closet as a
+     zone-shaped record; the store keeps them as zones of type `closet` and every screen (Home tiles, Closet chips,
+     the garment's Move row, Add's "Where is it now?", the default iPhone tap action) lists them in the server's
+     order. Older servers send no closets, so the app keeps the two fixed closets: nothing changes before Heather
+     updates. Closet ids all start with `closet_`; the two seeded ones keep `closet_1` / `closet_2`, so tap stations
+     and saved filters keep working.
+207. **Names follow renames everywhere.** Labels go through one closet directory the store refreshes on every
+     change (`Station.setClosets`), so a rename shows on the cards, filters and detail headers without each view
+     looking it up. A garment pointing at a closet that no longer exists reads "Deleted closet" (the server moves
+     them first, so this only shows for a moment while syncing).
+208. **Manage is admin-only and online-only.** Add, rename and delete are sent directly (not queued): a delete
+     moves other people's garments, so it must be checked against the server's current state. Members and older
+     servers see the Closets list without the chevrons or "Add closet".
+209. **Delete asks where things go, then asks once more.** A closet with garments offers every other closet or
+     "Not put away" (tagged garments then wait in the laundry room, untagged ones are just clean); the default is
+     the first other closet. A bin offers every other bin. The red button names the count ("Move 23 and delete
+     Closet 2") and an alert repeats it with "This can't be undone." An empty closet or bin skips the radio list.
+     The last closet and the last wash bin can't be deleted (button off, with a footnote).
+210. **Wash bin name and color live on the bin's settings page.** Name and Color sit above the washer settings, the
+     garment count and "Delete wash bin…" below, as in the mockup; one Save sends the settings first and then the
+     rename/recolor, because the rename reloads Laundry Hub on the server (bins are config subentries) and the
+     server pins the settings across it. After any bin change the app catches up twice (2 s and 5 s) the way the
+     panel reloads its page. New bins copy a bin's washer settings ("Start from", default the first bin).
+     Colors are the panel's eight swatches; a bin's own odd color stays selectable.
+211. **Untagged garments get a Move row** (with `manage_closets`): one button per closet plus To laundry and
+     "Clean, not put away". `garment/manual_state` with `closet` puts it there; the change shows at once and is
+     queued like the other untagged actions. Older servers keep To laundry / Clean.
+212. **Dry types are not managed in the app.** Heather asked for closets and basket types; dry types (Dryer, Hang
+     rod, Lay flat) can still be changed in Home Assistant. The server commands accept dry types, so adding it later
+     is UI only.
+213. **Siri / Shortcuts keep Closet 1 and Closet 2.** App Intents' choices are fixed at build time, so the "put away
+     in" intent still offers the two seeded closets (they still exist unless deleted). Added closets are reachable
+     from the app.

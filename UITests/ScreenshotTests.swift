@@ -630,6 +630,81 @@ extension ScreenshotTests {
     func testMismatchDark() { mismatch(dark: true) }
 }
 
+/// 1.12 (Laundry Hub 0.3.19): closets and wash bins managed in Settings, delete with
+/// move-first, and moving an untagged garment to a closet. Screenshots 58-61.
+extension ScreenshotTests {
+    private func row(_ app: XCUIApplication, _ id: String) -> XCUIElement {
+        let element = app.descendants(matching: .any)[id].firstMatch
+        for _ in 0..<10 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(element.waitForExistence(timeout: 10), id)
+        return element
+    }
+
+    private func manage(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        var app = launch(dark: dark)
+        waitForData(app)
+        app.tabBars.buttons["Settings"].tap()
+        let add = row(app, "add-closet")
+        app.swipeDown(velocity: .slow)
+        snap(app, "58-settings-closets-\(mode)")
+
+        // Add a closet, then delete Closet 1 with its garments moved there.
+        add.tap()
+        let name = app.textFields["closet-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Hall closet")
+        app.buttons["closet-save"].tap()
+        XCTAssertTrue(row(app, "closet-\(LaundryHubDemo.closet1)").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Hall closet"].waitForExistence(timeout: 10))
+        row(app, "closet-\(LaundryHubDemo.closet1)").tap()
+        app.buttons["closet-delete"].tap()
+        XCTAssertTrue(app.buttons["closet-delete-confirm"].waitForExistence(timeout: 5))
+        app.buttons["move-to-none"].tap()
+        snap(app, "59-closet-delete-\(mode)")
+        app.buttons["closet-delete-confirm"].tap()
+        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        app.alerts.buttons["Move and delete"].tap()
+        XCTAssertTrue(app.buttons["closet-delete-confirm"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.descendants(matching: .any)["closet-\(LaundryHubDemo.closet1)"].waitForNonExistence(timeout: 10))
+
+        // A wash bin: Delete Reds moves its garments to the bin picked.
+        row(app, "zone-bin_reds").tap()
+        XCTAssertTrue(app.textFields["bin-rename"].waitForExistence(timeout: 5))
+        row(app, "bin-delete").tap()
+        XCTAssertTrue(app.buttons["bin-delete-confirm"].waitForExistence(timeout: 5))
+        app.buttons["move-to-bin_colors"].tap()
+        snap(app, "60-bin-delete-\(mode)")
+        app.terminate()
+
+        // An untagged garment: Move puts it in a closet by hand.
+        app = launch(dark: dark)
+        waitForData(app)
+        app.tabBars.buttons["Closet"].tap()
+        let noTag = app.buttons["chip-no-tag"]
+        for _ in 0..<3 where !noTag.isHittable { app.scrollViews.firstMatch.swipeLeft() }
+        noTag.tap()
+        let scarf = app.buttons["Silk scarf, Clean, Alex, no tag"]
+        XCTAssertTrue(scarf.waitForExistence(timeout: 5))
+        scarf.tap()
+        let move = app.buttons["move-\(LaundryHubDemo.closet2)"]
+        XCTAssertTrue(move.waitForExistence(timeout: 5))
+        move.tap()
+        XCTAssertTrue(waitForLabel(move, containing: "✓"))
+        snap(app, "61-untagged-move-\(mode)")
+    }
+
+    func testManageClosetsAndBinsLight() { manage(dark: false) }
+    func testManageClosetsAndBinsDark() { manage(dark: true) }
+}
+
+/// Demo ids the UI tests use (FakeHA's seeded closets).
+enum LaundryHubDemo {
+    static let closet1 = "closet_1"
+    static let closet2 = "closet_2"
+}
+
 extension XCUIElement {
     func tapIfExists() { if exists { tap() } }
 }
