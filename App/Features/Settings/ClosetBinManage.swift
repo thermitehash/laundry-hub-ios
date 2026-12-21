@@ -29,6 +29,16 @@ extension AppModel {
         return true
     }
 
+    /// v0.3.20 (closet_people): exactly these people's default closet.
+    func assignCloset(_ id: String, people: [String]) async -> Bool {
+        await call(.closetAssign(id, people: people)) != nil
+    }
+
+    /// "Heather, Sam" for a closet's people (v0.3.20), or nil.
+    func closetPeopleLine(_ closet: Zone) -> String? {
+        closet.people.isEmpty ? nil : closet.people.map { store.personName($0) }.joined(separator: ", ")
+    }
+
     func renameCloset(_ id: String, _ name: String) async -> Bool {
         guard await call(.closetRename(id, name: name)) != nil else { return false }
         showToast("Renamed to \(name)")
@@ -96,7 +106,14 @@ struct ClosetsSection: View {
         Section {
             ForEach(model.store.closets) { closet in
                 let row = HStack {
-                    Text(closet.name).foregroundStyle(Hub.ink).frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(closet.name).foregroundStyle(Hub.ink)
+                        if let who = model.closetPeopleLine(closet) {
+                            Text(who).font(.footnote).foregroundStyle(Hub.muted)
+                                .accessibilityIdentifier("closet-people-\(closet.id)")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     Text(plural(model.closetCount(closet.id))).font(.footnote).foregroundStyle(Hub.muted)
                     if manage { Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Hub.muted) }
                 }
@@ -126,10 +143,13 @@ struct ClosetEditSheet: View {
     @Environment(\.dismiss) private var dismiss
     let closet: Zone?
     @State private var name = ""
+    @State private var people: [String] = []
     @State private var saving = false
     @State private var deleting = false
 
     var trimmed: String { name.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    var peopleChanged: Bool { closet.map { Set($0.people) != Set(people) } ?? false }
+    var nameChanged: Bool { trimmed != closet?.name }
 
     var body: some View {
         NavigationStack {
@@ -138,6 +158,36 @@ struct ClosetEditSheet: View {
                     TextField("Closet name", text: $name, prompt: Text("Hall closet"))
                         .textInputAutocapitalization(.words)
                         .accessibilityIdentifier("closet-name")
+                }
+                // v0.3.20 (closet_people): whose closet, i.e. their default closet.
+                if let closet, model.permissions.canAssignClosets, !model.store.meta.persons.isEmpty {
+                    Section {
+                        ForEach(model.store.meta.persons, id: \.entityID) { person in
+                            let on = people.contains(person.entityID)
+                            let elsewhere = model.store.closets.first { $0.id != closet.id && $0.people.contains(person.entityID) }
+                            Button {
+                                if on { people.removeAll { $0 == person.entityID } } else { people.append(person.entityID) }
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(person.name).foregroundStyle(Hub.ink)
+                                        if let elsewhere, !on {
+                                            Text("Now: \(elsewhere.name)").font(.footnote).foregroundStyle(Hub.muted)
+                                        }
+                                    }
+                                    Spacer()
+                                    if on { Image(systemName: "checkmark").foregroundStyle(Hub.accent) }
+                                }
+                                .frame(minHeight: Hub.touch)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(on ? .isSelected : [])
+                            .accessibilityIdentifier("closet-person-\(person.entityID)")
+                        }
+                    } header: { Text("Whose closet") } footer: {
+                        Text("Their default closet: Back to closet puts their clothes here. Each person has one closet; picking someone moves them from their other one.")
+                    }
                 }
                 if let closet {
                     let count = model.closetCount(closet.id)
@@ -176,12 +226,17 @@ struct ClosetEditSheet: View {
                         Task {
                             saving = true
                             let ok: Bool
-                            if let closet { ok = await model.renameCloset(closet.id, trimmed) } else { ok = await model.addCloset(trimmed) }
+                            if let closet {
+                                var done = true
+                                if nameChanged { done = await model.renameCloset(closet.id, trimmed) }
+                                if done, peopleChanged { done = await model.assignCloset(closet.id, people: people) }
+                                ok = done
+                            } else { ok = await model.addCloset(trimmed) }
                             saving = false
                             if ok { dismiss() }
                         }
                     }
-                    .disabled(trimmed.isEmpty || trimmed.count > 40 || trimmed == closet?.name || saving)
+                    .disabled(trimmed.isEmpty || trimmed.count > 40 || (!nameChanged && !peopleChanged) || saving)
                     .accessibilityIdentifier("closet-save")
                 }
             }
@@ -189,7 +244,10 @@ struct ClosetEditSheet: View {
                 if let closet { ClosetDeleteView(closet: closet) { dismiss() } }
             }
         }
-        .onAppear { if name.isEmpty { name = closet?.name ?? "" } }
+        .onAppear {
+            if name.isEmpty { name = closet?.name ?? "" }
+            if people.isEmpty { people = closet?.people ?? [] }
+        }
     }
 }
 

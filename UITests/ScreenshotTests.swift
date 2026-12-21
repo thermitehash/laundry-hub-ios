@@ -701,6 +701,43 @@ extension ScreenshotTests {
 
     func testManageClosetsAndBinsLight() { manage(dark: false) }
     func testManageClosetsAndBinsDark() { manage(dark: true) }
+
+    /// 1.13 (Laundry Hub 0.3.20): whose closet (their default closet), and the
+    /// standby pile by hand for an untagged garment. Screenshots 63-64.
+    private func peopleAndStandby(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        var app = launch(dark: dark)
+        waitForData(app)
+        app.tabBars.buttons["Settings"].tap()
+        row(app, "closet-\(LaundryHubDemo.closet2)").tap()
+        let alex = row(app, "closet-person-person.alex")
+        alex.tap()
+        XCTAssertTrue(alex.isSelected, "Alex picked")
+        snap(app, "63-closet-people-\(mode)")
+        app.buttons["closet-save"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["closet-people-\(LaundryHubDemo.closet2)"].waitForExistence(timeout: 10),
+                      "the row names Alex")
+        app.terminate()
+
+        app = launch(dark: dark)
+        waitForData(app)
+        app.tabBars.buttons["Closet"].tap()
+        let noTag = app.buttons["chip-no-tag"]
+        for _ in 0..<3 where !noTag.isHittable { app.scrollViews.firstMatch.swipeLeft() }
+        noTag.tap()
+        let scarf = app.buttons["Silk scarf, Clean, Alex, no tag"]
+        XCTAssertTrue(scarf.waitForExistence(timeout: 5))
+        scarf.tap()
+        let standby = app.buttons["standby"]
+        XCTAssertTrue(standby.waitForExistence(timeout: 5))
+        standby.tap()
+        XCTAssertTrue(app.buttons["pile-closet"].waitForExistence(timeout: 10), "out: Back to closet offered")
+        XCTAssertTrue(standby.waitForNonExistence(timeout: 5), "already on the pile")
+        snap(app, "64-untagged-standby-\(mode)")
+    }
+
+    func testClosetPeopleAndStandbyLight() { peopleAndStandby(dark: false) }
+    func testClosetPeopleAndStandbyDark() { peopleAndStandby(dark: true) }
 }
 
 /// Demo ids the UI tests use (FakeHA's seeded closets).

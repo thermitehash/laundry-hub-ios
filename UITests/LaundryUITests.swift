@@ -794,6 +794,19 @@ final class LaundryUITests: XCTestCase {
         snap(app, "49-review-care-symbols-\(suffix)")
     }
 
+    /// 1.13 (17): the garment page's Color opens with Match with camera (on a device) and From a photo.
+    private func garmentColorScreen(_ suffix: String, dark: Bool) {
+        let app = launch(dark: dark, extra: ["-open", "laundryhub://garment/g16"])
+        let colors = app.buttons["detail-field-colors"]
+        XCTAssertTrue(colors.waitForExistence(timeout: 15))
+        reveal(app, colors).tap()
+        XCTAssertTrue(app.buttons["field-color-photo"].waitForExistence(timeout: 5), "From a photo is offered")
+        snap(app, "62-garment-color-match-\(suffix)")
+    }
+
+    func testGarmentColorMatchLight() { garmentColorScreen("light", dark: false) }
+    func testGarmentColorMatchDark() { garmentColorScreen("dark", dark: true) }
+
     func testPickerScreensLight() { pickerScreens("light", dark: false) }
     func testPickerScreensDark() { pickerScreens("dark", dark: true) }
 }

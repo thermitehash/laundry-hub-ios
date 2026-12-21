@@ -24,7 +24,8 @@ struct GarmentQuickActions: View {
         let p = model.permissions
         let canWear = p.canWear(garment)
         let manual = !garment.isTagged && p.canManageTags(garment)
-        if canWear || manual || !p.hasWearLog || garment.isOut {
+        let standby = p.canStandby(garment)  // v0.3.20 (standby_manual)
+        if canWear || manual || standby || !p.hasWearLog || garment.isOut {
             HubCard {
                 VStack(alignment: .leading, spacing: 10) {
                     FlowLayout {
@@ -35,9 +36,22 @@ struct GarmentQuickActions: View {
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("wore-it")
                         }
+                        // v0.3.20: on the standby pile by hand (tagged or not).
+                        if standby {
+                            Button {
+                                model.perform(.standby(garment.id), label: "\(garment.name) on the standby pile")
+                            } label: {
+                                Label("Standby pile", systemImage: Hub.Icon.flowStandby).frame(minHeight: Hub.touch)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("standby")
+                        }
                         // v0.3.19 (manage_closets): put away in a named closet by hand.
                         if manual, p.hasManageClosets {
-                            ForEach(model.store.closets) { closet in
+                            // v0.3.20: the owner's closet first.
+                            let closets = model.store.closets
+                            let mine = garment.owner.map { owner in closets.filter { $0.people.contains(owner) } } ?? []
+                            ForEach(mine + closets.filter { c in !mine.contains { $0.id == c.id } }) { closet in
                                 let here = garment.garmentState == .putAway && garment.location == closet.id
                                 Button {
                                     model.perform(.manualState(garment.id, "put_away", closet: closet.id),
@@ -57,11 +71,16 @@ struct GarmentQuickActions: View {
                             .buttonStyle(.bordered)
                             .disabled(garment.garmentState == .inWash)
                             .accessibilityIdentifier("to-laundry")
-                            Button { model.perform(.manualState(garment.id, "put_away"), label: "\(garment.name) clean") } label: {
-                                Label(p.hasManageClosets ? "Clean, not put away" : "Clean", systemImage: "sparkles").frame(minHeight: Hub.touch)
+                            // v0.3.21 (Heather): Clean puts it in its owner's closet when they have one.
+                            let ownerCloset = garment.owner.flatMap { owner in model.store.closets.first { $0.people.contains(owner) } }
+                            Button {
+                                model.perform(.manualState(garment.id, "put_away", closet: ownerCloset?.id), label: "\(garment.name) clean")
+                            } label: {
+                                Label(ownerCloset.map { "Clean, to \($0.name)" } ?? (p.hasManageClosets ? "Clean, not put away" : "Clean"),
+                                      systemImage: "sparkles").frame(minHeight: Hub.touch)
                             }
                             .buttonStyle(.bordered)
-                            .disabled(garment.garmentState == .putAway && garment.location == nil)
+                            .disabled(garment.garmentState == .putAway && garment.location == ownerCloset?.id)
                             .accessibilityIdentifier("mark-clean")
                         }
                     }

@@ -216,7 +216,7 @@ public enum DemoData {
             cards: cards
         )
         // The demo shows everything the app can do, v0.3.19 features included.
-        await server.setIntegrationVersion("0.3.19")
+        await server.setIntegrationVersion("0.3.21")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities(capabilities)
@@ -224,8 +224,14 @@ public enum DemoData {
         return server
     }
 
-    /// Every capability Laundry Hub 0.3.19 lists with the wardrobe and purchases on.
-    public static let capabilities = capabilities0318 + [Capability.manageClosets, Capability.manageBins]
+    /// Every capability Laundry Hub 0.3.21 lists with the wardrobe and purchases on.
+    public static let capabilities = capabilities0320 + [Capability.cleanToCloset]
+
+    /// What 0.3.20 listed.
+    public static let capabilities0320 = capabilities0319 + [Capability.closetPeople, Capability.standbyManual]
+
+    /// What 0.3.19 listed (closets and bins managed in the app; no closet people, no standby by hand).
+    public static let capabilities0319 = capabilities0318 + [Capability.manageClosets, Capability.manageBins]
 
     /// What 0.3.18 listed (the `v0318` scenario: two fixed closets, no bin management).
     public static let capabilities0318 = capabilities0317 + [

@@ -38,6 +38,8 @@ public struct LaundryCommand: Codable, Sendable, Hashable {
     /// Writes sent without `if_rev`: their effect doesn't depend on the record's other fields.
     public static let revFree: Set<String> = [
         "fit/answer", "fit/skip", "fit/pause", "fit/retire_dismiss", "garment/pile_action", "suggest/respond",
+        // v0.3.20: the standby pile by hand.
+        "garment/standby",
         "tryon/update", "tryon/delete", "owner/settings",
         // v0.3.7: confirming care sets only the fields it names.
         "care/confirm",
@@ -214,6 +216,10 @@ public extension LaundryCommand {
     static func closetCreate(name: String) -> LaundryCommand { .init("closet/create", ["name": .string(name)]) }
     static func closetRename(_ id: String, name: String) -> LaundryCommand {
         .init("closet/rename", ["closet_id": .string(id), "name": .string(name)])
+    }
+    /// v0.3.20 (`closet_people`): exactly these people's default closet (`[]` clears it).
+    static func closetAssign(_ id: String, people: [String]) -> LaundryCommand {
+        .init("closet/assign", ["closet_id": .string(id), "people": JSONValue(people)])
     }
     /// `moveTo`: another closet's id, `""` for not put away, nil when it's empty.
     static func closetDelete(_ id: String, moveTo: String?) -> LaundryCommand {

@@ -81,6 +81,7 @@ public enum LocalMutation {
             guard let id, var g = state.garments[id], !g.isTagged else { return }
             g.state = p["action"]?.stringValue == "to_laundry" ? GarmentState.inWash.rawValue : GarmentState.putAway.rawValue
             g.location = p["closet"]?.stringValue.flatMap { Station.isCloset($0) ? $0 : nil }  // v0.3.19 Move
+            g.v3.out = nil  // v0.3.20: ends a standby outing
             g.stateSource = "manual"
             g.stateUpdated = HADate.string(now)
             g.stateConfidence = 1
@@ -255,6 +256,17 @@ public enum LocalMutation {
                 state.garments[id] = g
             }
 
+        // v0.3.20: on the standby pile by hand ("Out, could wear again").
+        case "garment/standby":
+            guard let id, var g = state.garments[id] else { return }
+            let stamp = HADate.string(now)
+            g.v3.out = OutInfo(since: g.isOut ? (g.v3.out?.since ?? stamp) : stamp, pile: true, wearLogged: true)
+            g.state = GarmentState.wearing.rawValue
+            g.location = nil
+            g.stateSource = "manual"
+            g.stateUpdated = stamp
+            state.garments[id] = g
+
         // v0.3.0: an out garment back to its closet or into the laundry.
         case "garment/pile_action":
             guard let id, var g = state.garments[id], g.isOut else { return }
@@ -263,7 +275,12 @@ public enum LocalMutation {
                 g.location = g.isTagged ? Station.laundry : nil
             } else {
                 g.state = GarmentState.putAway.rawValue
-                g.location = g.isTagged ? (g.lastSeen?.station.flatMap { Station.isCloset($0) ? $0 : nil } ?? Station.closets.first ?? Station.closet1) : nil
+                // v0.3.20: where it came from, else the owner's default closet, else as before.
+                let cameFrom = g.lastSeen?.station.flatMap { Station.isCloset($0) ? $0 : nil }
+                let mine = g.owner.flatMap { owner in
+                    state.zones.values.first { $0.type == ZoneType.closet && $0.people.contains(owner) }?.id
+                }
+                g.location = cameFrom ?? mine ?? (g.isTagged ? (Station.closets.first ?? Station.closet1) : nil)
             }
             g.v3.out = nil
             g.wornSince = nil

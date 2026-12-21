@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 enum DetailEditor: Identifiable, Hashable {
@@ -123,6 +124,10 @@ struct FieldEditor: View {
     let field: String
     @State private var picked: [String] = []
     @State private var text = ""
+    /// 1.12: Color can be matched with the camera or a photo (Laundry Hub 0.3.18's color vocabulary).
+    @State private var camera = false
+    @State private var photo: PhotosPickerItem?
+    @State private var matchNote: String?
 
     var isList: Bool { Taxonomy.listFields.contains(field) || field == "style_tags" }
 
@@ -145,6 +150,24 @@ struct FieldEditor: View {
                 } footer: {
                     if let max = Taxonomy.maxItems[field] { Text("Up to \(max).") }
                 }
+                if field == "colors", colorVocabulary != nil {
+                    Section {
+                        if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                            Button { camera = true } label: { Label("Match with camera", systemImage: "camera.viewfinder") }
+                                .accessibilityIdentifier("field-color-camera")
+                        }
+                        PhotosPicker(selection: $photo, matching: .images) {
+                            Label("From a photo", systemImage: "photo")
+                        }
+                        .accessibilityIdentifier("field-color-photo")
+                        if let matchNote {
+                            Text(matchNote).font(.footnote).foregroundStyle(Hub.muted)
+                                .accessibilityIdentifier("field-color-match")
+                        }
+                    } footer: {
+                        Text("Names the garment's color for you. Nothing is recorded or sent.")
+                    }
+                }
             }
             if garment.isLocked(field), garment.descriptionAI[field] != nil {
                 Button("Reset to AI") {
@@ -155,11 +178,53 @@ struct FieldEditor: View {
         }
         .navigationTitle(Taxonomy.fieldLabel(field))
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Save") { save() } } }
+        // On the Form, not a Section: a Section's modifiers apply to each of its rows (DECISIONS #214).
+        .sheet(isPresented: $camera) {
+            if let vocab = colorVocabulary { ColorCameraSheet(vocab: vocab) { match in use(match) } }
+        }
+        .onChange(of: photo) { _, item in
+            guard let item, let vocab = colorVocabulary else { return }
+            photo = nil
+            Task {
+                guard let data = try? await item.loadTransferable(type: Data.self),
+                      let rgb = ColorSampler.average(data),
+                      let match = vocab.nearestColor(red: rgb.red, green: rgb.green, blue: rgb.blue) else {
+                    matchNote = "Couldn't read a color from that photo."
+                    return
+                }
+                use(match)
+            }
+        }
         .onAppear {
             let values = garment.description?.values(field) ?? []
             picked = values
             text = field == "style_tags" ? values.joined(separator: ", ") : values.first ?? ""
         }
+    }
+
+    /// The review's color names and shades, when this Home Assistant sends them.
+    private var colorVocabulary: ReviewVocabulary? {
+        model.permissions.hasStructuredReview ? model.store.meta.reviewVocabulary : nil
+    }
+
+    /// A camera or photo match becomes this garment's color value: the shade when the closet
+    /// has it as a color ("navy"), otherwise its family ("blue"), as Laundry Hub saves review picks.
+    private func use(_ match: ColorMatch) {
+        let options = Set(model.store.taxonomy.options("colors"))
+        guard let value = [match.shade, match.family].compactMap({ $0 }).first(where: options.contains) else {
+            matchNote = "Looks like \(match.label), which isn't one of the closet's colors."
+            return
+        }
+        let label = Taxonomy.valueLabel(field, value)
+        if picked.contains(value) {
+            matchNote = "Looks like \(match.label): \(label) is already picked."
+        } else if picked.count >= (Taxonomy.maxItems[field] ?? 9) {
+            matchNote = "Looks like \(match.label). Remove a color to add \(label)."
+        } else {
+            picked.append(value)
+            matchNote = "Looks like \(match.label): added \(label)."
+        }
+        AccessibilityNotification.Announcement("Looks like \(match.label)").post()
     }
 
     private func toggle(_ value: String) {

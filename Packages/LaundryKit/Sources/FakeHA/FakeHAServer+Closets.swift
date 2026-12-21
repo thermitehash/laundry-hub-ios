@@ -27,6 +27,12 @@ extension FakeHAServer {
         return closetRecords().contains { $0.id == id }
     }
 
+    /// v0.3.20: the closet assigned to this person.
+    func defaultCloset(for owner: String?) -> String? {
+        guard let owner, capabilities.contains(Capability.closetPeople) else { return nil }
+        return closetRecords().first { $0.people.contains(owner) }?.id
+    }
+
     func knownClosetIDs() -> [String] {
         capabilities.contains(Capability.manageClosets) ? closetRecords().map(\.id) : Station.defaultClosets
     }
@@ -107,10 +113,37 @@ extension FakeHAServer {
                 }
                 garments[g.id] = bump(g)
             }
+            // v0.3.20: its people get the destination closet.
+            if let gone = zones[id], !gone.people.isEmpty, let target = moveTo, !target.isEmpty, var dest = zones[target] {
+                dest.people += gone.people.filter { !dest.people.contains($0) }
+                zones[target] = bump(dest)
+            }
             zones[id] = nil
             tombstone(id, .zone)
             broadcastChanged()
             return ["closet_id": .string(id), "moved": .number(Double(inside.count)), "move_to": JSONValue(moveTo)]
+
+        // v0.3.20 (closet_people): exactly these people's default closet.
+        case "closet/assign":
+            try requireCapability(Capability.closetPeople)
+            try requireAdmin(user)
+            let list = closetRecords()
+            guard let id = p["closet_id"]?.stringValue, list.contains(where: { $0.id == id }) else {
+                throw Failure(code: "unknown_closet", message: "Unknown closet")
+            }
+            let people = p["people"]?.arrayValue?.compactMap(\.stringValue) ?? []
+            if let bad = people.first(where: { !$0.hasPrefix("person.") }) {
+                throw Failure(code: "unknown_person", message: "Unknown person: \(bad)")
+            }
+            for var closet in list {
+                let next = closet.id == id ? people : closet.people.filter { !people.contains($0) }
+                if next != closet.people {
+                    closet.people = next
+                    zones[closet.id] = bump(closet)
+                }
+            }
+            broadcastChanged()
+            return ["closets": try JSONValue.from(closetViews())]
 
         case "zone/create":
             try requireCapability(Capability.manageBins)

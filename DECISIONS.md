@@ -890,3 +890,25 @@ project thread ("Looks good. Build it.") before building.
      could see the previous account's choices on a purchase. `wipeLocalData` now removes every `reviewDraft.` key too
      (also clearing drafts between UI tests that launch with `-resetData`). Found by reading the code, not on a phone.
      Merged while 1.12 (16) was already uploading, so it ships in the next build.
+216. **1.13 (17): Match a garment's color from its page.** Heather asked for the review's camera color picker on the
+     garment page. The Color editor (Description → Color) gets Match with camera (only where the iPhone has a camera)
+     and From a photo, the same `ColorCameraSheet` and `ColorSampler` as the purchase review. A match becomes one of
+     the closet's color values the way Laundry Hub saves review picks: the shade when the closet has it as a color
+     ("navy"), otherwise its family ("blue"). It's added to the picked colors (up to the usual 3) and saved with Save
+     like any other pick, so it's locked as the user's value. No server change: it needs Laundry Hub 0.3.18's color
+     vocabulary (`structured_review`); older servers show the plain color chips only. The sheet and photo handler sit
+     on the Form, not the Section (#214).
+217. **1.13 (17): Standby pile by hand.** Heather: "Need a standby tile option for not tagged items." A **Standby pile**
+     button sits with Wore it on the garment page for any active garment not already on the pile, tagged or not
+     (Laundry Hub 0.3.20, `standby_manual`, `garment/standby`). It's queued like the other quick actions and shown at
+     once: out, "could wear again", so the Out row's Back to closet / To laundry take over. Older servers don't show it.
+218. **1.13 (17): Whose closet.** Heather: assign closets to Home Assistant users as their default closet. In Settings →
+     Closets, a closet's sheet has a **Whose closet** list (admins, Laundry Hub 0.3.20, `closet_people`): tap people to
+     pick them, Save sends name and people together. A person already in another closet shows "Now: <closet>", since
+     picking them moves them. The closets list names each closet's people. The untagged Move row lists the owner's
+     closet first, and Back to closet is predicted locally the way the server decides (came-from closet, else the
+     owner's closet). The member's own closet isn't shown elsewhere yet (not asked).
+219. **1.13 (17): Clean goes to the owner's closet** (Heather 2026-12-21). For an untagged garment whose owner has a
+     closet, the button reads "Clean, to <closet>" and sends that closet with `garment/manual_state`, so it works and
+     shows at once on Laundry Hub 0.3.20 as well; 0.3.21 does the same server-side (`clean_to_closet`) for the panel.
+     Without an owner closet it stays "Clean, not put away".
