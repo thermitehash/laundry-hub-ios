@@ -32,19 +32,25 @@ struct PurchaseCardReview: View {
         model.permissions.hasStructuredReview ? model.store.meta.reviewVocabulary : nil
     }
     private var structured: Bool { vocab != nil && state.structured != nil }
+    private static let top = "review-top"
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Hub.Space.s4) {
-                    header
-                    ReviewCardSummary(card: card)
-                    if state.steps.contains(state.step) { StepDots(steps: state.steps, current: state.step) }
-                    stepBody
-                    if state.step == state.steps.first { otherActions }
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Hub.Space.s4) {
+                        header.id(Self.top)
+                        ReviewCardSummary(card: card)
+                        if state.steps.contains(state.step) { StepDots(steps: state.steps, current: state.step) }
+                        stepBody
+                        if state.step == state.steps.first { otherActions }
+                    }
+                    .padding(Hub.Space.s4)
+                    .animation(.default, value: state.step)
                 }
-                .padding(Hub.Space.s4)
-                .animation(.default, value: state.step)
+                // Each step (and the next card) opens at its top, not where the last one was left.
+                .onChange(of: state.step) { scroller.scrollTo(Self.top, anchor: .top) }
+                .onChange(of: state.cardID) { scroller.scrollTo(Self.top, anchor: .top) }
             }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {

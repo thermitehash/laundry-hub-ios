@@ -809,3 +809,10 @@ the app shows the same pickers as the panel. Mockups approved in the project thr
      steps). The `review-shape` identifier moved from the Fit & shape DisclosureGroup to its title: on the group it
      replaced every chip's own identifier (VoiceOver labels were unaffected). Test-only and identifier-only: the
      uploaded 1.11 (14) build behaves the same for users.
+201. **1.11 (15): the review opens each step at its top, and nothing scrolls under the Scan button.** Next, Back and
+     the next card scroll back to the card's header (a `ScrollViewReader` on `state.step` and `state.cardID`). The
+     single-card review's cover uses `.scanButton(band: true)`: the space it reserves for the Scan button is filled
+     with the surface color and a hairline, so chips and buttons stop at the band instead of passing beneath the
+     button mid-scroll ("Flat" on Care, "From a photo" on Details). Other screens keep the clear reserve. While the
+     keyboard is up the band rides above it like the clear reserve did; the review has one text box in picker mode
+     (Size as printed), so that was left alone.

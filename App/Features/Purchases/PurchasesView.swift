@@ -65,7 +65,7 @@ struct PurchasesView: View {
         }
         .fullScreenCover(item: $reviewing) { card in
             PurchaseCardReview(card: card, isMember: !permissions.isAdmin, me: model.store.meta.me)
-                .scanButton()
+                .scanButton(band: true)
         }
         .fullScreenCover(isPresented: $router.reviewingPurchases) {
             PurchaseReview(cards: model.store.purchasesToReview(for: permissions))

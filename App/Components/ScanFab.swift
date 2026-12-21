@@ -47,11 +47,23 @@ struct ScanFab: View {
 /// whose own safe areas differ from the window's.
 struct ScanFabOverlay: ViewModifier {
     var reserveSpace: Bool
+    /// Fill the reserved space with the screen's surface, so nothing scrolls
+    /// under the button: for long forms whose chips would otherwise sit
+    /// beneath it mid-scroll (the purchase review).
+    var band: Bool = false
 
     func body(content: Content) -> some View {
         content
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if reserveSpace { Color.clear.frame(height: ScanFabMetrics.reserved).allowsHitTesting(false) }
+                if band {
+                    Color.clear.frame(height: ScanFabMetrics.reserved)
+                        .background(Hub.surface.ignoresSafeArea(edges: .bottom))
+                        .overlay(alignment: .top) { Divider() }
+                        .contentShape(Rectangle())
+                        .accessibilityHidden(true)
+                } else if reserveSpace {
+                    Color.clear.frame(height: ScanFabMetrics.reserved).allowsHitTesting(false)
+                }
             }
             .overlay {
                 GeometryReader { proxy in
@@ -81,7 +93,7 @@ extension ScanFabMetrics {
 
 extension View {
     /// Use on the root of every sheet and full-screen flow (not on the camera).
-    func scanButton(reserveSpace: Bool = true) -> some View {
-        modifier(ScanFabOverlay(reserveSpace: reserveSpace))
+    func scanButton(reserveSpace: Bool = true, band: Bool = false) -> some View {
+        modifier(ScanFabOverlay(reserveSpace: reserveSpace, band: band))
     }
 }

@@ -143,6 +143,7 @@ just hides those features.
 | 1.9 (12) | 0.2.3 | 0.3.16 (app-only: edit addresses and the token, one Home Assistant per account) |
 | 1.10 (13) | 0.2.3 | 0.3.16; 0.3.17 for `if_rev` on every write (fix: "Tried — returning" wasn't saved) |
 | 1.11 (14) | 0.2.3 | 0.3.16; 0.3.18 for the review's pickers, suggestions and care symbols |
+| 1.11 (15) | 0.2.3 | 0.3.16; 0.3.18 (review opens each step at its top; Scan button no longer covers choices) |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
 
