@@ -889,3 +889,4 @@ project thread ("Looks good. Build it.") before building.
      sign-out and data resets wiped only the store, photos and outbox, so another person signing in on the same phone
      could see the previous account's choices on a purchase. `wipeLocalData` now removes every `reviewDraft.` key too
      (also clearing drafts between UI tests that launch with `-resetData`). Found by reading the code, not on a phone.
+     Merged while 1.12 (16) was already uploading, so it ships in the next build.
