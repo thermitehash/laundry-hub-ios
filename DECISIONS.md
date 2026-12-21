@@ -809,3 +809,34 @@ the app shows the same pickers as the panel. Mockups approved in the project thr
      steps). The `review-shape` identifier moved from the Fit & shape DisclosureGroup to its title: on the group it
      replaced every chip's own identifier (VoiceOver labels were unaffected). Test-only and identifier-only: the
      uploaded 1.11 (14) build behaves the same for users.
+201. **1.11 (15): the review opens each step at its top, and nothing scrolls under the Scan button.** Next, Back and
+     the next card scroll back to the card's header (a `ScrollViewReader` on `state.step` and `state.cardID`). The
+     single-card review's cover uses `.scanButton(band: true)`: the space it reserves for the Scan button is filled
+     with the surface color and a hairline, so chips and buttons stop at the band instead of passing beneath the
+     button mid-scroll ("Flat" on Care, "From a photo" on Details). Other screens keep the clear reserve. While the
+     keyboard is up the band rides above it like the clear reserve did; the review has one text box in picker mode
+     (Size as printed), so that was left alone.
+202. **1.11 (15): Match with camera fixed.** On Heather's iPhone 1.11 (14) showed a black picture and never matched.
+     The camera now runs exactly as long as the sheet's `.task` (cancelled when the sheet closes, restarted by Try
+     again) instead of being stopped from `onDisappear`, which also ended the frame stream for good. Each start gets
+     its own stream. Setup failures, runtime errors and interruptions are caught and shown in the panel ("No picture
+     from the camera" with the reason and Try again), and nothing within 4 s says so too, instead of a silent black
+     screen. Each step is written to Share diagnostics under `[camera]`, so a remaining failure on a device can be
+     read from the log. The pixel averaging and color matching are unchanged.
+203. **"Gentle / Delicate".** Care tags print either word for the same cycle (one bar under the tub), so the app shows
+     the Gentle chip as "Gentle / Delicate" (two lines, read as "Gentle or Delicate"). Display only, applied when the
+     vocabulary is decoded: the symbol's code and label stay as Laundry Hub sends them, so nothing stored changes. The
+     server already reads "delicate" in an email as this symbol. The panel shows the server's word, "Gentle"; the next
+     Laundry Hub release changes its vocabulary word to match, and then this app override is a no-op.
+204. **Cancel in the purchase review keeps the choices so far, not the item.** Heather tapped Done on "Add it to the
+     closet" and nothing was saved: Done only closed the review. Her call (2026-12-21): the button becomes Cancel,
+     and Cancel saves the options chosen so far but doesn't add the item. The draft (owner, text fields, pickers,
+     care, and the step reached) is kept on this iPhone per card and restored when that card's review is opened
+     again, then deleted once the item is added. A card opened and closed without changes keeps nothing new. After
+     an item is added the button reads Done again. Drafts stay on the device for now (no server command), so the
+     panel and other phones don't see them; syncing them would need a Laundry Hub change behind a capability.
+     (An ask-first dialog was built first and replaced by this.)
+205. **Add errors show in the review.** The app's error banners sit behind the full-screen review, so a refused or
+     timed-out Add looked like nothing happened. The review now takes that banner's text and shows it on the last
+     step ("Not added: … Try again."). If Home Assistant saved the garment but its answer couldn't be read, the
+     review refreshes and closes with "Added to the closet" instead of staying silent.

@@ -234,6 +234,30 @@ public struct PurchaseReviewState: Sendable, Hashable {
         self.seen = seen.contains(card.id) ? seen : seen + [card.id]
     }
 
+    /// 1.11 (15): the choices so far, kept when the review is cancelled (the item isn't added).
+    public var draft: ReviewDraft {
+        ReviewDraft(cardID: cardID, step: [.tag, .added].contains(step) ? nil : step.rawValue, owner: owner,
+                    values: values, sources: sources, touched: touched, decideCareLater: decideCareLater,
+                    structured: structured, structuredSources: structuredSources, blend: blend)
+    }
+
+    /// Picks up a cancelled review of this card where it was left.
+    public mutating func restore(_ draft: ReviewDraft) {
+        guard draft.cardID == cardID else { return }
+        if !isMember { owner = draft.owner }
+        values.merge(draft.values) { _, saved in saved }
+        sources = draft.sources
+        touched = draft.touched
+        decideCareLater = draft.decideCareLater
+        if structured != nil, let saved = draft.structured {
+            structured = saved
+            structuredSources = draft.structuredSources
+            blend = draft.blend
+            colorFocus = saved.colors.isEmpty ? nil : 0
+        }
+        if let raw = draft.step, let saved = Step(rawValue: raw), steps.contains(saved) { step = saved }
+    }
+
     /// The steps shown as dots (members skip "Whose is it?").
     public var steps: [Step] { isMember ? [.details, .care, .finish] : [.owner, .details, .care, .finish] }
 
@@ -430,4 +454,19 @@ public struct PurchaseReviewState: Sendable, Hashable {
     public func next(_ card: PurchaseCard, me: String?) -> PurchaseReviewState {
         PurchaseReviewState(card: card, isMember: isMember, me: me, carryOwner: .some(owner), added: added, seen: seen)
     }
+}
+
+
+/// A cancelled review's choices for one card, kept on this iPhone until the item is added.
+public struct ReviewDraft: Codable, Sendable, Hashable {
+    public var cardID: String
+    public var step: String?
+    public var owner: String?
+    public var values: [String: String]
+    public var sources: [String: String]
+    public var touched: Set<String>
+    public var decideCareLater: Bool
+    public var structured: StructuredValues?
+    public var structuredSources: [String: String]
+    public var blend: Bool
 }

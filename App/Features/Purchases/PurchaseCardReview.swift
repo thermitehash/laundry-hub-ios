@@ -15,6 +15,10 @@ struct PurchaseCardReview: View {
     @State private var busy = false
     @State private var matching: PurchaseCard?
     @State private var rereading = false
+    /// The review as it stood when this card was opened: Cancel keeps the choices once it differs.
+    @State private var initial: PurchaseReviewState?
+    /// Why the last Add failed, shown in the review (the app's banners sit behind this cover).
+    @State private var saveError: String?
     /// Keeps the keyboard on the field being typed in while its tag disappears.
     @FocusState private var focused: String?
     /// The card as it was when opened, in case the store drops it mid-review.
@@ -22,7 +26,9 @@ struct PurchaseCardReview: View {
 
     init(card: PurchaseCard, isMember: Bool, me: String?) {
         opened = card
-        _state = State(initialValue: PurchaseReviewState(card: card, isMember: isMember, me: me))
+        var start = PurchaseReviewState(card: card, isMember: isMember, me: me)
+        if let draft = ReviewDrafts.load(card.id) { start.restore(draft) }
+        _state = State(initialValue: start)
     }
 
     private var card: PurchaseCard { model.store.purchaseCard(state.cardID) ?? opened }
@@ -32,19 +38,27 @@ struct PurchaseCardReview: View {
         model.permissions.hasStructuredReview ? model.store.meta.reviewVocabulary : nil
     }
     private var structured: Bool { vocab != nil && state.structured != nil }
+    /// Before the item is added (after it, the review's own Done closes).
+    private var reviewing: Bool { [.owner, .details, .care, .finish].contains(state.step) }
+    private static let top = "review-top"
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Hub.Space.s4) {
-                    header
-                    ReviewCardSummary(card: card)
-                    if state.steps.contains(state.step) { StepDots(steps: state.steps, current: state.step) }
-                    stepBody
-                    if state.step == state.steps.first { otherActions }
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Hub.Space.s4) {
+                        header.id(Self.top)
+                        ReviewCardSummary(card: card)
+                        if state.steps.contains(state.step) { StepDots(steps: state.steps, current: state.step) }
+                        stepBody
+                        if state.step == state.steps.first { otherActions }
+                    }
+                    .padding(Hub.Space.s4)
+                    .animation(.default, value: state.step)
                 }
-                .padding(Hub.Space.s4)
-                .animation(.default, value: state.step)
+                // Each step (and the next card) opens at its top, not where the last one was left.
+                .onChange(of: state.step) { scroller.scrollTo(Self.top, anchor: .top) }
+                .onChange(of: state.cardID) { scroller.scrollTo(Self.top, anchor: .top) }
             }
             .scrollDismissesKeyboard(.interactively)
             .toolbar {
@@ -57,8 +71,12 @@ struct PurchaseCardReview: View {
             .navigationTitle("Review purchase")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }.accessibilityIdentifier("card-review-done")
+                // 1.11 (15): Cancel while reviewing keeps the choices so far (not the item); Done once added.
+                ToolbarItem(placement: reviewing ? .cancellationAction : .confirmationAction) {
+                    Button(reviewing ? "Cancel" : "Done") { close() }
+                        .disabled(busy)
+                        .accessibilityHint(reviewing ? "Keeps your choices so far; the item isn't added" : "")
+                        .accessibilityIdentifier("card-review-done")
                 }
             }
             .sheet(item: $matching) { card in
@@ -69,6 +87,7 @@ struct PurchaseCardReview: View {
         .onAppear {
             // A card with pickers but no vocabulary to show them: the text boxes.
             if vocab == nil { state.structured = nil }
+            if initial == nil { initial = state }
         }
     }
 
@@ -208,6 +227,11 @@ struct PurchaseCardReview: View {
                         .accessibilityIdentifier("review-summary")
                 }
             }
+            if let saveError {
+                Label(saveError, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline).foregroundStyle(Hub.problem)
+                    .accessibilityIdentifier("review-save-error")
+            }
             primary(busy ? "Adding…" : "Tag it now", id: "review-tag-now") { Task { await finish(tag: true) } }
                 .disabled(busy)
                 .accessibilityHint("Adds the garment, then waits for a new tag at a station or your phone")
@@ -237,6 +261,8 @@ struct PurchaseCardReview: View {
             if let next {
                 primary(next.id == state.cardID ? "Next one on this card" : "Next item in this order", id: "review-next-in-order") {
                     state = state.next(next, me: model.store.meta.me)
+                    if let draft = ReviewDrafts.load(state.cardID) { state.restore(draft) }
+                    initial = state  // a fresh item: Cancel keeps nothing until something changes
                 }
             }
             secondary("Done", id: "review-finished") { dismiss() }
@@ -390,12 +416,38 @@ struct PurchaseCardReview: View {
         }
     }
 
+    /// Cancel (while reviewing) keeps what was chosen for this card, without adding it; Done after an add.
+    private func close() {
+        if reviewing, let initial, state != initial {
+            ReviewDrafts.save(state.draft)
+            model.showToast("Choices saved. \(card.name) isn't added yet.")
+        }
+        dismiss()
+    }
+
     /// One garment for one unit; then wait for the tag, offer the next item, or go back.
     private func finish(tag: Bool) async {
         busy = true
         defer { busy = false }
-        guard let result = await model.call(state.command, timeout: .seconds(90)),
-              let garment = try? result.decode(Garment.self) else { return }
+        saveError = nil
+        let shown = Set(model.store.banners.map(\.id))
+        guard let result = await model.call(state.command, timeout: .seconds(90)) else {
+            // The error went to a banner behind this cover: bring it here, on the last step.
+            let banner = model.store.banners.last { !shown.contains($0.id) }
+            if let banner { model.store.dismissBanner(banner.id) }
+            saveError = "Not added: \(banner?.message ?? "Home Assistant didn't answer.") Try again."
+            state.step = .finish
+            return
+        }
+        guard let garment = try? result.decode(Garment.self) else {
+            // Saved on Home Assistant; only its answer couldn't be read here.
+            ReviewDrafts.remove(state.cardID)
+            await model.engine?.refresh()
+            model.showToast("Added to the closet")
+            dismiss()
+            return
+        }
+        ReviewDrafts.remove(state.cardID)
         state.added += 1
         state.garmentID = garment.id
         state.garmentName = garment.name

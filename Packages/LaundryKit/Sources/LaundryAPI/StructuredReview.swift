@@ -130,6 +130,9 @@ public struct CareSymbol: Codable, Sendable, Hashable {
         row = c.lenient(.row, "")
         label = c.lenient(.label, code)
         word = c.lenient(.word, label)
+        // Tags print either word for the same cycle (one bar under the tub), so show both.
+        // Display only: `label`, which the server stores, stays as sent. Laundry Hub 0.3.18 sends "Gentle".
+        if code == "gentle", word == "Gentle" { word = "Gentle / Delicate" }
         detail = c.lenient(.detail, "")
         kind = c.lenient(.kind, "pick")
     }
