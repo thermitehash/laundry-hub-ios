@@ -890,3 +890,11 @@ project thread ("Looks good. Build it.") before building.
      could see the previous account's choices on a purchase. `wipeLocalData` now removes every `reviewDraft.` key too
      (also clearing drafts between UI tests that launch with `-resetData`). Found by reading the code, not on a phone.
      Merged while 1.12 (16) was already uploading, so it ships in the next build.
+216. **1.13 (17): Match a garment's color from its page.** Heather asked for the review's camera color picker on the
+     garment page. The Color editor (Description → Color) gets Match with camera (only where the iPhone has a camera)
+     and From a photo, the same `ColorCameraSheet` and `ColorSampler` as the purchase review. A match becomes one of
+     the closet's color values the way Laundry Hub saves review picks: the shade when the closet has it as a color
+     ("navy"), otherwise its family ("blue"). It's added to the picked colors (up to the usual 3) and saved with Save
+     like any other pick, so it's locked as the user's value. No server change: it needs Laundry Hub 0.3.18's color
+     vocabulary (`structured_review`); older servers show the plain color chips only. The sheet and photo handler sit
+     on the Form, not the Section (#214).

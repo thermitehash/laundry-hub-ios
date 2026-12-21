@@ -242,6 +242,7 @@ struct GarmentDetailView: View {
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(Taxonomy.fieldLabel(field)): \(values.isEmpty ? "not set" : values.joined(separator: ", "))\(g.isLocked(field) ? ", locked" : "")")
                         .accessibilityHint(canEdit ? "Edit" : "")
+                        .accessibilityIdentifier("detail-field-\(field)")
                     }
                 }
                 if canEdit { Button("Edit summary") { editor = .field("summary") }.font(.subheadline) }
