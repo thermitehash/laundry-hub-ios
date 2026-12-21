@@ -144,6 +144,16 @@ public final class LaundryStore {
         state.zones.values.filter { $0.type == ZoneType.dryType }.sorted { ($0.order, $0.name) < ($1.order, $1.name) }
     }
 
+    /// v0.3.19: the server's closets in order; before 0.3.19 (no `data.closets`) the two defaults.
+    public var closets: [Zone] {
+        let stored = state.zones.values.filter { $0.type == ZoneType.closet }
+            .sorted { ($0.order, $0.name) < ($1.order, $1.name) }
+        if !stored.isEmpty { return stored }
+        return Station.defaultClosets.enumerated().map { i, id in
+            Zone(id: id, type: ZoneType.closet, name: "Closet \(i + 1)", color: [128, 128, 128], order: i)
+        }
+    }
+
     public func zone(_ id: String) -> Zone? { state.zones[id] }
     public func zoneName(_ id: String) -> String { state.zones[id]?.name ?? "—" }
 
@@ -238,7 +248,7 @@ public final class LaundryStore {
         try? context.delete(model: CachedRecord.self)
         server = CatalogState()
         for g in snapshot.garments { write(g) }
-        for z in snapshot.washBins + snapshot.dryTypes { write(z) }
+        for z in snapshot.washBins + snapshot.dryTypes + snapshot.closets { write(z) }
         for t in snapshot.unknownTags { write(t) }
         var meta = snapshot.meta
         if let purchases = meta.purchases {
@@ -596,6 +606,7 @@ public final class LaundryStore {
             LocalMutation.apply(command, to: &view, now: entry.createdAt, photoURL: photoURLForOutboxFile)
         }
         state = view
+        Station.setClosets(closets.map { ($0.id, $0.name) })
         outboxCount = entries.count
         onChange?(self)
     }

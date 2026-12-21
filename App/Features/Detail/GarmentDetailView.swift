@@ -184,16 +184,19 @@ struct GarmentDetailView: View {
         }
     }
 
-    struct MoveTarget { var id: String; var title: String; var symbol: String; var location: LocationKey; var isCurrent: Bool }
+    struct MoveTarget { var id: String; var title: String; var symbol: String; var location: String; var isCurrent: Bool }
 
     private func moveTargets(_ g: Garment) -> [MoveTarget] {
         let bin = model.store.zoneName(g.washBin)
         let dry = model.store.zoneName(g.dryType)
-        return [
-            MoveTarget(id: "put_away:closet_1", title: "Closet 1", symbol: "cabinet", location: .closet1, isCurrent: g.locationKey == .closet1),
-            MoveTarget(id: "put_away:closet_2", title: "Closet 2", symbol: "cabinet", location: .closet2, isCurrent: g.locationKey == .closet2),
-            MoveTarget(id: "in_wash:\(g.washBin)", title: "Into \(bin)", symbol: "washer", location: .inWash, isCurrent: g.locationKey == .inWash),
-            MoveTarget(id: "drying:\(g.dryType)", title: dry, symbol: "wind", location: .drying, isCurrent: g.locationKey == .drying),
+        // v0.3.19: every closet the server has (added and renamed ones too).
+        let closets = model.store.closets.map { closet in
+            MoveTarget(id: "put_away:\(closet.id)", title: closet.name, symbol: "cabinet", location: closet.id,
+                       isCurrent: g.garmentState == .putAway && g.location == closet.id)
+        }
+        return closets + [
+            MoveTarget(id: "in_wash:\(g.washBin)", title: "Into \(bin)", symbol: "washer", location: LocationKey.inWash.rawValue, isCurrent: g.locationKey == .inWash),
+            MoveTarget(id: "drying:\(g.dryType)", title: dry, symbol: "wind", location: LocationKey.drying.rawValue, isCurrent: g.locationKey == .drying),
         ]
     }
 

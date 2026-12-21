@@ -127,6 +127,7 @@ public extension JSONValue {
     init(_ value: Double?) { self = value.map { .number($0) } ?? .null }
     init(_ value: Bool) { self = .bool(value) }
     init(_ values: [String]) { self = .array(values.map { .string($0) }) }
+    init(_ values: [Int]) { self = .array(values.map { .number(Double($0)) }) }
 }
 
 public extension JSONEncoder {

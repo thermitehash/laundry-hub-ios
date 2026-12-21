@@ -45,6 +45,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.7 (10) | — | Server v0.3.16: review one purchase at a time (each card's own Review button, or tap its photo or title): Whose is it? → details → care → Tag it now / Wardrobe only, prefilled from the order email and tagged "from email" / "suggested"; ×N cards and multi-item orders one item at a time. Archived, not uploaded on its own: folded into 1.8 (11). |
 | 1.8 (11) | 2026-12-01 | App-only: when the account has only a Home or only a Remote address, the app adds the missing one from Home Assistant's `get_config` (Bonjour on home Wi-Fi as the fallback), only after Bonjour shows the same instance `uuid`; Settings marks it "Found automatically" with Remove. Includes 1.7 (10)'s per-card purchase review. Uploaded with plain `make testflight` export settings (public group allowed). |
 | 1.9 (12) | 2026-12-04 | App-only. Settings → Home Assistant: add, edit or clear Home and Remote after sign-in (each checked by connecting first: same Home Assistant or nothing changes), Access token → Replace for long-lived tokens, "Use as Home?" when a matching Home Assistant is seen on home Wi-Fi. The Remote address and the token are masked everywhere. Home and Remote pointing at two different Home Assistants is detected on every connect: the wrong one is never synced through and Settings says so. Uploaded with plain `make testflight` export settings (public group allowed). |
+| 1.12 (16) | — | Laundry Hub 0.3.19: Settings → Closets to add, rename and delete closets, and wash bins added, renamed, recolored and deleted; deleting moves what's inside first, to where you pick, and asks once more. Untagged garments get a Move row (any closet, To laundry, Clean, not put away). Home, the Closet filters, Add and the default tap action list every closet. Older Laundry Hub keeps the two closets. |
 | 1.11 (15) | 2026-12-20 | Purchase review: Done is now Cancel, which keeps your choices so far (not the item) and reopens where you left off; a failed Add says why in the review. Fix: Match with camera showed a black picture and never matched; it now starts reliably and says why if the camera can't run (Try again). Care symbols: Gentle reads “Gentle / Delicate”. Purchase review: each step opens at its top (no more landing mid-page on Care), and the Scan button no longer covers chips or buttons (a band at the bottom of the review keeps them clear). Uploaded with plain `make testflight` export settings (public group allowed); uploaded with the team App Store Connect API key because Xcode's Apple Account sign-in had expired. |
 | 1.11 (14) | 2026-12-20 | Laundry Hub 0.3.18: the purchase review's pickers (kind, size by kind with length, colors with shades and a photo or live camera match, materials with blend, Fit & shape), suggestions from the store's brand and the closet, care symbols with their words, and "Read the email again". US English throughout. Uploaded with plain `make testflight` export settings (public group allowed). |
 | 1.10 (13) | 2026-12-20 | Fix: Tried — returning on a purchase card is saved again (if_rev only sent where the server accepts it; Laundry Hub 0.3.17 accepts it on every write). A refused change takes down its success toast. Uploaded with plain `make testflight` export settings (public group allowed). |
@@ -59,6 +60,13 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - Or with the phone plugged in: Xcode → Window → Devices and Simulators → the phone → View Device Logs.
 - TestFlight crashes also appear in Xcode → Window → Organizer → Crashes (that's where the 1.0 wake crash came from).
 - In the app: Settings → Sync → Share diagnostics sends the app's own log (connection and sync events, no tokens).
+
+**Release notes, 1.12 (16)** (What to Test for this build):
+
+> Settings → Closets: add a closet, rename one, or delete it. Deleting asks where the garments inside go (another
+> closet or "Not put away"), then asks once more. Wash bins: Add wash bin, and tap a bin to rename it, change its
+> color or delete it (its garments move to the bin you pick, even ones in the wash now). A garment without a tag
+> now has Move buttons for each closet. Needs Laundry Hub 0.3.19.
 
 **Release notes, 1.11 (15)** (What to Test for this build):
 

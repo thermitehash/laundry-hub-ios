@@ -48,7 +48,7 @@ public enum LocalMutation {
                 created: HADate.string(now)
             )
             if let location, !location.isEmpty {
-                let isCloset = Station.closets.contains(location)
+                let isCloset = Station.isCloset(location)
                 garment.state = isCloset ? GarmentState.putAway.rawValue : location
                 garment.location = isCloset ? location : Station.laundry
             }
@@ -80,7 +80,7 @@ public enum LocalMutation {
         case "garment/manual_state":
             guard let id, var g = state.garments[id], !g.isTagged else { return }
             g.state = p["action"]?.stringValue == "to_laundry" ? GarmentState.inWash.rawValue : GarmentState.putAway.rawValue
-            g.location = nil
+            g.location = p["closet"]?.stringValue.flatMap { Station.isCloset($0) ? $0 : nil }  // v0.3.19 Move
             g.stateSource = "manual"
             g.stateUpdated = HADate.string(now)
             g.stateConfidence = 1
@@ -108,7 +108,7 @@ public enum LocalMutation {
 
         case "garment/set_location":
             guard let id, var g = state.garments[id], let loc = p["location"]?.stringValue else { return }
-            if Station.closets.contains(loc) {
+            if Station.isCloset(loc) {
                 g.state = GarmentState.putAway.rawValue
                 g.location = loc
             } else {
@@ -263,7 +263,7 @@ public enum LocalMutation {
                 g.location = g.isTagged ? Station.laundry : nil
             } else {
                 g.state = GarmentState.putAway.rawValue
-                g.location = g.isTagged ? (g.lastSeen?.station.flatMap { Station.closets.contains($0) ? $0 : nil } ?? Station.closet1) : nil
+                g.location = g.isTagged ? (g.lastSeen?.station.flatMap { Station.isCloset($0) ? $0 : nil } ?? Station.closets.first ?? Station.closet1) : nil
             }
             g.v3.out = nil
             g.wornSince = nil

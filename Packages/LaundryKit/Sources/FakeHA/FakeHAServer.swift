@@ -205,7 +205,7 @@ public actor FakeHAServer {
         }
         if let garment = garments.values.first(where: { $0.uids.contains(uid) }) {
             let action: String
-            if Station.closets.contains(station) {
+            if Station.isCloset(station) {
                 action = "put_away:\(station)"
             } else {
                 action = garment.state == "in_wash" ? "drying:\(garment.dryType)" : "in_wash:\(garment.washBin)"
@@ -418,8 +418,11 @@ public actor FakeHAServer {
                 created: HADate.string(clock())
             )
             if let location, !location.isEmpty {
-                garment.state = Station.closets.contains(location) ? "put_away" : location
-                garment.location = Station.closets.contains(location) ? location : Station.laundry
+                guard isKnownCloset(location) || location == "in_wash" || location == "drying" else {
+                    throw Failure(code: "invalid_location", message: "Invalid location: \(location)")
+                }
+                garment.state = Station.isCloset(location) ? "put_away" : location
+                garment.location = Station.isCloset(location) ? location : Station.laundry
             }
             if uid.isEmpty {
                 garment.state = GarmentState.putAway.rawValue
@@ -437,8 +440,15 @@ public actor FakeHAServer {
         case "garment/manual_state":
             var garment = try writableGarment(p, user)
             guard !garment.isTagged else { throw Failure(code: "garment_has_tag", message: "Tagged garments follow their taps") }
+            let closet = p["closet"]?.stringValue
+            if let closet {
+                // v0.3.19 (manage_closets): put away in a named closet.
+                try requireCapability(Capability.manageClosets)
+                guard p["action"]?.stringValue == "put_away" else { throw Failure(code: "invalid_action", message: "Only put_away takes a closet") }
+                guard isKnownCloset(closet) else { throw Failure(code: "invalid_location", message: "Unknown closet") }
+            }
             garment.state = p["action"]?.stringValue == "to_laundry" ? GarmentState.inWash.rawValue : GarmentState.putAway.rawValue
-            garment.location = nil
+            garment.location = closet
             garment.stateSource = "manual"
             garment.stateUpdated = HADate.string(clock())
             garment.stateConfidence = 1
@@ -559,7 +569,7 @@ public actor FakeHAServer {
             try requireAdmin(user)
             var garment = try writableGarment(p, user)
             let location = p["location"]?.stringValue ?? ""
-            if Station.closets.contains(location) {
+            if isKnownCloset(location) {
                 garment.state = "put_away"
                 garment.location = location
             } else if location == "in_wash" || location == "drying" {
@@ -975,6 +985,7 @@ public actor FakeHAServer {
     }
 
     func snapshotJSON(for user: User) throws -> JSONValue {
+        if capabilities.contains(Capability.manageClosets) { _ = closetRecords() }  // seed before reading rev
         let visible = garments.values.filter { canSee($0, user) && !$0.isDraft }.sorted { $0.id < $1.id }.map(view)
         var meta = meta
         if user.role == .admin, var purchases = meta.purchases {
@@ -1018,6 +1029,7 @@ public actor FakeHAServer {
             rev: rev, garments: visible,
             washBins: zones.values.filter { $0.type == ZoneType.washBin }.sorted { $0.order < $1.order }.map(zoneView),
             dryTypes: zones.values.filter { $0.type == ZoneType.dryType }.sorted { $0.order < $1.order }.map(zoneView),
+            closets: capabilities.contains(Capability.manageClosets) ? closetViews() : [],
             unknownTags: user.role == .admin ? unknownTags.values.sorted { ($0.lastSeen ?? "") > ($1.lastSeen ?? "") } : [],
             meta: meta
         )
@@ -1025,12 +1037,14 @@ public actor FakeHAServer {
     }
 
     func changesJSON(since: Int, for user: User) throws -> JSONValue {
+        if capabilities.contains(Capability.manageClosets) { _ = closetRecords() }  // seed before reading rev
         if since < minimumRev || since > rev { return ["reset": true, "rev": .number(Double(rev))] }
         let isAdmin = user.role == .admin
         let changes = Changes(
             rev: rev,
             garments: garments.values.filter { ($0.rev ?? 0) > since && canSee($0, user) && !$0.isDraft }.map(view),
-            zones: zones.values.filter { ($0.rev ?? 0) > since }.map(zoneView),
+            zones: zones.values.filter { ($0.rev ?? 0) > since && $0.type != ZoneType.closet }.map(zoneView)
+                + (capabilities.contains(Capability.manageClosets) ? closetViews().filter { ($0.rev ?? 0) > since } : []),
             unknownTags: isAdmin ? unknownTags.values.filter { ($0.rev ?? 0) > since } : [],
             purchaseCards: isAdmin ? cards.values.filter { ($0.rev ?? 0) > since }.map(signedCard)
                 : cards.values.filter { ($0.rev ?? 0) > since && capabilities.contains(Capability.purchaseAssign)
@@ -1044,7 +1058,7 @@ public actor FakeHAServer {
 
     func availableActions(_ garment: Garment) -> [TapAction] {
         var actions: [TapAction] = []
-        for closet in Station.closets where !(garment.state == "put_away" && garment.location == closet) {
+        for closet in knownClosetIDs() where !(garment.state == "put_away" && garment.location == closet) {
             actions.append(TapAction(id: "put_away:\(closet)"))
         }
         // v0.3.7: while care is a suggestion, every bin is offered (the choice is the answer).
@@ -1083,7 +1097,7 @@ public actor FakeHAServer {
         let event: String
         switch kind {
         case "put_away":
-            guard let target, Station.closets.contains(target) else { throw Failure(code: "invalid_action", message: "Unknown closet") }
+            guard let target, isKnownCloset(target) else { throw Failure(code: "invalid_action", message: "Unknown closet") }
             g.state = "put_away"
             g.location = target
             event = "put_away"

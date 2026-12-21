@@ -60,9 +60,18 @@ struct ZoneSettingsView: View {
     @State private var dry = DrySettings()
     @State private var loaded = false
     @State private var saving = false
+    /// 1.12 (0.3.19 `manage_bins`): name and color, and Delete wash bin….
+    @State private var name = ""
+    @State private var color: [Int] = []
+    @State private var deleting = false
 
     var zone: Zone? { model.store.zone(zoneID) }
     var isBin: Bool { zone?.type == ZoneType.washBin }
+    var manages: Bool { isBin && model.permissions.canManageBins }
+    var trimmedName: String { name.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+    var newName: String? { manages && !trimmedName.isEmpty && trimmedName != zone?.name ? trimmedName : nil }
+    var newColor: [Int]? { manages && color.count == 3 && color != zone?.color ? color : nil }
+    var nameInvalid: Bool { manages && (trimmedName.isEmpty || trimmedName.count > 40) }
 
     var changes: [String: JSONValue] {
         guard let zone else { return [:] }
@@ -72,7 +81,9 @@ struct ZoneSettingsView: View {
 
     var body: some View {
         Form {
+            if manages { identityForm }
             if isBin { washForm } else { dryForm }
+            if manages, let zone { manageFooter(zone) }
         }
         .navigationTitle(zone?.name ?? "Settings")
         .navigationBarTitleDisplayMode(.inline)
@@ -82,11 +93,17 @@ struct ZoneSettingsView: View {
                     guard let zone else { return }
                     Task {
                         saving = true
-                        if await model.saveZoneSettings(zone, changes) { dismiss() }
+                        // Settings first: a name or color change reloads Laundry Hub on the
+                        // server (the bin is a config subentry), and the rename keeps the settings.
+                        if await model.saveZoneSettings(zone, changes),
+                           await model.updateBin(zone.id, name: newName, color: newColor) {
+                            if changes.isEmpty { model.showToast("Saved") }
+                            dismiss()
+                        }
                         saving = false
                     }
                 }
-                .disabled(changes.isEmpty || saving)
+                .disabled((changes.isEmpty && newName == nil && newColor == nil) || nameInvalid || saving)
                 .accessibilityIdentifier("zone-save")
             }
         }
@@ -94,9 +111,42 @@ struct ZoneSettingsView: View {
             guard !loaded, let zone else { return }
             wash = zone.washSettings ?? WashSettings()
             dry = zone.drySettings ?? DrySettings()
+            name = zone.name
+            color = zone.color
             loaded = true
         }
+        .navigationDestination(isPresented: $deleting) {
+            if let zone { BinDeleteView(bin: zone) { deleting = false; dismiss() } }
+        }
         .accessibilityIdentifier("zone-settings")
+    }
+
+    @ViewBuilder private var identityForm: some View {
+        Section("Name") {
+            TextField("Bin name", text: $name)
+                .textInputAutocapitalization(.words)
+                .accessibilityIdentifier("bin-rename")
+        }
+        Section("Color") { BinColorPicker(color: $color) }
+    }
+
+    @ViewBuilder private func manageFooter(_ zone: Zone) -> some View {
+        let counts = model.binCounts(zone.id)
+        Section("Assigned") {
+            HStack {
+                Text("\(max(counts.all, zone.usage)) garment\(max(counts.all, zone.usage) == 1 ? "" : "s")")
+                Spacer()
+                if counts.inWash > 0 { Text("\(counts.inWash) in the wash now").font(.footnote).foregroundStyle(Hub.muted) }
+            }
+        }
+        Section {
+            Button("Delete wash bin…", role: .destructive) { deleting = true }
+                .frame(maxWidth: .infinity)
+                .disabled(model.store.washBins.count <= 1)
+                .accessibilityIdentifier("bin-delete")
+        } footer: {
+            if model.store.washBins.count <= 1 { Text("Keep at least one wash bin.") }
+        }
     }
 
     @ViewBuilder private var washForm: some View {

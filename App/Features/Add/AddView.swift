@@ -350,12 +350,17 @@ struct AddView: View {
         if !noTag {  // an untagged garment has no location
             VStack(alignment: .leading, spacing: 8) {
                 SectionLabel("Where is it now?")
-                Picker("Location", selection: $location) {
+                let closets = model.store.closets
+                let picker = Picker("Location", selection: $location) {
                     Text("Not placed").tag("")
-                    Text("Closet 1").tag(Station.closet1)
-                    Text("Closet 2").tag(Station.closet2)
+                    ForEach(closets) { Text($0.name).tag($0.id) }  // v0.3.19: every closet
                 }
-                .pickerStyle(.segmented)
+                // Segments fit two or three short names; a menu holds the rest.
+                if closets.count <= 2 && closets.allSatisfy({ $0.name.count <= 14 }) {
+                    picker.pickerStyle(.segmented)
+                } else {
+                    picker.pickerStyle(.menu)
+                }
             }
         }
         photosCard
