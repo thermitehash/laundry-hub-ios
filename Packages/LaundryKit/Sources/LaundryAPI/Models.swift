@@ -661,9 +661,13 @@ public struct Zone: Codable, Sendable, Hashable, Identifiable {
     public var settings: JSONValue?
     /// v0.3.8: one line, "Normal · Cold · Medium spin" or "Hang on a hanger…".
     public var summary: String?
+    /// v0.3.20 (`closet_people`): closets only. Whose default closet it is (person entity ids).
+    public var people: [String]
 
     public init(id: String, type: String, name: String, color: [Int], lightEntity: String? = nil,
-                order: Int = 0, usage: Int = 0, rev: Int? = nil, settings: JSONValue? = nil, summary: String? = nil) {
+                order: Int = 0, usage: Int = 0, rev: Int? = nil, settings: JSONValue? = nil, summary: String? = nil,
+                people: [String] = []) {
+        self.people = people
         self.settings = settings
         self.summary = summary
         self.id = id
@@ -677,7 +681,7 @@ public struct Zone: Codable, Sendable, Hashable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, type, name, color, lightEntity = "light_entity", order, usage, rev, settings, summary
+        case id, type, name, color, lightEntity = "light_entity", order, usage, rev, settings, summary, people
     }
 
     public var washSettings: WashSettings? { settings.flatMap { try? $0.decode(WashSettings.self) } }
@@ -695,6 +699,7 @@ public struct Zone: Codable, Sendable, Hashable, Identifiable {
         rev = c.optional(.rev)
         settings = c.optional(.settings)
         summary = c.optional(.summary)
+        people = c.lenient(.people, [])
     }
 }
 

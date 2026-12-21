@@ -89,6 +89,10 @@ public enum Capability {
     public static let manageClosets = "manage_closets"
     /// v0.3.19: add, rename (and recolor), delete wash bins, moving their garments first.
     public static let manageBins = "manage_bins"
+    /// v0.3.20: a closet belongs to people (`people`, `closet/assign`): their default closet.
+    public static let closetPeople = "closet_people"
+    /// v0.3.20: `garment/standby`: any garment on the standby pile by hand (untagged too).
+    public static let standbyManual = "standby_manual"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -109,6 +113,7 @@ public enum Capability {
         case ifRevAll: "0.3.17"
         case reviewSuggestions, structuredReview, careSymbols, purchaseReread: "0.3.18"
         case manageClosets, manageBins: "0.3.19"
+        case closetPeople, standbyManual: "0.3.20"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"

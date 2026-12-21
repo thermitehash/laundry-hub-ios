@@ -24,7 +24,8 @@ struct GarmentQuickActions: View {
         let p = model.permissions
         let canWear = p.canWear(garment)
         let manual = !garment.isTagged && p.canManageTags(garment)
-        if canWear || manual || !p.hasWearLog || garment.isOut {
+        let standby = p.canStandby(garment)  // v0.3.20 (standby_manual)
+        if canWear || manual || standby || !p.hasWearLog || garment.isOut {
             HubCard {
                 VStack(alignment: .leading, spacing: 10) {
                     FlowLayout {
@@ -35,9 +36,22 @@ struct GarmentQuickActions: View {
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("wore-it")
                         }
+                        // v0.3.20: on the standby pile by hand (tagged or not).
+                        if standby {
+                            Button {
+                                model.perform(.standby(garment.id), label: "\(garment.name) on the standby pile")
+                            } label: {
+                                Label("Standby pile", systemImage: Hub.Icon.flowStandby).frame(minHeight: Hub.touch)
+                            }
+                            .buttonStyle(.bordered)
+                            .accessibilityIdentifier("standby")
+                        }
                         // v0.3.19 (manage_closets): put away in a named closet by hand.
                         if manual, p.hasManageClosets {
-                            ForEach(model.store.closets) { closet in
+                            // v0.3.20: the owner's closet first.
+                            let closets = model.store.closets
+                            let mine = garment.owner.map { owner in closets.filter { $0.people.contains(owner) } } ?? []
+                            ForEach(mine + closets.filter { c in !mine.contains { $0.id == c.id } }) { closet in
                                 let here = garment.garmentState == .putAway && garment.location == closet.id
                                 Button {
                                     model.perform(.manualState(garment.id, "put_away", closet: closet.id),

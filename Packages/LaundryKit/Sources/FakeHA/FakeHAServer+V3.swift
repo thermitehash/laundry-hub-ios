@@ -115,10 +115,31 @@ extension FakeHAServer {
                 g.v3.washCount += 1
             } else {
                 g.state = GarmentState.putAway.rawValue
-                g.location = g.isTagged ? (g.lastSeen?.station.flatMap { isKnownCloset($0) ? $0 : nil } ?? knownClosetIDs().first) : nil
+                // v0.3.20: where it came from, else the owner's default closet, else as before.
+                let cameFrom = g.lastSeen?.station.flatMap { isKnownCloset($0) ? $0 : nil }
+                g.location = cameFrom ?? defaultCloset(for: g.owner) ?? (g.isTagged ? knownClosetIDs().first : nil)
             }
             g.v3.out = nil
             g.wornSince = nil
+            return ["garment": try save(g)]
+
+        // v0.3.20 (standby_manual): on the standby pile by hand, tagged or not.
+        case "garment/standby":
+            try requireCapability(Capability.standbyManual)
+            var g = try writableGarment(p, user)
+            guard g.lifecycle == Lifecycle.active.rawValue else {
+                throw Failure(code: "invalid_action", message: "\(g.name) isn't active")
+            }
+            let now = HADate.string(clock())
+            if !g.isOut, g.state == GarmentState.putAway.rawValue {
+                g.wearCount += 1
+                g.lastWorn = now
+            }
+            g.v3.out = OutInfo(since: g.isOut ? (g.v3.out?.since ?? now) : now, pile: true, wearLogged: true)
+            g.state = GarmentState.wearing.rawValue
+            g.location = nil
+            g.stateSource = "manual"
+            g.stateUpdated = now
             return ["garment": try save(g)]
 
         default:

@@ -5,6 +5,10 @@ public extension LaundryCommand {
     // MARK: Outings and the pile (v0.3.0, wear_tracking)
 
     /// An out garment back to its closet (`closet`) or to the laundry (`laundry`).
+    /// v0.3.20 (`standby_manual`): on the standby pile by hand.
+    static func standby(_ garment: String) -> LaundryCommand {
+        .init("garment/standby", ["garment_id": .string(garment)])
+    }
     static func pileAction(_ garment: String, _ action: String) -> LaundryCommand {
         .init("garment/pile_action", ["garment_id": .string(garment), "action": .string(action)])
     }
