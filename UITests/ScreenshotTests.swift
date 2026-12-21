@@ -646,7 +646,10 @@ extension ScreenshotTests {
         waitForData(app)
         app.tabBars.buttons["Settings"].tap()
         let add = row(app, "add-closet")
-        app.swipeDown(velocity: .slow)
+        // A short held drag, not a swipe: a fling scrolls the row out of the lazy list.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)),
+                   withVelocity: .slow, thenHoldForDuration: 0.2)
         snap(app, "58-settings-closets-\(mode)")
 
         // Add a closet, then delete Closet 1 with its garments moved there.
@@ -662,6 +665,7 @@ extension ScreenshotTests {
         app.buttons["closet-delete"].tap()
         XCTAssertTrue(app.buttons["closet-delete-confirm"].waitForExistence(timeout: 5))
         app.buttons["move-to-none"].tap()
+        Thread.sleep(forTimeInterval: 0.6)  // the radio's fill animation, for the screenshot
         snap(app, "59-closet-delete-\(mode)")
         app.buttons["closet-delete-confirm"].tap()
         XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))

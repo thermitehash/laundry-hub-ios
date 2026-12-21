@@ -881,3 +881,7 @@ project thread ("Looks good. Build it.") before building.
 213. **Siri / Shortcuts keep Closet 1 and Closet 2.** App Intents' choices are fixed at build time, so the "put away
      in" intent still offers the two seeded closets (they still exist unless deleted). Added closets are reachable
      from the app.
+214. **The closet sheet is presented from the Settings list, not from its section.** SwiftUI applies a `.sheet` on a
+     `Section` to every row, and the copies closed each other: "Add closet" and a tap on a closet opened the sheet
+     and it closed by itself about a second later. Found by the screenshot tests (58–61) before 1.12 (16) was
+     uploaded, so the build number stays 16.

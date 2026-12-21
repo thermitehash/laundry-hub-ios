@@ -85,7 +85,9 @@ private func plural(_ n: Int) -> String { "\(n) garment\(n == 1 ? "" : "s")" }
 /// add and delete; everyone else sees the list.
 struct ClosetsSection: View {
     @Environment(AppModel.self) private var model
-    @State private var editing: ClosetEdit?
+    /// The sheet itself is on Settings' List: a `.sheet` on a Section is applied to every row,
+    /// and the copies close each other's sheet right after it opens.
+    @Binding var editing: ClosetEdit?
 
     struct ClosetEdit: Identifiable { var closet: Zone?; var id: String { closet?.id ?? "new" } }
 
@@ -115,7 +117,6 @@ struct ClosetsSection: View {
         } header: { Text("Closets") } footer: {
             if manage { Text("Tap a closet to rename or delete it. Garments in a closet you delete move where you choose first.") }
         }
-        .sheet(item: $editing) { ClosetEditSheet(closet: $0.closet) }
     }
 }
 
