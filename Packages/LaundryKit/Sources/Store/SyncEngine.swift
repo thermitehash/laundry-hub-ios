@@ -604,7 +604,7 @@ public final class SyncEngine {
         }
         let garment = store.garment(uid: uid)
         let wear = store.permissions.hasWearTracking
-        return TapOutcome(uid: uid, garment: garment, actions: garment.map { Self.localActions($0, wear: wear) } ?? [], offline: true)
+        return TapOutcome(uid: uid, garment: garment, actions: garment.map { Self.localActions($0, wear: wear, closets: store.closets.map(\.id)) } ?? [], offline: true)
     }
 
     /// Apply one of `available_actions` (queued, expires after 10 minutes).
@@ -614,8 +614,10 @@ public final class SyncEngine {
     }
 
     /// The actions the server offers (app-api.md), for offline use.
-    public static func localActions(_ garment: Garment, wear: Bool = false) -> [TapAction] {
-        var actions = Station.closets.map { TapAction(id: "put_away:\($0)") }
+    /// `closets`: the store's closets in order (v0.3.19: added ones too).
+    public static func localActions(_ garment: Garment, wear: Bool = false,
+                                    closets: [String] = Station.defaultClosets) -> [TapAction] {
+        var actions = closets.map { TapAction(id: "put_away:\($0)") }
         actions.append(TapAction(id: "in_wash:\(garment.washBin)"))
         actions.append(TapAction(id: "drying:\(garment.dryType)"))
         if wear { actions += ["wore", "wearing", "out"].map { TapAction(id: $0) } }  // v0.3.0

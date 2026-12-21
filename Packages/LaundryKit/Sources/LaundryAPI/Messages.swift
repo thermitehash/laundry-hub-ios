@@ -85,6 +85,10 @@ public enum Capability {
     public static let careSymbols = "care_symbols"
     /// v0.3.18: `purchases/reread` (admins, purchase emails connected).
     public static let purchaseReread = "purchase_reread"
+    /// v0.3.19: add, rename, delete closets (`data.closets`, `closet/*`); untagged Move to a closet.
+    public static let manageClosets = "manage_closets"
+    /// v0.3.19: add, rename (and recolor), delete wash bins, moving their garments first.
+    public static let manageBins = "manage_bins"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -104,6 +108,7 @@ public enum Capability {
         case purchasePrefill: "0.3.16"
         case ifRevAll: "0.3.17"
         case reviewSuggestions, structuredReview, careSymbols, purchaseReread: "0.3.18"
+        case manageClosets, manageBins: "0.3.19"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"
@@ -179,21 +184,24 @@ public struct Snapshot: Codable, Sendable, Hashable {
     public var garments: [Garment]
     public var washBins: [Zone]
     public var dryTypes: [Zone]
+    /// v0.3.19: closets, zone-shaped (`type: "closet"`). Empty from older servers.
+    public var closets: [Zone]
     public var unknownTags: [UnknownTag]
     public var meta: SnapshotMeta
 
-    public init(rev: Int, garments: [Garment], washBins: [Zone], dryTypes: [Zone],
+    public init(rev: Int, garments: [Garment], washBins: [Zone], dryTypes: [Zone], closets: [Zone] = [],
                 unknownTags: [UnknownTag], meta: SnapshotMeta) {
         self.rev = rev
         self.garments = garments
         self.washBins = washBins
         self.dryTypes = dryTypes
+        self.closets = closets
         self.unknownTags = unknownTags
         self.meta = meta
     }
 
     enum CodingKeys: String, CodingKey {
-        case rev, garments, washBins = "wash_bins", dryTypes = "dry_types", unknownTags = "unknown_tags"
+        case rev, garments, washBins = "wash_bins", dryTypes = "dry_types", closets, unknownTags = "unknown_tags"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -202,6 +210,7 @@ public struct Snapshot: Codable, Sendable, Hashable {
         garments = c.lossy(.garments)
         washBins = c.lossy(.washBins)
         dryTypes = c.lossy(.dryTypes)
+        closets = (c.lossy(.closets) as [Zone]).map(Zone.asCloset)
         unknownTags = c.lossy(.unknownTags)
         meta = try SnapshotMeta(from: decoder)
     }
@@ -212,6 +221,7 @@ public struct Snapshot: Codable, Sendable, Hashable {
         try c.encode(garments, forKey: .garments)
         try c.encode(washBins, forKey: .washBins)
         try c.encode(dryTypes, forKey: .dryTypes)
+        try c.encode(closets, forKey: .closets)
         try c.encode(unknownTags, forKey: .unknownTags)
         try meta.encode(to: encoder)
     }
@@ -447,7 +457,7 @@ public struct Changes: Codable, Sendable, Hashable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case reset, rev, garments, zones, washBins = "wash_bins", dryTypes = "dry_types"
+        case reset, rev, garments, zones, washBins = "wash_bins", dryTypes = "dry_types", closets
         case unknownTags = "unknown_tags", purchaseCards = "purchases", tombstones = "deleted", meta
         case legacyCards = "purchase_cards", legacyTombstones = "tombstones"
     }
@@ -459,10 +469,17 @@ public struct Changes: Codable, Sendable, Hashable {
         garments = c.lossy(.garments)
         // Zones may come as one list or split like the snapshot.
         zones = c.lossy(.zones) + c.lossy(.washBins) + c.lossy(.dryTypes)
+            + (c.lossy(.closets) as [Zone]).map(Zone.asCloset)  // v0.3.19: closets are zones here
         unknownTags = c.lossy(.unknownTags)
         purchaseCards = c.lossy(.purchaseCards) + c.lossy(.legacyCards)
         // Unknown kinds (added by a newer server) are skipped, not fatal.
+        // v0.3.19: a deleted closet ("closet") is a zone here.
         tombstones = (c.lenient(.tombstones, [JSONValue]()) + c.lenient(.legacyTombstones, [JSONValue]()))
+            .map { stone in
+                guard case .object(var o) = stone, o["kind"]?.stringValue == "closet" else { return stone }
+                o["kind"] = .string(RecordKind.zone.rawValue)
+                return .object(o)
+            }
             .compactMap { try? $0.decode(Tombstone.self) }
         meta = c.optional(.meta)
     }

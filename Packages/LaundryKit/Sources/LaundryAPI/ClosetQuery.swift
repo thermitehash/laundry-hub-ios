@@ -44,6 +44,13 @@ public struct ClosetFilters: Sendable, Hashable, Codable {
         return f
     }
 
+    /// v0.3.19: one closet by id (added closets have no `LocationKey`).
+    public static func closet(_ id: String) -> ClosetFilters {
+        var f = ClosetFilters()
+        f.locations = [id]
+        return f
+    }
+
     public static func bin(_ id: String) -> ClosetFilters {
         var f = ClosetFilters()
         f.locations = [LocationKey.inWash.rawValue]
@@ -141,7 +148,7 @@ public struct ClosetQuery: Sendable {
         if let step = f.flow, g.owner == nil || g.owner != f.flowOwner || g.flowStep != step { return false }
         if skip != "owner", !f.owners.isEmpty, !f.owners.contains(g.owner ?? "__none") { return false }
         if skip != "location", !f.locations.isEmpty {
-            var keys = [g.locationKey.rawValue]
+            var keys = [g.placeKey]
             if g.missing { keys.append(LocationKey.missing.rawValue) }
             if !f.locations.contains(where: keys.contains) { return false }
         }
@@ -176,7 +183,7 @@ public struct ClosetQuery: Sendable {
             guard matches(g, f, skip: field) else { return false }
             switch field {
             case "owner": return (g.owner ?? "__none") == value
-            case "location": return g.locationKey.rawValue == value || (value == "missing" && g.missing)
+            case "location": return g.placeKey == value || (value == "missing" && g.missing)
             case "bin": return g.washBin == value
             default: return Self.values(g, field).contains(value)
             }

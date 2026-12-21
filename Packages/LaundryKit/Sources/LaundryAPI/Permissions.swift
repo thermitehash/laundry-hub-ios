@@ -265,6 +265,11 @@ public struct Permissions: Sendable, Hashable {
     /// Deleting a care rule is the admin's job.
     public var canDeleteCareRules: Bool { hasCareSuggest && isAdmin }
     public var canEditZoneSettings: Bool { hasWashSettings && isAdmin }
+    /// v0.3.19: add, rename and delete closets / wash bins (admins).
+    public var canManageClosets: Bool { has(Capability.manageClosets) && isAdmin }
+    public var canManageBins: Bool { has(Capability.manageBins) && isAdmin }
+    /// v0.3.19: the Move row for untagged garments (closets by hand).
+    public var hasManageClosets: Bool { has(Capability.manageClosets) }
     public var canSetUpWasher: Bool { hasWasherLink && isAdmin }
     public var canRunLoads: Bool { hasLoads && allows(.loadStart("")) }
     /// "New garment from this" without the Add flow (the server suggests care).

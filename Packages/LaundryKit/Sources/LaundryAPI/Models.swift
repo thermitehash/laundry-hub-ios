@@ -103,18 +103,57 @@ public enum Station {
     public static let laundry = "laundry"
     public static let closet1 = "closet_1"
     public static let closet2 = "closet_2"
-    public static let closets = [closet1, closet2]
+    /// The two closets every server had before 0.3.19 (and the tap stations).
+    public static let defaultClosets = [closet1, closet2]
     public static let all = [laundry, closet1, closet2]
+
+    /// v0.3.19: every closet id starts with `closet_` (seeded or added).
+    public static func isCloset(_ id: String?) -> Bool {
+        guard let id else { return false }
+        return id.hasPrefix("closet_") && id.count > 7
+    }
+
+    /// v0.3.19: the closets the store last saw, in order (`setClosets`).
+    public static var closets: [String] { directory.ids }
+    /// The closet's name as the server has it ("Closet 1" until renamed).
+    public static func closetName(_ id: String) -> String { directory.name(id) }
+    /// Called by the store whenever closets change, so labels everywhere follow renames.
+    public static func setClosets(_ list: [(id: String, name: String)]) { directory.set(list) }
+
+    private static let directory = ClosetDirectory()
 
     public static func label(_ id: String?) -> String {
         switch id {
         case laundry: "Laundry room"
-        case closet1: "Closet 1"
-        case closet2: "Closet 2"
+        case let id? where isCloset(id): closetName(id)
         case let id? where id.hasPrefix("phone:"): "iPhone (\(id.dropFirst(6)))"
         case let id?: id
         case nil: "—"
         }
+    }
+}
+
+/// Closet names shared by every label (thread-safe; the store writes, views read).
+final class ClosetDirectory: @unchecked Sendable {
+    private let lock = NSLock()
+    private var list: [(id: String, name: String)] = [(Station.closet1, "Closet 1"), (Station.closet2, "Closet 2")]
+
+    var ids: [String] { lock.withLock { list.map(\.id) } }
+
+    func name(_ id: String) -> String {
+        lock.withLock {
+            if let found = list.first(where: { $0.id == id }) { return found.name }
+            switch id {
+            case Station.closet1: return "Closet 1"
+            case Station.closet2: return "Closet 2"
+            default: return "Deleted closet"
+            }
+        }
+    }
+
+    func set(_ new: [(id: String, name: String)]) {
+        guard !new.isEmpty else { return }
+        lock.withLock { list = new }
     }
 }
 
@@ -131,8 +170,7 @@ public enum LocationKey: String, Sendable, CaseIterable, Identifiable {
 
     public var label: String {
         switch self {
-        case .closet1: "Closet 1"
-        case .closet2: "Closet 2"
+        case .closet1, .closet2: Station.closetName(rawValue)
         case .inWash: "In wash"
         case .drying: "Drying"
         case .new: "Not placed"
@@ -562,6 +600,13 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
     enum ExtraKeys: String, CodingKey { case uid }
     public var garmentState: GarmentState { GarmentState(rawValue: state) ?? .new }
 
+    /// v0.3.19: where it is for filters and labels: a closet's id when put away in
+    /// any closet (added ones too), else the `locationKey`.
+    public var placeKey: String {
+        if garmentState == .putAway, Station.isCloset(location), let location { return location }
+        return locationKey.rawValue
+    }
+
     /// closet.js `locKey`.
     public var locationKey: LocationKey {
         switch garmentState {
@@ -648,6 +693,17 @@ public struct Zone: Codable, Sendable, Hashable, Identifiable {
 public enum ZoneType {
     public static let washBin = "wash_bin"
     public static let dryType = "dry_type"
+    /// v0.3.19: closets travel as zones in the app's cache (`data.closets`).
+    public static let closet = "closet"
+}
+
+extension Zone {
+    /// A closet record as a zone (`type` forced to `closet`).
+    public static func asCloset(_ zone: Zone) -> Zone {
+        var z = zone
+        z.type = ZoneType.closet
+        return z
+    }
 }
 
 public struct UnknownTag: Codable, Sendable, Hashable, Identifiable {

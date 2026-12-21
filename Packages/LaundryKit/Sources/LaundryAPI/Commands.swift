@@ -101,8 +101,10 @@ public extension LaundryCommand {
 
     // Tags and wears (v0.2.8)
     /// Untagged garments: `to_laundry` or `put_away` (clean).
-    static func manualState(_ garment: String, _ action: String) -> LaundryCommand {
-        .init("garment/manual_state", ["garment_id": .string(garment), "action": .string(action)])
+    static func manualState(_ garment: String, _ action: String, closet: String? = nil) -> LaundryCommand {
+        var params: [String: JSONValue] = ["garment_id": .string(garment), "action": .string(action)]
+        if let closet { params["closet"] = .string(closet) }  // v0.3.19 (manage_closets): put away there
+        return .init("garment/manual_state", params)
     }
 
     /// With `uid`: attach now (`move` takes it from another garment). Without: link the next unknown tap (2 min).
@@ -144,7 +146,12 @@ public extension LaundryCommand {
     static func deleteGarment(_ id: String) -> LaundryCommand { .init("garment/delete", ["garment_id": .string(id)]) }
 
     static func setLocation(_ id: String, _ location: LocationKey) -> LaundryCommand {
-        .init("garment/set_location", ["garment_id": .string(id), "location": .string(location.rawValue)])
+        setLocation(id, location.rawValue)
+    }
+
+    /// v0.3.19: any closet id, `in_wash` or `drying`.
+    static func setLocation(_ id: String, _ location: String) -> LaundryCommand {
+        .init("garment/set_location", ["garment_id": .string(id), "location": .string(location)])
     }
 
     static func reassign(field: String, to: String, garmentIDs: [String]) -> LaundryCommand {
@@ -202,6 +209,34 @@ public extension LaundryCommand {
     // Unknown tags, zones, owners
     static func dismissUnknown(_ uid: String) -> LaundryCommand { .init("unknown/dismiss", ["uid": .string(uid)]) }
     static func flashZone(_ id: String) -> LaundryCommand { .init("zone/flash", ["zone_id": .string(id)]) }
+
+    // v0.3.19: closets (manage_closets) and wash bins (manage_bins). Sent directly, not queued.
+    static func closetCreate(name: String) -> LaundryCommand { .init("closet/create", ["name": .string(name)]) }
+    static func closetRename(_ id: String, name: String) -> LaundryCommand {
+        .init("closet/rename", ["closet_id": .string(id), "name": .string(name)])
+    }
+    /// `moveTo`: another closet's id, `""` for not put away, nil when it's empty.
+    static func closetDelete(_ id: String, moveTo: String?) -> LaundryCommand {
+        var params: [String: JSONValue] = ["closet_id": .string(id)]
+        if let moveTo { params["move_to"] = .string(moveTo) }
+        return .init("closet/delete", params)
+    }
+    static func zoneCreate(type: String, name: String, color: [Int], copyFrom: String?) -> LaundryCommand {
+        var params: [String: JSONValue] = ["zone_type": .string(type), "name": .string(name), "color": JSONValue(color)]
+        if let copyFrom { params["copy_from"] = .string(copyFrom) }
+        return .init("zone/create", params)
+    }
+    static func zoneUpdate(_ id: String, name: String?, color: [Int]?) -> LaundryCommand {
+        var params: [String: JSONValue] = ["zone_id": .string(id)]
+        if let name { params["name"] = .string(name) }
+        if let color { params["color"] = JSONValue(color) }
+        return .init("zone/update", params)
+    }
+    static func zoneRemove(_ id: String, moveTo: String?) -> LaundryCommand {
+        var params: [String: JSONValue] = ["zone_id": .string(id)]
+        if let moveTo { params["move_to"] = .string(moveTo) }
+        return .init("zone/remove", params)
+    }
     static func updateOwner(_ owner: String, workLabel: String) -> LaundryCommand {
         .init("owner/update", ["owner": .string(owner), "work_label": .string(workLabel)])
     }
