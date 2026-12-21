@@ -816,3 +816,10 @@ the app shows the same pickers as the panel. Mockups approved in the project thr
      button mid-scroll ("Flat" on Care, "From a photo" on Details). Other screens keep the clear reserve. While the
      keyboard is up the band rides above it like the clear reserve did; the review has one text box in picker mode
      (Size as printed), so that was left alone.
+202. **1.11 (15): Match with camera fixed.** On Heather's iPhone 1.11 (14) showed a black picture and never matched.
+     The camera now runs exactly as long as the sheet's `.task` (cancelled when the sheet closes, restarted by Try
+     again) instead of being stopped from `onDisappear`, which also ended the frame stream for good. Each start gets
+     its own stream. Setup failures, runtime errors and interruptions are caught and shown in the panel ("No picture
+     from the camera" with the reason and Try again), and nothing within 4 s says so too, instead of a silent black
+     screen. Each step is written to Share diagnostics under `[camera]`, so a remaining failure on a device can be
+     read from the log. The pixel averaging and color matching are unchanged.
