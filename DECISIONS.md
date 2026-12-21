@@ -885,3 +885,8 @@ project thread ("Looks good. Build it.") before building.
      `Section` to every row, and the copies closed each other: "Add closet" and a tap on a closet opened the sheet
      and it closed by itself about a second later. Found by the screenshot tests (58–61) before 1.12 (16) was
      uploaded, so the build number stays 16.
+215. **Review drafts go with sign-out.** 1.11 (15)'s Cancel keeps a review's choices per card in UserDefaults, but
+     sign-out and data resets wiped only the store, photos and outbox, so another person signing in on the same phone
+     could see the previous account's choices on a purchase. `wipeLocalData` now removes every `reviewDraft.` key too
+     (also clearing drafts between UI tests that launch with `-resetData`). Found by reading the code, not on a phone.
+     Merged while 1.12 (16) was already uploading, so it ships in the next build.

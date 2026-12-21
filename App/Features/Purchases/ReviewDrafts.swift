@@ -19,4 +19,12 @@ enum ReviewDrafts {
     static func remove(_ cardID: String) {
         UserDefaults.standard.removeObject(forKey: key(cardID))
     }
+
+    /// Sign-out and data resets: every card's draft goes with the account's cache.
+    static func removeAll() {
+        let defaults = UserDefaults.standard
+        for name in defaults.dictionaryRepresentation().keys where name.hasPrefix("reviewDraft.") {
+            defaults.removeObject(forKey: name)
+        }
+    }
 }
