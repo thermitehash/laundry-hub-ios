@@ -823,3 +823,8 @@ the app shows the same pickers as the panel. Mockups approved in the project thr
      from the camera" with the reason and Try again), and nothing within 4 s says so too, instead of a silent black
      screen. Each step is written to Share diagnostics under `[camera]`, so a remaining failure on a device can be
      read from the log. The pixel averaging and color matching are unchanged.
+203. **"Gentle / Delicate".** Care tags print either word for the same cycle (one bar under the tub), so the app shows
+     the Gentle chip as "Gentle / Delicate" (two lines, read as "Gentle or Delicate"). Display only, applied when the
+     vocabulary is decoded: the symbol's code and label stay as Laundry Hub sends them, so nothing stored changes. The
+     server already reads "delicate" in an email as this symbol. The panel shows the server's word, "Gentle"; the next
+     Laundry Hub release changes its vocabulary word to match, and then this app override is a no-op.

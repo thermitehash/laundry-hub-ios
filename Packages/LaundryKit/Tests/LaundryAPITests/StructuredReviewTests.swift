@@ -25,6 +25,8 @@ struct StructuredReviewTests {
         #expect(v.family("green")?.shades.contains { $0.key == "forest" } == true)
         #expect(v.care.groups.map(\.key) == ["wash", "bleach", "dry", "iron", "professional"])
         #expect(v.symbol("w30")?.word == "Cold", "wash temperatures carry the word tags print")
+        #expect(v.symbol("gentle")?.word == "Gentle / Delicate", "tags print either word for the same cycle")
+        #expect(v.symbol("gentle")?.label == "Gentle", "the stored label stays as the server sent it")
         #expect(v.care.turnsOff["hand"] == ["normal", "perm", "gentle"])
     }
 

@@ -552,7 +552,7 @@ struct CareSymbolPicker: View {
     }
 
     private func spoken(_ s: CareSymbol) -> String {
-        s.kind == "never" ? "Do not" : [s.word, s.detail.replacingOccurrences(of: "°", with: " degrees")]
+        s.kind == "never" ? "Do not" : [s.word.replacingOccurrences(of: " / ", with: " or "), s.detail.replacingOccurrences(of: "°", with: " degrees")]
             .filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
@@ -583,7 +583,8 @@ struct CareChip: View {
                 }
                 Text(symbol.word.isEmpty ? symbol.label : symbol.word)
                     .font(.caption2.weight(.medium)).foregroundStyle(Hub.ink)
-                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2).minimumScaleFactor(0.8)
                 if !symbol.detail.isEmpty {
                     Text(symbol.detail).font(.caption2).foregroundStyle(Hub.muted)
                 }
