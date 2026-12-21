@@ -105,7 +105,6 @@ struct PurchaseCardReview: View {
             if vocab == nil { state.structured = nil }
             if initial == nil { initial = state }
         }
-        .onChange(of: state.cardID) { initial = state }
     }
 
     // MARK: Header
@@ -278,6 +277,7 @@ struct PurchaseCardReview: View {
             if let next {
                 primary(next.id == state.cardID ? "Next one on this card" : "Next item in this order", id: "review-next-in-order") {
                     state = state.next(next, me: model.store.meta.me)
+                    initial = state  // a fresh item: Done closes at once until something changes
                 }
             }
             secondary("Done", id: "review-finished") { dismiss() }
