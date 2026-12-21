@@ -35,6 +35,21 @@ struct GarmentQuickActions: View {
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("wore-it")
                         }
+                        // v0.3.19 (manage_closets): put away in a named closet by hand.
+                        if manual, p.hasManageClosets {
+                            ForEach(model.store.closets) { closet in
+                                let here = garment.garmentState == .putAway && garment.location == closet.id
+                                Button {
+                                    model.perform(.manualState(garment.id, "put_away", closet: closet.id),
+                                                  label: "moving \(garment.name) to \(closet.name)")
+                                } label: {
+                                    Label(here ? "\(closet.name) ✓" : closet.name, systemImage: "cabinet").frame(minHeight: Hub.touch)
+                                }
+                                .buttonStyle(.bordered)
+                                .disabled(here)
+                                .accessibilityIdentifier("move-\(closet.id)")
+                            }
+                        }
                         if manual {
                             Button { model.perform(.manualState(garment.id, "to_laundry"), label: "\(garment.name) to laundry") } label: {
                                 Label("To laundry", systemImage: "basket").frame(minHeight: Hub.touch)
@@ -43,12 +58,16 @@ struct GarmentQuickActions: View {
                             .disabled(garment.garmentState == .inWash)
                             .accessibilityIdentifier("to-laundry")
                             Button { model.perform(.manualState(garment.id, "put_away"), label: "\(garment.name) clean") } label: {
-                                Label("Clean", systemImage: "sparkles").frame(minHeight: Hub.touch)
+                                Label(p.hasManageClosets ? "Clean, not put away" : "Clean", systemImage: "sparkles").frame(minHeight: Hub.touch)
                             }
                             .buttonStyle(.bordered)
-                            .disabled(garment.garmentState == .putAway)
+                            .disabled(garment.garmentState == .putAway && garment.location == nil)
                             .accessibilityIdentifier("mark-clean")
                         }
+                    }
+                    if manual, p.hasManageClosets {
+                        Text("No tag, so no station sees it. Where you put it is where the app says it is.")
+                            .font(.footnote).foregroundStyle(Hub.muted)
                     }
                     if p.hasWearLog {
                         Text(garment.wearLine(currency: model.store.meta.wardrobe.currency))

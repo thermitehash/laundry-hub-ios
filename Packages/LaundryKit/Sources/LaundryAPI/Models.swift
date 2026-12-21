@@ -167,6 +167,8 @@ public enum LocationKey: String, Sendable, CaseIterable, Identifiable {
     /// v0.3.8: machine-dried by a load: clean, at the laundry, not put away yet.
     case toPutAway = "laundry"
     public var id: String { rawValue }
+    /// The two seeded closets (v0.3.19: the store's `closets` lists every closet).
+    public var isCloset: Bool { self == .closet1 || self == .closet2 }
 
     public var label: String {
         switch self {
@@ -605,6 +607,12 @@ public struct Garment: Codable, Sendable, Hashable, Identifiable {
     public var placeKey: String {
         if garmentState == .putAway, Station.isCloset(location), let location { return location }
         return locationKey.rawValue
+    }
+
+    /// v0.3.19: the place's words: a closet's current name, else the `locationKey` label.
+    public var placeLabel: String {
+        if garmentState == .putAway, Station.isCloset(location), let location { return Station.closetName(location) }
+        return locationKey.label
     }
 
     /// closet.js `locKey`.

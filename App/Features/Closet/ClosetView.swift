@@ -163,7 +163,10 @@ struct ClosetView: View {
                         countedChip("owner", owner, label: store.personName(owner), f)
                     }
                 }
-                ForEach(LocationKey.allCases.filter { $0 != .toPutAway || model.permissions.hasLoads }) { location in
+                ForEach(store.closets) { closet in
+                    countedChip("location", closet.id, label: closet.name, f)
+                }
+                ForEach(LocationKey.allCases.filter { !$0.isCloset && ($0 != .toPutAway || model.permissions.hasLoads) }) { location in
                     countedChip("location", location.rawValue, label: location.label, f)
                 }
                 ForEach(store.washBins) { bin in

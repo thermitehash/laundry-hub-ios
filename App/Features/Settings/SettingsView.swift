@@ -11,6 +11,8 @@ struct SettingsView: View {
     /// 1.9: the Add/Edit sheet for Home or Remote.
     @State private var editing: ServerRoute.Using?
     @State private var replacingToken = false
+    /// 1.12 (0.3.19 `manage_bins`): the New wash bin sheet.
+    @State private var addingBin = false
 
     var body: some View {
         @Bindable var settings = model.settings
@@ -99,7 +101,7 @@ struct SettingsView: View {
             Section {
                 TextField("Device name", text: $settings.deviceName)
                 Picker("Default action for iPhone taps", selection: $settings.defaultTapAction) {
-                    ForEach(AppSettings.tapActionChoices, id: \.id) { Text($0.label).tag($0.id) }
+                    ForEach(AppSettings.tapActionChoices(closets: store.closets, current: settings.defaultTapAction), id: \.id) { Text($0.label).tag($0.id) }
                 }
                 Toggle("Keep scanning after each tag", isOn: $settings.continuousScan)
                 if model.permissions.canSeePurchaseInbox {
@@ -116,10 +118,20 @@ struct SettingsView: View {
             NotificationsSection()
             ServerFeaturesSection()
 
+            // v0.3.19: closets are data; admins add, rename and delete them.
+            ClosetsSection()
             Section {
                 ForEach(store.washBins) { zone in zoneRow(zone) }
+                if model.permissions.canManageBins {
+                    Button { addingBin = true } label: { Label("Add wash bin", systemImage: "plus") }
+                        .accessibilityIdentifier("add-bin")
+                }
             } header: { Text("Wash bins") } footer: {
-                if model.permissions.canEditZoneSettings { Text("Each bin has its washer settings. Drying is per garment, by its dry type.") }
+                if model.permissions.canManageBins {
+                    Text("Each bin has its washer settings. Tap one to rename it, change its color or settings, or delete it.")
+                } else if model.permissions.canEditZoneSettings {
+                    Text("Each bin has its washer settings. Drying is per garment, by its dry type.")
+                }
             }
             Section("Dry types") {
                 ForEach(store.dryTypes) { zone in zoneRow(zone) }
@@ -206,6 +218,7 @@ struct SettingsView: View {
         .navigationTitle("Settings")
         .sheet(item: $editing) { slot in AddressEditSheet(slot: slot) }
         .sheet(isPresented: $replacingToken) { TokenReplaceSheet() }
+        .sheet(isPresented: $addingBin) { BinAddSheet() }
         .task(id: store.lastSync) { diagnostics = model.diagnosticsReport() }
         .confirmationDialog("Reset local data?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Delete and reload", role: .destructive) { Task { await model.resetLocalData() } }

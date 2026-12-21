@@ -45,11 +45,15 @@ final class AppSettings {
         notificationMode = defaults.string(forKey: "notificationMode").flatMap(NotificationMode.init) ?? .automatic
     }
 
-    static let tapActionChoices: [(id: String, label: String)] = [
-        ("", "Ask each time"),
-        ("put_away:closet_1", "Put away in Closet 1"),
-        ("put_away:closet_2", "Put away in Closet 2"),
-        ("in_wash", "Into its wash bin"),
-        ("drying", "Drying (its dry type)"),
-    ]
+    /// v0.3.19: one "Put away in …" per closet the server has. A saved closet that
+    /// was deleted stays listed (the tap then asks, since no action matches it).
+    static func tapActionChoices(closets: [Zone], current: String) -> [(id: String, label: String)] {
+        var choices: [(id: String, label: String)] = [("", "Ask each time")]
+        choices += closets.map { ("put_away:\($0.id)", "Put away in \($0.name)") }
+        if current.hasPrefix("put_away:"), !choices.contains(where: { $0.id == current }) {
+            choices.append((current, "Put away in \(Station.closetName(String(current.dropFirst(9))))"))
+        }
+        choices += [("in_wash", "Into its wash bin"), ("drying", "Drying (its dry type)")]
+        return choices
+    }
 }

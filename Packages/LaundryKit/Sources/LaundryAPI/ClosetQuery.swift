@@ -133,7 +133,7 @@ public struct ClosetQuery: Sendable {
     func haystack(_ g: Garment) -> String {
         var parts: [String] = [g.name, g.notes] + g.uids
         parts += [g.brand, g.size?.label, g.purchase?.store].compactMap { $0 }
-        parts += [personName(g.owner), zoneName(g.washBin), g.locationKey.label]
+        parts += [personName(g.owner), zoneName(g.washBin), g.placeLabel]
         if let d = g.description {
             for field in Taxonomy.detailFields { parts += d.values(field) }
             if let sleeve = d.sleeveLength { parts.append("\(sleeve) sleeve") }
