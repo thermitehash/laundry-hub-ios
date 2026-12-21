@@ -881,3 +881,7 @@ project thread ("Looks good. Build it.") before building.
 213. **Siri / Shortcuts keep Closet 1 and Closet 2.** App Intents' choices are fixed at build time, so the "put away
      in" intent still offers the two seeded closets (they still exist unless deleted). Added closets are reachable
      from the app.
+214. **Review drafts go with sign-out.** 1.11 (15)'s Cancel keeps a review's choices per card in UserDefaults, but
+     sign-out and data resets wiped only the store, photos and outbox, so another person signing in on the same phone
+     could see the previous account's choices on a purchase. `wipeLocalData` now removes every `reviewDraft.` key too
+     (also clearing drafts between UI tests that launch with `-resetData`). Found by reading the code, not on a phone.

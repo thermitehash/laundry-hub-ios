@@ -448,6 +448,7 @@ final class AppModel {
 
     private func wipeLocalData() async {
         store.wipe()
+        ReviewDrafts.removeAll()  // a cancelled review's choices belong to the account too
         await clearPhotos()
         photos = nil
         if !isSampleProcess { WidgetSummary.signedOut.save(appGroup: SharedConfig.appGroup) }
