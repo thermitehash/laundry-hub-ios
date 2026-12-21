@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var replacingToken = false
     /// 1.12 (0.3.19 `manage_bins`): the New wash bin sheet.
     @State private var addingBin = false
+    @State private var editingCloset: ClosetsSection.ClosetEdit?
 
     var body: some View {
         @Bindable var settings = model.settings
@@ -119,7 +120,7 @@ struct SettingsView: View {
             ServerFeaturesSection()
 
             // v0.3.19: closets are data; admins add, rename and delete them.
-            ClosetsSection()
+            ClosetsSection(editing: $editingCloset)
             Section {
                 ForEach(store.washBins) { zone in zoneRow(zone) }
                 if model.permissions.canManageBins {
@@ -219,6 +220,7 @@ struct SettingsView: View {
         .sheet(item: $editing) { slot in AddressEditSheet(slot: slot) }
         .sheet(isPresented: $replacingToken) { TokenReplaceSheet() }
         .sheet(isPresented: $addingBin) { BinAddSheet() }
+        .sheet(item: $editingCloset) { ClosetEditSheet(closet: $0.closet) }
         .task(id: store.lastSync) { diagnostics = model.diagnosticsReport() }
         .confirmationDialog("Reset local data?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Delete and reload", role: .destructive) { Task { await model.resetLocalData() } }
