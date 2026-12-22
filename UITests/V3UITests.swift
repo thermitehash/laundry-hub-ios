@@ -360,13 +360,26 @@ final class V3UITests: XCTestCase {
 
     // MARK: Days & suggestions (1.16)
 
+    /// `reveal`, then above the tab bar: XCTest calls a row under the bar hittable, but the bar takes the tap.
+    private func revealAboveBar(_ app: XCUIApplication, _ element: XCUIElement) -> XCUIElement {
+        reveal(app, element)
+        let bar = app.buttons["scan"].frame.minY
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<4 where element.frame.maxY > bar {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -120)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertLessThanOrEqual(element.frame.maxY, bar, "\(element) above the tab bar")
+        return element
+    }
+
     /// Settings → Days & suggestions: a rotation, a longer shift and one changed day, saved and read back. Screenshots 71-73, 75.
     private func daysAndSuggestions(dark: Bool) {
         let mode = dark ? "dark" : "light"
         let app = launch(dark: dark)
         app.tabBars.buttons["Settings"].tap()
         reveal(app, element(app, "weather-entity"))
-        let row = reveal(app, element(app, "schedule-person.alex"))
+        let row = revealAboveBar(app, element(app, "schedule-person.alex"))
         XCTAssertTrue(row.label.contains("Weekly plan · shift 8:00") && row.label.contains("AM for 9 h"), row.label)
         snap(app, "71-days-settings-\(mode)")
         row.tap()
@@ -380,9 +393,9 @@ final class V3UITests: XCTestCase {
         XCTAssertFalse(element(app, "week-mon").exists)
         XCTAssertTrue(save.isEnabled)
         snap(app, "73-days-rotation-\(mode)")
-        let hours = reveal(app, element(app, "shift-hours"))
+        let hours = revealAboveBar(app, element(app, "shift-hours"))
         hours.buttons.element(boundBy: 1).tap()
-        reveal(app, app.buttons["override-add"]).tap()
+        revealAboveBar(app, app.buttons["override-add"]).tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'override-remove-'"))
             .firstMatch.waitForExistence(timeout: 5), "today is listed as changed")
         // The end of the page: its last control scrolls clear of the tab bar and the Scan button.
@@ -405,7 +418,7 @@ final class V3UITests: XCTestCase {
     private func daysFromACalendar(dark: Bool) {
         let app = launch(dark: dark)
         app.tabBars.buttons["Settings"].tap()
-        reveal(app, element(app, "schedule-person.sam")).tap()
+        revealAboveBar(app, element(app, "schedule-person.sam")).tap()
         XCTAssertTrue(element(app, "schedule-source").waitForExistence(timeout: 10))
         element(app, "schedule-source").tap()
         app.buttons["A calendar"].tap()
