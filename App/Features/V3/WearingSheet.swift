@@ -27,6 +27,12 @@ struct WearingSheet: View {
         let shown = mine.filter(matches)
         let hasPick = model.store.wearing(owner) != nil
         List {
+            // In the list, where it can wrap: between Cancel and Clear it was cut off.
+            Text(isMe ? "What are you wearing?" : "What is \(model.firstName(owner)) wearing?")
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
             if mine.isEmpty {
                 Text("No garments yet. Add some to pick from.").foregroundStyle(Hub.muted)
             } else if shown.isEmpty {
@@ -37,7 +43,7 @@ struct WearingSheet: View {
             section("Somewhere else", id: "other", shown.filter { !$0.isOut && $0.garmentState != .putAway })
         }
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search garments")
-        .navigationTitle(isMe ? "What are you wearing?" : "What is \(model.firstName(owner)) wearing?")
+        .navigationTitle("Wearing today")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

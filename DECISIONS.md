@@ -938,3 +938,5 @@ project thread ("Looks good. Build it.") before building.
      not put on the pile since), so the card is right offline and at midnight.
 226. **1.15 (19): No outfit reminder once dressed.** The server skips its morning outfit push for someone who already
      picked; the app's own local notification does the same and plans the next day's instead.
+227. **1.15 (19): The picker's question sits in the list.** "What are you wearing?" was cut off between Cancel and Clear,
+     so the sheet's title is "Wearing today" and the question (with the person's name for someone else) is the first line.

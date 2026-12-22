@@ -47,19 +47,20 @@ struct V0328Tests {
         #expect(h.store.wearing(Self.alex) == nil)
 
         _ = try await h.engine.call(.setWearing(owner: Self.alex, ["w1", "w2"]))
+        // The server's `changed` event may already be syncing, and then syncChanges() returns at once: wait.
         await h.engine.syncChanges()
-        #expect(h.store.wearing(Self.alex)?.garmentIDs == ["w1", "w2"])
+        try await h.until("both are worn") { h.store.wearing(Self.alex)?.garmentIDs == ["w1", "w2"] }
         #expect(h.store.garment("w1")?.isOut == true)
 
         _ = try await h.engine.call(.setWearing(owner: Self.alex, ["w1"]))
         await h.engine.syncChanges()
+        try await h.until("w2 is back where it was") { h.store.garment("w2")?.garmentState == .putAway }
         #expect(h.store.wearing(Self.alex)?.garmentIDs == ["w1"])
-        #expect(h.store.garment("w2")?.garmentState == .putAway, "back where it was")
 
         _ = try await h.engine.call(.setWearing(owner: Self.alex, []))
         await h.engine.syncChanges()
         #expect(h.store.wearing(Self.alex) == nil)
-        #expect(h.store.garment("w1")?.location == Station.closet1)
+        try await h.until("w1 is back in its closet") { h.store.garment("w1")?.location == Station.closet1 }
         await h.stop()
     }
 
@@ -70,7 +71,7 @@ struct V0328Tests {
         _ = try await h.server.handle(.setWearing(owner: Self.alex, ["w1"]), user: panel)
         await h.engine.refreshWearing()
         await h.engine.syncChanges()
-        #expect(h.store.wearing(Self.alex)?.garmentIDs == ["w1"])
+        try await h.until("the panel's pick shows") { h.store.wearing(Self.alex)?.garmentIDs == ["w1"] }
         _ = try await h.server.handle(.setWearing(owner: Self.alex, []), user: panel)
         await h.engine.refreshWearing()
         #expect(h.store.meta.wearing[Self.alex] == nil)
@@ -82,13 +83,14 @@ struct V0328Tests {
         try await h.start()
         _ = try await h.engine.call(.setWearing(owner: Self.alex, ["w1", "w2"]))
         await h.engine.syncChanges()
+        try await h.until("both are worn") { h.store.wearing(Self.alex)?.garmentIDs == ["w1", "w2"] }
         #expect(h.store.wearing(Self.alex, now: .now.addingTimeInterval(24 * 3600)) == nil, "tomorrow it's suggestions again")
         await h.server.externalEdit("w1") { g in
             g.recentTaps.append(RecentTap(time: HADate.string(.now.addingTimeInterval(5)), station: Station.laundry, event: "pile"))
         }
         await h.server.externalEdit("w2") { g in g.state = "in_wash" }
         await h.engine.syncChanges()
-        #expect(h.store.wearing(Self.alex) == nil, "one on the pile since, one in the wash")
+        try await h.until("one on the pile since, one in the wash") { h.store.wearing(Self.alex) == nil }
         await h.stop()
     }
 

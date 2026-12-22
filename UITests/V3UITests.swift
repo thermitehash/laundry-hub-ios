@@ -275,7 +275,7 @@ final class V3UITests: XCTestCase {
     /// v0.3.28: pick what you're wearing, Standby pile first; change it and clear it.
     func testPickWhatYoureWearing() {
         let app = launch(["standby"])
-        revealChip(app, app.buttons["Alex"].firstMatch).tap()
+        revealChip(app, reveal(app, app.buttons["Alex"].firstMatch)).tap()
         reveal(app, app.buttons["wearing-pick"]).tap()
         let cardigan = app.buttons["wearing-pile-g1"]
         XCTAssertTrue(cardigan.waitForExistence(timeout: 10), "what's on the pile is listed")
@@ -321,7 +321,7 @@ final class V3UITests: XCTestCase {
     func testWearingScreenshots() {
         for dark in [false, true] {
             let app = launch(["wearing"], dark: dark)
-            revealChip(app, app.buttons["Alex"].firstMatch).tap()
+            revealChip(app, reveal(app, app.buttons["Alex"].firstMatch)).tap()
             reveal(app, app.buttons["wearing-change"])
             settle(app, element(app, "today-card"))
             snap(app, "69-wearing-today" + (dark ? "-dark" : "-light"))
