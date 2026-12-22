@@ -162,7 +162,7 @@ struct DayScheduleView: View {
 
     private var planSection: some View {
         Section {
-            Picker("Plan", selection: Binding(get: { draft.rotation != nil }, set: useRotation)) {
+            Picker("Plan", selection: Binding(get: { draft.rotation != nil }, set: { useRotation($0) })) {
                 Text("Weekly").tag(false)
                 Text("Rotation").tag(true)
             }
@@ -180,7 +180,8 @@ struct DayScheduleView: View {
                     ))
                 }
                 Stepper("Repeats every \(pattern.count) day\(pattern.count == 1 ? "" : "s")", value: Binding(
-                    get: { pattern.count }, set: resizeRotation
+                    // Closures, not method references: Xcode 26.6's compiler crashes on `set: resizeRotation`.
+                    get: { pattern.count }, set: { resizeRotation($0) }
                 ), in: 1...DaySchedule.maxRotation)
                 .accessibilityIdentifier("rotation-length")
             } else {
