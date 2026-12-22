@@ -154,6 +154,14 @@ public final class LaundryStore {
         }
     }
 
+    /// The closets a garment's page offers: its owner's (Settings → Whose closet).
+    /// Every closet when it has no owner, or its owner has no closet.
+    public func closetChoices(for garment: Garment) -> [Zone] {
+        guard let owner = garment.owner else { return closets }
+        let mine = closets.filter { $0.people.contains(owner) }
+        return mine.isEmpty ? closets : mine
+    }
+
     public func zone(_ id: String) -> Zone? { state.zones[id] }
     public func zoneName(_ id: String) -> String { state.zones[id]?.name ?? "—" }
 
