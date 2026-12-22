@@ -381,7 +381,7 @@ final class LaundryUITests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         let version = reveal(app, element(app, "about-app-version"))
         XCTAssertTrue(version.label.contains("1."), version.label)
-        XCTAssertTrue(element(app, "about-server-version").label.contains("Laundry Hub 0.3.16"), element(app, "about-server-version").label)
+        XCTAssertTrue(element(app, "about-server-version").label.contains("Laundry Hub 0.3.28"), element(app, "about-server-version").label)
         XCTAssertTrue(reveal(app, element(app, "about-privacy")).exists && element(app, "about-support").exists)
         // Leaving the demo goes back to sign-in, and nothing is kept.
         for _ in 0..<12 where !app.buttons["signout"].isHittable { app.swipeDown() }
@@ -670,6 +670,9 @@ final class LaundryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["review-card-c2"].waitForExistence(timeout: 5), "not added")
         reveal(app, app.buttons["purchase-title-c2"]).tap()
         XCTAssertTrue(app.buttons["review-wardrobe-only"].waitForExistence(timeout: 5), "back on the step it was left")
+        // Finish it: the draft outlives -resetData, and the next test on this card would open mid-review.
+        app.buttons["review-wardrobe-only"].tap()
+        XCTAssertTrue(app.buttons["review-next-in-order"].waitForExistence(timeout: 10), "added, one unit left")
     }
 
     /// A member skips "Whose is it?".
@@ -748,12 +751,13 @@ final class LaundryUITests: XCTestCase {
         let hand = revealAbove(app, app.buttons["review-care-hand"])
         XCTAssertTrue(hand.isSelected)
         XCTAssertFalse(app.buttons["review-care-gentle"].isEnabled, "no cycle with hand wash")
-        XCTAssertTrue(app.buttons["review-care-flat"].isSelected)
-        reveal(app, app.buttons["review-care-nobleach"]).tap()
+        // Care opens at its top, so the lazy Dry row is below the screen; Bleach is back above it.
+        XCTAssertTrue(reveal(app, app.buttons["review-care-flat"]).isSelected)
+        revealAbove(app, app.buttons["review-care-nobleach"]).tap()
         XCTAssertTrue(app.buttons["review-care-nobleach"].isSelected)
         XCTAssertFalse(app.buttons["review-care-bleach"].isEnabled, "Do not turns its row off")
         // Wash temperatures carry the word tags print.
-        XCTAssertTrue(app.buttons["review-care-w30"].label.contains("Cold"), app.buttons["review-care-w30"].label)
+        XCTAssertTrue(revealAbove(app, app.buttons["review-care-w30"]).label.contains("Cold"), app.buttons["review-care-w30"].label)
         reveal(app, app.buttons["review-next"]).tap()
         XCTAssertTrue(element(app, "review-summary").waitForExistence(timeout: 5))
         XCTAssertTrue(element(app, "review-summary").label.contains("size M Tall"), element(app, "review-summary").label)

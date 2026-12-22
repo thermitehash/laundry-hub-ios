@@ -95,6 +95,8 @@ public enum Capability {
     public static let standbyManual = "standby_manual"
     /// v0.3.21: an untagged garment's Clean (no closet given) goes to its owner's closet.
     public static let cleanToCloset = "clean_to_closet"
+    /// v0.3.28: pick what a person has on today (`wearing/set`, `data.wearing`).
+    public static let wearingToday = "wearing_today"
 
     /// The release that first lists a capability ("Needs Laundry Hub 0.3.x").
     public static func minimumVersion(_ capability: String) -> String? {
@@ -117,6 +119,7 @@ public enum Capability {
         case manageClosets, manageBins: "0.3.19"
         case closetPeople, standbyManual: "0.3.20"
         case cleanToCloset: "0.3.21"
+        case wearingToday: "0.3.28"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"
@@ -277,6 +280,8 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     public var flow: FlowCounts?
     /// v0.3.18: every choice the purchase review's pickers offer (nil with the wardrobe off or before 0.3.18).
     public var reviewVocabulary: ReviewVocabulary?
+    /// v0.3.28: what each person picked as worn today (people without a pick are left out).
+    public var wearing: [String: WearingToday] = [:]
 
     public init(
         stations: [String] = Station.all, lastUnknown: JSONValue? = nil, missingAfterDays: Int = 14,
@@ -303,7 +308,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         case purchases, persons, role, link, suggestions, stats, tryons, drafts, weather
         case careRules = "care_rules", washer, load, me, unownedGarments = "unowned_garments"
         case cleanCounts = "clean_to_put_away", flow
-        case reviewVocabulary = "review_vocabulary"
+        case reviewVocabulary = "review_vocabulary", wearing
     }
 
     public init(from decoder: any Decoder) throws {
@@ -334,6 +339,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         cleanCounts = c.optional(.cleanCounts)
         flow = c.optional(.flow)
         reviewVocabulary = c.optional(.reviewVocabulary)
+        wearing = Self.lossyMap(c, .wearing)
     }
 
     /// A per-person map where one malformed entry is skipped.

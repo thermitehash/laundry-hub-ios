@@ -110,6 +110,18 @@ struct NotificationPlannerTests {
         #expect(none.isEmpty)
     }
 
+    @Test func dressedPeopleGetTomorrowsOutfitInstead() throws {
+        // 15:00 now; the push is at 20:00 today.
+        let settings = OwnerSettings(schedule: DaySchedule(deliver: "morning", morning: "20:00"))
+        var input = input([garment("g1", "Oxford shirt")], settings: settings)
+        #expect(NotificationPlanner.plan(input).first { $0.kind == .suggestion }?.at == DateComponents(hour: 20, minute: 0))
+        input.dressed = ["person.alex"]
+        let push = try #require(NotificationPlanner.plan(input).first { $0.kind == .suggestion })
+        #expect(push.at == DateComponents(year: 2026, month: 11, day: 30, hour: 20, minute: 0))
+        input.dressed = ["person.sam"]
+        #expect(NotificationPlanner.plan(input).first { $0.kind == .suggestion }?.at?.day == nil)
+    }
+
     @Test func returnsStillOpenAfter14Days() {
         let summary = TryonSummary(items: [
             TryOn(id: "t1", owner: "person.alex", at: "2026-11-10T10:00:00+00:00", store: "Old Navy", name: "Wow Jeans", outcome: "returning"),

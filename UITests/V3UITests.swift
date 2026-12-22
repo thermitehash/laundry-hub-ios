@@ -272,6 +272,66 @@ final class V3UITests: XCTestCase {
         XCTAssertTrue(app.buttons["smart-screenshot"].exists)
     }
 
+    /// v0.3.28: pick what you're wearing, Standby pile first; change it and clear it.
+    func testPickWhatYoureWearing() {
+        let app = launch(["standby"])
+        revealChip(app, reveal(app, app.buttons["Alex"].firstMatch)).tap()
+        reveal(app, app.buttons["wearing-pick"]).tap()
+        let cardigan = app.buttons["wearing-pile-g1"]
+        XCTAssertTrue(cardigan.waitForExistence(timeout: 10), "what's on the pile is listed")
+        let shirt = app.buttons["wearing-closet-g2"]
+        XCTAssertTrue(shirt.exists)
+        XCTAssertLessThan(cardigan.frame.minY, shirt.frame.minY, "Standby pile first")
+        XCTAssertFalse(app.buttons["wearing-save"].isEnabled, "nothing picked yet")
+        XCTAssertFalse(app.buttons["wearing-clear"].exists)
+        cardigan.tap()
+        shirt.tap()
+        XCTAssertEqual(app.buttons["wearing-save"].label, "Wearing these 2")
+        app.buttons["wearing-save"].tap()
+
+        let names = app.staticTexts["wearing-names"]
+        XCTAssertTrue(names.waitForExistence(timeout: 10))
+        XCTAssertEqual(names.label, "Navy cardigan + White oxford shirt")
+        XCTAssertFalse(app.buttons["wear-this"].exists, "the pick replaces the suggestions")
+
+        // Suggestions are still a tap away, and back.
+        reveal(app, app.buttons["wearing-ideas"]).tap()
+        reveal(app, app.buttons["wearing-back"]).tap()
+        XCTAssertTrue(names.waitForExistence(timeout: 5))
+
+        reveal(app, app.buttons["wearing-change"]).tap()
+        XCTAssertTrue(app.buttons["wearing-pile-g2"].waitForExistence(timeout: 10), "the shirt is out now")
+        app.buttons["wearing-pile-g2"].tap()
+        app.buttons["wearing-save"].tap()
+        let one = expectation(for: NSPredicate(format: "label == 'Navy cardigan'"), evaluatedWith: names)
+        wait(for: [one], timeout: 10)
+
+        reveal(app, app.buttons["wearing-change"]).tap()
+        XCTAssertTrue(app.buttons["wearing-clear"].waitForExistence(timeout: 10))
+        app.buttons["wearing-clear"].tap()
+        XCTAssertTrue(app.buttons["wearing-pick"].waitForExistence(timeout: 10), "back to suggestions")
+    }
+
+    func testOlderServerHasNoWearingPick() {
+        let app = launch(["v0321"])
+        reveal(app, app.buttons["suggest-auto"])
+        XCTAssertFalse(app.buttons["wearing-pick"].exists)
+    }
+
+    func testWearingScreenshots() {
+        for dark in [false, true] {
+            let app = launch(["wearing"], dark: dark)
+            revealChip(app, reveal(app, app.buttons["Alex"].firstMatch)).tap()
+            reveal(app, app.buttons["wearing-change"])
+            settle(app, element(app, "today-card"))
+            snap(app, "69-wearing-today" + (dark ? "-dark" : "-light"))
+            app.buttons["wearing-change"].tap()
+            XCTAssertTrue(app.buttons["wearing-pile-g1"].waitForExistence(timeout: 10))
+            snap(app, "70-wearing-pick" + (dark ? "-dark" : "-light"))
+            app.terminate()
+        }
+    }
+
     func testDraftsSwipeQueue() {
         let app = launch(["drafts"])
         app.tabBars.buttons["Add"].tap()

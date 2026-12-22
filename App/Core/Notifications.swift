@@ -84,7 +84,8 @@ final class NotificationsController {
             mode: model.settings.notificationMode, now: now,
             zoneNames: Dictionary(uniqueKeysWithValues: (store.washBins + store.dryTypes).map { ($0.id, $0.name) }),
             dryMethods: Dictionary(uniqueKeysWithValues: store.dryTypes.compactMap { z in z.drySettings.map { (z.id, $0.method) } }),
-            load: store.meta.load
+            load: store.meta.load,
+            dressed: Set(store.feedOwners.filter { store.wearing($0, now: now) != nil })
         ))
     }
 

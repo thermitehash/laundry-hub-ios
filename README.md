@@ -150,6 +150,7 @@ just hides those features.
 | 1.11 (15) | 0.2.3 | 0.3.16; 0.3.18 (review opens each step at its top; Scan button no longer covers choices) |
 | 1.12 (16) | 0.2.3 | 0.3.16; 0.3.19 to add, rename and delete closets and wash bins and to move untagged garments |
 | 1.13 (17) | 0.2.3 | 0.3.16; 0.3.18 for matching a garment's color with the camera on its page; 0.3.20 for Standby pile and Whose closet |
+| 1.15 (19) | 0.2.3 | 0.3.16; 0.3.28 for picking what you're wearing today |
 | 1.14 (18) | 0.2.3 | 0.3.16; 0.3.20 for showing only the owner's closet on a garment's page |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.

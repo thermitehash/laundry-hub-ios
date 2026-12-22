@@ -595,6 +595,30 @@ public struct Suggestion: Codable, Sendable, Hashable {
     }
 }
 
+// MARK: - Wearing today (v0.3.28)
+
+/// `data.wearing[owner]` and `wearing/set`: what a person has on, main pieces first.
+public struct WearingToday: Codable, Sendable, Hashable {
+    /// The most garments one pick takes (`wearing/set`).
+    public static let maxGarments = 20
+
+    public var garmentIDs: [String]
+    public var setAt: String?
+
+    public init(garmentIDs: [String], setAt: String? = nil) {
+        self.garmentIDs = garmentIDs
+        self.setAt = setAt
+    }
+
+    enum CodingKeys: String, CodingKey { case garmentIDs = "garment_ids", setAt = "set_at" }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        garmentIDs = c.lenient(.garmentIDs, [])
+        setAt = c.optional(.setAt)
+    }
+}
+
 // MARK: - Stats (v0.3.1)
 
 public struct WardrobeStats: Codable, Sendable, Hashable {

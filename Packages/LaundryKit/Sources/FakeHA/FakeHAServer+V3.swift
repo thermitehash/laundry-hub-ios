@@ -80,6 +80,8 @@ extension FakeHAServer {
             meta.stats = [:]
             meta.suggestions = [:]
         }
+        meta.wearing = capabilities.contains(Capability.wearingToday)
+            ? Dictionary(uniqueKeysWithValues: owners.compactMap { o in wearingView(o).map { (o, $0) } }) : [:]
         meta.tryons = capabilities.contains(Capability.tryons)
             ? Dictionary(uniqueKeysWithValues: owners.map { ($0, tryonSummary(for: $0)) }) : [:]
         meta.drafts = garments.values.filter { $0.isDraft && canSee($0, user) }.sorted { $0.id < $1.id }.map(view)
@@ -87,6 +89,7 @@ extension FakeHAServer {
             let mine: (String) -> Bool = { $0 == user.owner }
             meta.suggestions = meta.suggestions.filter { mine($0.key) }
             meta.stats = meta.stats.filter { mine($0.key) }
+            meta.wearing = meta.wearing.filter { mine($0.key) }
             meta.tryons = meta.tryons.filter { mine($0.key) }
         }
     }
@@ -95,7 +98,8 @@ extension FakeHAServer {
 
     /// Split by feature: one big switch overflows the cooperative threads' stacks.
     func handleV3(_ command: LaundryCommand, user: User) throws -> JSONValue? {
-        for group in [v3Outings, v3Fit, v3Suggestions, v3Lifecycle, v3Tryons, v3Smart, laundryCare, laundryLoads, v0318Review, v0319Closets] {
+        for group in [v3Outings, v3Fit, v3Suggestions, v3Lifecycle, v3Tryons, v3Smart, laundryCare, laundryLoads, v0318Review, v0319Closets,
+                      v0328Wearing] {
             if let answer = try group(command, user) { return answer }
         }
         return nil
@@ -254,6 +258,7 @@ extension FakeHAServer {
             }
             let response = p["response"]?.stringValue ?? "wear"
             suggestion.outfits[index].response = response
+            if response == "wear" { wearingPicks[owner] = nil }  // v0.3.28
             if response == "skip" {
                 for id in suggestion.outfits[index].garmentIDs {
                     guard var g = garments[id] else { continue }

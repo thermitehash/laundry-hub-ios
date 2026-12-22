@@ -98,6 +98,8 @@ public enum NotificationPlanner {
         public var mode: NotificationMode
         public var now: Date
         public var calendar: Calendar
+        /// v0.3.28: people who already picked what they're wearing today.
+        public var dressed: Set<String>
         /// v0.3.7 / v0.3.8: zone names, each dry type's method, and the load.
         public var zoneNames: [String: String]
         public var dryMethods: [String: String]
@@ -106,7 +108,8 @@ public enum NotificationPlanner {
         public init(garments: [Garment], owners: [String], settings: [String: OwnerSettings],
                     suggestions: [String: Suggestion], tryons: [String: TryonSummary], permissions: Permissions,
                     mode: NotificationMode, now: Date = .now, calendar: Calendar = .current,
-                    zoneNames: [String: String] = [:], dryMethods: [String: String] = [:], load: Load? = nil) {
+                    zoneNames: [String: String] = [:], dryMethods: [String: String] = [:], load: Load? = nil, dressed: Set<String> = []) {
+            self.dressed = dressed
             self.zoneNames = zoneNames
             self.dryMethods = dryMethods
             self.load = load
@@ -242,10 +245,18 @@ public enum NotificationPlanner {
     /// names it and offers Wear this / Skip; otherwise it opens Home, which asks.
     static func suggestion(owner: String, _ suggestion: Suggestion?, garments: [Garment], time: (Int, Int),
                            workLabel: String, input: Input) -> [PlannedNotification] {
-        let fire = nextDate(hour: time.0, minute: time.1, after: input.now, calendar: input.calendar)
+        var fire = nextDate(hour: time.0, minute: time.1, after: input.now, calendar: input.calendar)
+        var components = DateComponents(hour: time.0, minute: time.1)
+        // v0.3.28: already dressed, so today's is skipped and the next one is tomorrow's.
+        if input.dressed.contains(owner), input.calendar.isDate(fire, inSameDayAs: input.now) {
+            fire = nextDate(hour: time.0, minute: time.1, after: fire, calendar: input.calendar)
+            let tomorrow = input.calendar.dateComponents([.year, .month, .day], from: fire)
+            components.year = tomorrow.year
+            components.month = tomorrow.month
+            components.day = tomorrow.day
+        }
         let day = dayString(fire, calendar: input.calendar)
         let byID = Dictionary(garments.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let components = DateComponents(hour: time.0, minute: time.1)
         if let suggestion, suggestion.date == day, suggestion.dayType != "away",
            let first = suggestion.outfits.first(where: { $0.response == nil }) {
             let names = first.garmentIDs.compactMap { byID[$0]?.name }

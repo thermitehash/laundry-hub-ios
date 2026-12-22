@@ -215,8 +215,8 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
-        // The demo shows everything the app can do, v0.3.19 features included.
-        await server.setIntegrationVersion("0.3.21")
+        // The demo shows everything the app can do, v0.3.28 features included.
+        await server.setIntegrationVersion("0.3.28")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities(capabilities)
@@ -224,8 +224,11 @@ public enum DemoData {
         return server
     }
 
-    /// Every capability Laundry Hub 0.3.21 lists with the wardrobe and purchases on.
-    public static let capabilities = capabilities0320 + [Capability.cleanToCloset]
+    /// Every capability Laundry Hub 0.3.28 lists with the wardrobe and purchases on.
+    public static let capabilities = capabilities0321 + [Capability.wearingToday]
+
+    /// What 0.3.21 listed (no "what I'm wearing" pick).
+    public static let capabilities0321 = capabilities0320 + [Capability.cleanToCloset]
 
     /// What 0.3.20 listed.
     public static let capabilities0320 = capabilities0319 + [Capability.closetPeople, Capability.standbyManual]
@@ -388,6 +391,24 @@ public enum DemoData {
                 // A 0.3.9 server: phone-tap Undo re-confirms, everyone is asked before Start load.
                 await server.setIntegrationVersion("0.3.9")
                 await server.setCapabilities(capabilities039)
+            case "wearing":
+                // v0.3.28: Alex has the oxford shirt and the jeans on; the cardigan waits on the pile.
+                await server.externalEdit("g1") { g in
+                    g.state = GarmentState.wearing.rawValue
+                    g.location = nil
+                    g.v3.out = OutInfo(since: iso(now, hoursAgo: 30), pile: true, wearLogged: true)
+                }
+                _ = try? await server.handle(.setWearing(owner: "person.alex", ["g2", "g3"]),
+                                             user: .init(token: "demo", role: .admin, name: "Alex"))
+            case "standby":
+                await server.externalEdit("g1") { g in
+                    g.state = GarmentState.wearing.rawValue
+                    g.location = nil
+                    g.v3.out = OutInfo(since: iso(now, hoursAgo: 30), pile: true, wearLogged: true)
+                }
+            case "v0321":
+                await server.setIntegrationVersion("0.3.21")
+                await server.setCapabilities(capabilities0321)
             case "v0318":
                 await server.setIntegrationVersion("0.3.18")
                 await server.setCapabilities(capabilities0318)

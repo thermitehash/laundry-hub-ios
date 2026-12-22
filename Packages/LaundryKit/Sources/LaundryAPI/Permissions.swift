@@ -35,7 +35,9 @@ public enum Policy: String, Sendable {
              "tryon/update", "tryon/delete", "tryon/add", "tryon/read_label", "import/preview", "import/screenshot",
              "garment/from_photos", "import/save", "garment/drafts",
              // v0.3.7 / v0.3.8: the bulk care screen (own garments only), rules and load plans.
-             "care/bulk_confirm", "care/rules", "load/plan": .read
+             "care/bulk_confirm", "care/rules", "load/plan",
+             // v0.3.28: members pick for themselves.
+             "wearing/set", "outfit_card": .read
         // v0.3.7: confirm or re-suggest care on their own garments.
         case "care/confirm", "care/suggest", "care/undo_learned": .own
         // v0.3.8: anyone may run a load (members see only their own garments in it).
@@ -193,6 +195,8 @@ public struct Permissions: Sendable, Hashable {
     public var hasFit: Bool { has(Capability.fit) }
     /// Suggestions, stats, donate/sell, try-ons and smart add need the wardrobe on too.
     public var hasSuggestions: Bool { wardrobeEnabled && has(Capability.suggestions) }
+    /// v0.3.28: "Pick what I'm wearing" and Wearing today.
+    public var hasWearingToday: Bool { hasSuggestions && has(Capability.wearingToday) }
     public var hasDonateSell: Bool { wardrobeEnabled && has(Capability.donateSell) }
     public var hasTryons: Bool { wardrobeEnabled && has(Capability.tryons) }
     public var hasSmartAdd: Bool { wardrobeEnabled && has(Capability.smartAdd) }
