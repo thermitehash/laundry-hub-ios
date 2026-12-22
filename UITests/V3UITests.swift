@@ -358,6 +358,64 @@ final class V3UITests: XCTestCase {
         XCTAssertTrue(element(app, "feature-smart_add").label.contains("Needs Laundry Hub 0.3.4"))
     }
 
+    // MARK: Days & suggestions (1.16)
+
+    /// Settings → Days & suggestions: a rotation, a longer shift and one changed day, saved and read back. Screenshots 71-73.
+    private func daysAndSuggestions(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        let app = launch(dark: dark)
+        app.tabBars.buttons["Settings"].tap()
+        reveal(app, element(app, "weather-entity"))
+        let row = reveal(app, element(app, "schedule-person.alex"))
+        XCTAssertTrue(row.label.contains("Weekly plan · shift 08:00 for 9 h"), row.label)
+        snap(app, "71-days-settings-\(mode)")
+        row.tap()
+        let save = app.buttons["schedule-save"]
+        XCTAssertTrue(element(app, "week-mon").waitForExistence(timeout: 10))
+        XCTAssertFalse(save.isEnabled, "nothing changed yet")
+        snap(app, "72-days-week-\(mode)")
+
+        app.buttons["Rotation"].tap()
+        XCTAssertTrue(element(app, "rotation-3").waitForExistence(timeout: 5), "uniform, off, off")
+        XCTAssertFalse(element(app, "week-mon").exists)
+        XCTAssertTrue(save.isEnabled)
+        snap(app, "73-days-rotation-\(mode)")
+        let hours = reveal(app, element(app, "shift-hours"))
+        hours.buttons.element(boundBy: 1).tap()
+        reveal(app, app.buttons["override-add"]).tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'override-remove-'"))
+            .firstMatch.waitForExistence(timeout: 5), "today is listed as changed")
+        save.tap()
+        let after = element(app, "schedule-person.alex")
+        XCTAssertTrue(after.waitForExistence(timeout: 10))
+        let saved = NSPredicate(format: "label CONTAINS 'Rotation · shift 08:00 for 10 h'")
+        wait(for: [expectation(for: saved, evaluatedWith: after)], timeout: 10)
+    }
+
+    func testDaysAndSuggestionsLight() { daysAndSuggestions(dark: false) }
+    func testDaysAndSuggestionsDark() { daysAndSuggestions(dark: true) }
+
+    /// Days from a calendar: Home Assistant's calendars are listed by name.
+    func testDaysFromACalendar() {
+        let app = launch()
+        app.tabBars.buttons["Settings"].tap()
+        reveal(app, element(app, "schedule-person.sam")).tap()
+        XCTAssertTrue(element(app, "schedule-source").waitForExistence(timeout: 10))
+        element(app, "schedule-source").tap()
+        app.buttons["A calendar"].tap()
+        XCTAssertTrue(element(app, "schedule-calendar").waitForExistence(timeout: 5))
+        element(app, "schedule-calendar").tap()
+        XCTAssertTrue(app.buttons["Work shifts"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Outdoor temperature"].exists, "calendars only")
+        app.buttons["Work shifts"].tap()
+        XCTAssertTrue(element(app, "schedule-uniform").waitForExistence(timeout: 5))
+        snap(app, "74-days-calendar-light")
+        app.buttons["schedule-save"].tap()
+        let after = element(app, "schedule-person.sam")
+        XCTAssertTrue(after.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label CONTAINS 'From a calendar'"), evaluatedWith: after)], timeout: 10)
+    }
+
     func testStatsAndWearFitSettings() {
         let app = launch()
         app.tabBars.buttons["Settings"].tap()

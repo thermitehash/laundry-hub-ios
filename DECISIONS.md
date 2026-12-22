@@ -940,3 +940,19 @@ project thread ("Looks good. Build it.") before building.
      picked; the app's own local notification does the same and plans the next day's instead.
 227. **1.15 (19): The picker's question sits in the list.** "What are you wearing?" was cut off between Cancel and Clear,
      so the sheet's title is "Wearing today" and the question (with the person's name for someone else) is the first line.
+228. **1.16 (20): Days & suggestions.** Heather: "always keep iPhone app up to date and to match ha app." Settings has the
+     panel's section of the same name: the weather source, and a page per person with where the days come from, the week
+     or rotation, shift start and length, uniform days, single changed days, when the suggestion is sent, morning and
+     evening end. It works with any Laundry Hub that has `suggestions`; no server change. Members see only themselves.
+229. **1.16 (20): Today's outfit moved.** When the suggestion is sent, the weather and the evening end were in Wear & fit;
+     they are now with the rest of the day settings, so nothing is in two places.
+230. **1.16 (20): Fresh settings before editing.** `changes` doesn't carry people's settings, and a copy cached by an older
+     build lacks the rotation, calendar and changed days. The page reads the server's settings when it opens and Save sends
+     only what differs from them, so it needs a connection and can't overwrite a panel edit to another field.
+231. **1.16 (20): Calendars are picked, not typed.** The list is HA's `config/entity_registry/list_for_display`, read only
+     when the days come from a calendar. A chosen calendar that isn't in it (made in YAML without a unique id) stays
+     selected; choosing such a calendar for the first time still needs the panel.
+232. **1.16 (20): Uniform days show for a calendar or usual days only.** The server ignores that switch for a weekly plan or
+     rotation, where Uniform is a day type to pick; the panel always shows it.
+233. **1.16 (20): Weather source is still chosen in Configure**, as in the panel. The app shows it and opens that page
+     (admins). Setting it in the app would need a new server command.

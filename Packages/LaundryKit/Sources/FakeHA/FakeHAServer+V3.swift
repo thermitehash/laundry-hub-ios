@@ -209,11 +209,7 @@ extension FakeHAServer {
                 if let v = reminder["time"]?.stringValue { settings.pileReminder.time = v }
             }
             if let schedule = p["schedule"] {
-                var current = settings.schedule ?? DaySchedule()
-                if let v = schedule["deliver"]?.stringValue { current.deliver = v }
-                if let v = schedule["morning"]?.stringValue { current.morning = v }
-                if let v = schedule["shift_start"]?.stringValue { current.shiftStart = v }
-                settings.schedule = current
+                settings.schedule = try Self.merge(schedule, into: settings.schedule ?? Self.defaultSchedule)
             }
             meta.owners[owner] = settings
             // "Show fit scores" decides whether garments carry `fit`.
@@ -225,6 +221,8 @@ extension FakeHAServer {
                 }
             }
             broadcastChanged()
+            // The server always fills in the defaults (schedule.py DEFAULT_SCHEDULE).
+            if settings.schedule == nil, capabilities.contains(Capability.suggestions) { settings.schedule = Self.defaultSchedule }
             var out = try JSONValue.from(settings)
             if case .object(var dict) = out {
                 dict["owner"] = .string(owner)
@@ -235,6 +233,61 @@ extension FakeHAServer {
         default:
             return nil
         }
+    }
+
+    static let defaultSchedule = DaySchedule(
+        source: "schedule", shiftStart: "07:00",
+        week: ["mon": "work", "tue": "work", "wed": "work", "thu": "work", "fri": "work", "sat": "off", "sun": "off"],
+        shiftHours: 12, evening: "21:00")
+
+    /// websocket.py `_SCHEDULE` and `ws_owner_settings`: bad values are refused, the rest is merged.
+    static func merge(_ schedule: JSONValue, into old: DaySchedule) throws -> DaySchedule {
+        func bad(_ key: String) -> Failure { Failure(code: "invalid_format", message: "Invalid \(key)") }
+        func dayType(_ value: JSONValue, _ key: String) throws -> String {
+            guard let text = value.stringValue, DayType(rawValue: text) != nil else { throw bad(key) }
+            return text
+        }
+        func isDay(_ text: String) -> Bool { text.wholeMatch(of: #/\d{4}-\d{2}-\d{2}/#) != nil }
+        var new = old
+        for (key, value) in schedule.objectValue ?? [:] {
+            switch key {
+            case "source":
+                guard let text = value.stringValue, DaySource(rawValue: text) != nil else { throw bad(key) }
+                new.source = text
+            case "calendar":
+                guard value.isNull || value.stringValue?.wholeMatch(of: #/calendar\.[a-z0-9_]+/#) != nil else { throw bad(key) }
+                new.calendar = value.stringValue
+            case "week":
+                for (day, kind) in value.objectValue ?? [:] {
+                    guard DaySchedule.weekdays.contains(day) else { throw bad(key) }
+                    new.week[day] = try dayType(kind, key)
+                }
+            case "rotation":
+                if value.isNull { new.rotation = nil; continue }
+                guard let anchor = value["anchor"]?.stringValue, isDay(anchor), let pattern = value["pattern"]?.arrayValue,
+                      (1...DaySchedule.maxRotation).contains(pattern.count) else { throw bad(key) }
+                new.rotation = .init(anchor: anchor, pattern: try pattern.map { try dayType($0, key) })
+            case "shift_start", "morning", "evening":
+                guard let text = value.stringValue, text.wholeMatch(of: #/([01]\d|2[0-3]):[0-5]\d/#) != nil else { throw bad(key) }
+                if key == "shift_start" { new.shiftStart = text } else if key == "morning" { new.morning = text } else { new.evening = text }
+            case "shift_hours":
+                guard let hours = value.doubleValue, (1...48).contains(hours) else { throw bad(key) }
+                new.shiftHours = hours
+            case "uniform":
+                guard let on = value.boolValue else { throw bad(key) }
+                new.uniform = on
+            case "deliver":
+                guard let text = value.stringValue, ["off", "morning", "before_shift"].contains(text) else { throw bad(key) }
+                new.deliver = text
+            case "overrides":
+                for (day, kind) in value.objectValue ?? [:] {
+                    guard isDay(day) else { throw bad(key) }
+                    new.overrides[day] = try kind.isNull ? nil : dayType(kind, key)
+                }
+            default: throw bad(key)
+            }
+        }
+        return new
     }
 
     func v3Suggestions(_ command: LaundryCommand, user: User) throws -> JSONValue? {

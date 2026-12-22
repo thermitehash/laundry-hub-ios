@@ -131,6 +131,12 @@ public actor FakeHAServer {
     /// Core's `get_config` (1.8's address finder reads internal_url/external_url).
     public var haConfig: JSONValue = ["location_name": "Home", "version": "2026.11.0",
                                       "internal_url": .null, "external_url": .null]
+    /// Core's `config/entity_registry/list_for_display` (1.16's calendar picker).
+    public var entities: JSONValue = [
+        ["ei": "calendar.work_shifts", "pl": "google", "en": "Work shifts"],
+        ["ei": "calendar.family", "pl": "google", "en": "Family"],
+        ["ei": "sensor.outdoor_temperature", "pl": "demo", "en": "Outdoor temperature"],
+    ]
     public func setHAConfig(_ value: JSONValue) { haConfig = value }
     public func setIntegrationVersion(_ value: String) { integrationVersion = value }
     public func setMinClient(_ value: Int?) { minClient = value }

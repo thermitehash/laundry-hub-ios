@@ -169,3 +169,7 @@ free numbers.
   to the app's 44–47 (the app numbers the details step before care, in step order).
 - **"Done, I set it"** shows on the load card only, as in the panel's home.js; the plan shows the steps without it.
 
+- **Days & suggestions** (1.16) has the panel's fields on a page per person. The phone shows the week or the rotation,
+  not both, and the calendar and uniform-days rows only when they apply. The calendar is a list of Home Assistant's
+  calendars instead of a typed entity id, and the rotation is a picker per day instead of typed words. The weather source
+  is changed in Home Assistant's Configure page from both.

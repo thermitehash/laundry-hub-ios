@@ -60,6 +60,19 @@ extension AppModel {
         }
     }
 
+    /// Settings → Days & suggestions (1.16). Returns what went wrong, for the page to show.
+    func saveSchedule(_ owner: String, _ changes: [String: JSONValue]) async -> String? {
+        switch await smartCall(.ownerSettings(owner: owner, ["schedule": .object(changes)])) {
+        case .failure(let error): return error.message
+        case .success:
+            // Turning the daily suggestion on is the moment to ask for permission.
+            let turnsOn = changes["deliver"]?.stringValue.map { $0 != "off" } == true
+            if settings.notificationMode != .off { notifications.replan(requestPermission: turnsOn) }
+            showToast("Saved")
+            return nil
+        }
+    }
+
     // MARK: Suggestions (v0.3.1)
 
     /// Today's outfit: "Suggest again", Occasion, Athletic. Computes on the server.

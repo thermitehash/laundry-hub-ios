@@ -39,6 +39,11 @@ actor FakeSession {
             emit(["id": .number(Double(id)), "type": "result", "success": true, "result": await server.haConfig])
             return
         }
+        if type == "config/entity_registry/list_for_display" {
+            emit(["id": .number(Double(id)), "type": "result", "success": true,
+                  "result": ["entity_categories": [:], "entities": await server.entities]])
+            return
+        }
         guard type.hasPrefix("laundry_hub/") else {
             emitError(id, code: "unknown_command", message: "Unknown command.")
             return
