@@ -660,9 +660,17 @@ extension ScreenshotTests {
         name.tap()
         name.typeText("Hall closet")
         app.buttons["closet-save"].tap()
-        XCTAssertTrue(row(app, "closet-\(LaundryHubDemo.closet1)").waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["closet-save"].waitForNonExistence(timeout: 10))
+        // Closet 1 can be under the title bar, which takes its taps, or scrolled off above it: pull the list back down.
+        let first = app.descendants(matching: .any)["closet-\(LaundryHubDemo.closet1)"].firstMatch
+        for _ in 0..<6 where !(first.exists && first.frame.minY >= app.navigationBars.firstMatch.frame.maxY) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
         XCTAssertTrue(app.staticTexts["Hall closet"].waitForExistence(timeout: 10))
-        row(app, "closet-\(LaundryHubDemo.closet1)").tap()
+        first.tap()
         app.buttons["closet-delete"].tap()
         XCTAssertTrue(app.buttons["closet-delete-confirm"].waitForExistence(timeout: 5))
         app.buttons["move-to-none"].tap()

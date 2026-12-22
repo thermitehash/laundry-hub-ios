@@ -576,6 +576,13 @@ public actor LaundryClient {
         return HAUser(id: id, name: json["name"]?.stringValue ?? "", isAdmin: json["is_admin"]?.boolValue ?? false)
     }
 
+    /// The calendars this Home Assistant has, for "Days come from: a calendar" (1.16). Read from the entity list
+    /// HA's own frontend loads; only the calendars' ids and names are kept.
+    public func calendars() async throws -> [CalendarChoice] {
+        guard let connection else { throw HAError.notConnected }
+        return CalendarChoice.fromRegistry(try await connection.send("config/entity_registry/list_for_display"))
+    }
+
     public func subscribe() async throws -> AsyncStream<JSONValue> {
         guard let connection else { throw HAError.notConnected }
         return try await connection.subscribe(LaundryCommand.subscribe.type)

@@ -136,6 +136,7 @@ extension View {
             .navigationDestination(for: CareConfirmRoute.self) { _ in CareConfirmView() }
             .navigationDestination(for: ZoneSettingsRoute.self) { ZoneSettingsView(zoneID: $0.zone) }
             .navigationDestination(for: WasherRoute.self) { _ in WasherSettingsView() }
+            .navigationDestination(for: DayScheduleRoute.self) { DayScheduleView(owner: $0.owner) }
     }
 }
 

@@ -95,8 +95,8 @@ struct WardrobeStatsSection: View {
 }
 
 /// Wear & fit per person (v0.3.0): fit questions (opt-in), child mode, "Show fit
-/// scores" (the server decides what it sends), the pile reminder, today's outfit
-/// delivery and this phone's notifications. Weight and measurements stay in
+/// scores" (the server decides what it sends) and the pile reminder. Today's
+/// outfit is in Days & suggestions (`DayScheduleSection`). Weight and measurements stay in
 /// Home Assistant: the app neither shows nor asks for them.
 struct WearFitSettingsSection: View {
     @Environment(AppModel.self) private var model
@@ -105,7 +105,7 @@ struct WearFitSettingsSection: View {
     var body: some View {
         let p = model.permissions
         let owners = model.store.feedOwners
-        if p.hasFit || p.hasWearTracking || p.hasSuggestions, let owner = chosen.flatMap({ owners.contains($0) ? $0 : nil }) ?? owners.first {
+        if p.hasFit || p.hasWearTracking, let owner = chosen.flatMap({ owners.contains($0) ? $0 : nil }) ?? owners.first {
             let s = model.store.ownerSettings(owner)
             Section {
                 if owners.count > 1 {
@@ -128,35 +128,8 @@ struct WearFitSettingsSection: View {
                         update(owner, ["pile_reminder": ["enabled": .bool($0)]])
                     }
                     if s.pileReminder.enabled {
-                        DatePicker("Remind at", selection: timeBinding(s.pileReminder.time) { time in
+                        DatePicker("Remind at", selection: ServerTime.binding(s.pileReminder.time) { time in
                             update(owner, ["pile_reminder": ["time": .string(time)]])
-                        }, displayedComponents: .hourAndMinute)
-                    }
-                }
-                if p.hasSuggestions {
-                    // v0.3.6, display only: the weather entity and when a day off's window ends.
-                    if let weather = model.store.meta.weather {
-                        LabeledContent("Weather", value: weather.name ?? weather.entity
-                                       ?? weather.recommended.map { "None chosen (suggested: \($0.name ?? $0.entity ?? "?"))" } ?? "None chosen")
-                            .accessibilityIdentifier("weather-entity")
-                        if weather.entity != nil {
-                            LabeledContent("Forecasts", value: weather.available ? weather.forecastTypes : "Unavailable")
-                        }
-                    }
-                    if let evening = s.schedule?.evening {
-                        LabeledContent("Evening ends at", value: evening).accessibilityIdentifier("evening-ends")
-                    }
-                    Picker("Today's outfit", selection: Binding(get: { s.schedule?.deliver ?? "off" }, set: { value in
-                        update(owner, ["schedule": ["deliver": .string(value)]])
-                    })) {
-                        Text("Don't send").tag("off")
-                        Text("In the morning").tag("morning")
-                        Text("Before the shift").tag("before_shift")
-                    }
-                    .accessibilityIdentifier("suggest-deliver")
-                    if s.schedule?.deliver == "morning" {
-                        DatePicker("Morning", selection: timeBinding(s.schedule?.morning ?? "07:00") { time in
-                            update(owner, ["schedule": ["morning": .string(time)]])
                         }, displayedComponents: .hourAndMinute)
                     }
                 }
@@ -177,21 +150,10 @@ struct WearFitSettingsSection: View {
     private func update(_ owner: String, _ changes: [String: JSONValue]) {
         // Turning something on that notifies: the moment to ask for permission.
         let turnsOn = changes["fit_enabled"] == .bool(true) || changes["pile_reminder"]?["enabled"] == .bool(true)
-            || (changes["schedule"]?["deliver"]?.stringValue).map { $0 != "off" } == true
         Task {
             await model.updateOwnerSettings(owner, changes)
             if turnsOn, model.settings.notificationMode != .off { model.notifications.replan(requestPermission: true) }
         }
-    }
-
-    private func timeBinding(_ text: String, set: @escaping (String) -> Void) -> Binding<Date> {
-        Binding(get: {
-            let (h, m) = DaySchedule.parseTime(text) ?? (20, 0)
-            return Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: .now) ?? .now
-        }, set: { date in
-            let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-            set(String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0))
-        })
     }
 }
 
@@ -241,5 +203,25 @@ struct ServerFeaturesSection: View {
                 }
             }
         }
+    }
+}
+
+/// The server's local "HH:mm" times as a date picker's value.
+enum ServerTime {
+    /// "08:00" → "8:00 AM", as the time pickers show it.
+    static func text(_ text: String) -> String {
+        guard let (h, m) = DaySchedule.parseTime(text),
+              let date = Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: .now) else { return text }
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
+    static func binding(_ text: String, set: @escaping (String) -> Void) -> Binding<Date> {
+        Binding(get: {
+            let (h, m) = DaySchedule.parseTime(text) ?? (20, 0)
+            return Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: .now) ?? .now
+        }, set: { date in
+            let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+            set(String(format: "%02d:%02d", c.hour ?? 0, c.minute ?? 0))
+        })
     }
 }

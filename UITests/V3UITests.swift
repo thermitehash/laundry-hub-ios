@@ -358,6 +358,86 @@ final class V3UITests: XCTestCase {
         XCTAssertTrue(element(app, "feature-smart_add").label.contains("Needs Laundry Hub 0.3.4"))
     }
 
+    // MARK: Days & suggestions (1.16)
+
+    /// `reveal`, then above the tab bar: XCTest calls a row under the bar hittable, but the bar takes the tap.
+    private func revealAboveBar(_ app: XCUIApplication, _ element: XCUIElement) -> XCUIElement {
+        reveal(app, element)
+        let bar = app.buttons["scan"].frame.minY
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<4 where element.frame.maxY > bar {
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -120)),
+                        withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTAssertLessThanOrEqual(element.frame.maxY, bar, "\(element) above the tab bar")
+        return element
+    }
+
+    /// Settings → Days & suggestions: a rotation, a longer shift and one changed day, saved and read back. Screenshots 71-73, 75.
+    private func daysAndSuggestions(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        let app = launch(dark: dark)
+        app.tabBars.buttons["Settings"].tap()
+        reveal(app, element(app, "weather-entity"))
+        let row = revealAboveBar(app, element(app, "schedule-person.alex"))
+        XCTAssertTrue(row.label.contains("Weekly plan · shift 8:00") && row.label.contains("AM for 9 h"), row.label)
+        snap(app, "71-days-settings-\(mode)")
+        row.tap()
+        let save = app.buttons["schedule-save"]
+        XCTAssertTrue(element(app, "week-mon").waitForExistence(timeout: 10))
+        XCTAssertFalse(save.isEnabled, "nothing changed yet")
+        snap(app, "72-days-week-\(mode)")
+
+        app.buttons["Rotation"].tap()
+        XCTAssertTrue(element(app, "rotation-3").waitForExistence(timeout: 5), "uniform, off, off")
+        XCTAssertFalse(element(app, "week-mon").exists)
+        XCTAssertTrue(save.isEnabled)
+        snap(app, "73-days-rotation-\(mode)")
+        let hours = revealAboveBar(app, element(app, "shift-hours"))
+        hours.buttons.element(boundBy: 1).tap()
+        revealAboveBar(app, app.buttons["override-add"]).tap()
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'override-remove-'"))
+            .firstMatch.waitForExistence(timeout: 5), "today is listed as changed")
+        // The end of the page: its last control scrolls clear of the tab bar and the Scan button.
+        let evening = element(app, "evening-ends")
+        reveal(app, evening)
+        app.swipeUp()
+        XCTAssertLessThanOrEqual(evening.frame.maxY, app.buttons["scan"].frame.minY, "clear of the Scan button")
+        snap(app, "75-days-end-\(mode)")
+        save.tap()
+        let after = element(app, "schedule-person.alex")
+        XCTAssertTrue(after.waitForExistence(timeout: 10))
+        let saved = NSPredicate(format: "label CONTAINS 'Rotation · shift 8:00' AND label CONTAINS 'for 10 h'")
+        wait(for: [expectation(for: saved, evaluatedWith: after)], timeout: 10)
+    }
+
+    func testDaysAndSuggestionsLight() { daysAndSuggestions(dark: false) }
+    func testDaysAndSuggestionsDark() { daysAndSuggestions(dark: true) }
+
+    /// Days from a calendar: Home Assistant's calendars are listed by name.
+    private func daysFromACalendar(dark: Bool) {
+        let app = launch(dark: dark)
+        app.tabBars.buttons["Settings"].tap()
+        revealAboveBar(app, element(app, "schedule-person.sam")).tap()
+        XCTAssertTrue(element(app, "schedule-source").waitForExistence(timeout: 10))
+        element(app, "schedule-source").tap()
+        app.buttons["A calendar"].tap()
+        XCTAssertTrue(element(app, "schedule-calendar").waitForExistence(timeout: 5))
+        element(app, "schedule-calendar").tap()
+        XCTAssertTrue(app.buttons["Work shifts"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Outdoor temperature"].exists, "calendars only")
+        app.buttons["Work shifts"].tap()
+        XCTAssertTrue(element(app, "schedule-uniform").waitForExistence(timeout: 5))
+        snap(app, "74-days-calendar-\(dark ? "dark" : "light")")
+        app.buttons["schedule-save"].tap()
+        let after = element(app, "schedule-person.sam")
+        XCTAssertTrue(after.waitForExistence(timeout: 10))
+        wait(for: [expectation(for: NSPredicate(format: "label CONTAINS 'From a calendar'"), evaluatedWith: after)], timeout: 10)
+    }
+
+    func testDaysFromACalendarLight() { daysFromACalendar(dark: false) }
+    func testDaysFromACalendarDark() { daysFromACalendar(dark: true) }
+
     func testStatsAndWearFitSettings() {
         let app = launch()
         app.tabBars.buttons["Settings"].tap()

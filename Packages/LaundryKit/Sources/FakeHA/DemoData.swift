@@ -117,13 +117,13 @@ public enum DemoData {
                 StationHealth(station: Station.closet2, configured: true, online: false, lastTap: iso(now, hoursAgo: 72)),
             ],
             owners: [
-                "person.sam": OwnerSettings(workLabel: "Work"),
+                "person.sam": OwnerSettings(workLabel: "Work", schedule: FakeHAServer.defaultSchedule),
                 // v0.3: Alex opted in to fit questions and the pile reminder.
                 "person.alex": OwnerSettings(workLabel: "Office", fitEnabled: true,
                                              pileReminder: PileReminder(enabled: true, time: "20:00"),
                                              schedule: DaySchedule(source: "schedule", shiftStart: "08:00", deliver: "morning", morning: "07:00",
                                                                    shiftHours: 9, evening: "21:00")),
-                "person.riley": OwnerSettings(workLabel: "School", child: false),
+                "person.riley": OwnerSettings(workLabel: "School", child: false, schedule: FakeHAServer.defaultSchedule),
             ],
             wardrobe: WardrobeInfo(enabled: true, aiEntity: "ai_task.demo", currency: "USD", photoLimit: 8),
             taxonomy: Taxonomy.standard,

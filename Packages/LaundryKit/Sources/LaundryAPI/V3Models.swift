@@ -1118,9 +1118,33 @@ public struct DaySchedule: Codable, Sendable, Hashable {
     /// v0.3.5: how long a work day keeps you out; v0.3.6: when a day off's "out" window ends.
     public var shiftHours: Double?
     public var evening: String?
+    /// The calendar entity that decides the day (`source` "calendar").
+    public var calendar: String?
+    /// Repeats instead of the week ("24 on, 48 off").
+    public var rotation: Rotation?
+    /// A calendar's (or a usual) work day is a uniform day.
+    public var uniform: Bool
+    /// Single changed days: `2026-12-24` → day type. They beat every source.
+    public var overrides: [String: String]
+
+    public struct Rotation: Codable, Sendable, Hashable {
+        /// The day the pattern starts, `yyyy-MM-dd`.
+        public var anchor: String
+        public var pattern: [String]
+
+        public init(anchor: String, pattern: [String]) {
+            self.anchor = anchor
+            self.pattern = pattern
+        }
+    }
 
     public init(source: String? = nil, shiftStart: String? = nil, deliver: String = "off", morning: String = "07:00",
-                week: [String: String] = [:], shiftHours: Double? = nil, evening: String? = nil) {
+                week: [String: String] = [:], shiftHours: Double? = nil, evening: String? = nil, calendar: String? = nil,
+                rotation: Rotation? = nil, uniform: Bool = false, overrides: [String: String] = [:]) {
+        self.calendar = calendar
+        self.rotation = rotation
+        self.uniform = uniform
+        self.overrides = overrides
         self.shiftHours = shiftHours
         self.evening = evening
         self.source = source
@@ -1132,6 +1156,7 @@ public struct DaySchedule: Codable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case source, shiftStart = "shift_start", deliver, morning, week, shiftHours = "shift_hours", evening
+        case calendar, rotation, uniform, overrides
     }
 
     public init(from decoder: any Decoder) throws {
@@ -1143,6 +1168,10 @@ public struct DaySchedule: Codable, Sendable, Hashable {
         week = c.lenient(.week, [:])
         shiftHours = c.optional(.shiftHours)
         evening = c.optional(.evening)
+        calendar = c.optional(.calendar)
+        rotation = c.optional(.rotation)
+        uniform = c.lenient(.uniform, false)
+        overrides = c.lenient(.overrides, [:])
     }
 
     public static func parseTime(_ text: String?) -> (Int, Int)? {
