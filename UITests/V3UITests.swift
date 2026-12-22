@@ -161,10 +161,13 @@ final class V3UITests: XCTestCase {
         // Home shows the Out tile while something is out.
         reveal(app, app.buttons["tile-Out"])
         openGarment(app, "g2")
-        XCTAssertTrue(element(app, "out-badge").waitForExistence(timeout: 5))
+        let location = element(app, "location")  // 1.14: at the top of the page
+        XCTAssertTrue(location.waitForExistence(timeout: 5))
+        XCTAssertTrue(["Location: Out", "Location: Wearing"].contains(location.label), location.label)
         reveal(app, app.buttons["pile-closet"]).tap()
         XCTAssertTrue(app.staticTexts["Back in the closet"].waitForExistence(timeout: 5))
-        XCTAssertFalse(element(app, "out-badge").waitForExistence(timeout: 2))
+        let back = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Closet'"), object: location)
+        XCTAssertEqual(XCTWaiter().wait(for: [back], timeout: 10), .completed, "back in a closet")
         XCTAssertTrue(element(app, "wear-stats").exists, "wear count, last worn and cost per wear")
     }
 

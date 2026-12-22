@@ -26,13 +26,13 @@ struct GarmentDetailView: View {
         let p = model.permissions
         ScrollView {
             VStack(alignment: .leading, spacing: Hub.Space.s4) {
+                location(g)
                 carousel(g)
                 header(g)
                 // v0.3.7: "Darks · Hang rod — right?" while care is a suggestion.
                 CareCard(garment: g)
                 // components.md "Garment page section order".
                 GarmentQuickActions(garment: g)
-                actions(g)
                 LifecycleSection(garment: g)
                 if model.store.wardrobeEnabled { description(g) }
                 details(g)
@@ -137,17 +137,22 @@ struct GarmentDetailView: View {
         }
     }
 
-    // MARK: Header & actions
+    // MARK: Header
+
+    /// Where it is now, above everything else (and only here).
+    private func location(_ g: Garment) -> some View {
+        let zone = g.garmentState == .inWash ? model.store.zoneName(g.washBin) : g.garmentState == .drying ? model.store.zoneName(g.dryType) : nil
+        return HStack(spacing: 8) {
+            StateChip(g, zoneName: zone).accessibilityIdentifier("location")
+            // The chip already says "Wearing" / "Out", except on a missing garment.
+            if g.missing { OutBadge(garment: g) }
+            if !g.isTagged, model.permissions.hasUntagged { NoTagBadge() }
+        }
+    }
 
     private func header(_ g: Garment) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                Text(g.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
-                if !g.isTagged, model.permissions.hasUntagged { NoTagBadge() }
-                OutBadge(garment: g)
-            }
-            let zone = g.garmentState == .inWash ? model.store.zoneName(g.washBin) : g.garmentState == .drying ? model.store.zoneName(g.dryType) : nil
-            StateChip(g, zoneName: zone)
+            Text(g.name).font(.title2.bold()).accessibilityAddTraits(.isHeader)
             HStack(spacing: 16) {
                 let done = g.v3.careDone
                 if let bin = model.store.zone(g.washBin) {
@@ -160,52 +165,6 @@ struct GarmentDetailView: View {
             }
             .font(.subheadline).foregroundStyle(Hub.muted)
             if !g.notes.isEmpty { Text(g.notes).font(.body) }
-        }
-    }
-
-    @ViewBuilder private func actions(_ g: Garment) -> some View {
-        let p = model.permissions
-        // Untagged garments use To laundry / Clean instead (no station sees them).
-        if p.canMove(g), g.isTagged {
-            HubCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    SectionLabel("Move")
-                    FlowLayout {
-                        ForEach(moveTargets(g), id: \.id) { target in
-                            Button { move(g, target) } label: {
-                                Label(target.title, systemImage: target.symbol).frame(minHeight: Hub.touch)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(target.isCurrent)
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    struct MoveTarget { var id: String; var title: String; var symbol: String; var location: String; var isCurrent: Bool }
-
-    private func moveTargets(_ g: Garment) -> [MoveTarget] {
-        let bin = model.store.zoneName(g.washBin)
-        let dry = model.store.zoneName(g.dryType)
-        // v0.3.19: every closet the server has (added and renamed ones too).
-        let closets = model.store.closets.map { closet in
-            MoveTarget(id: "put_away:\(closet.id)", title: closet.name, symbol: "cabinet", location: closet.id,
-                       isCurrent: g.garmentState == .putAway && g.location == closet.id)
-        }
-        return closets + [
-            MoveTarget(id: "in_wash:\(g.washBin)", title: "Into \(bin)", symbol: "washer", location: LocationKey.inWash.rawValue, isCurrent: g.locationKey == .inWash),
-            MoveTarget(id: "drying:\(g.dryType)", title: dry, symbol: "wind", location: LocationKey.drying.rawValue, isCurrent: g.locationKey == .drying),
-        ]
-    }
-
-    /// Admins: `garment/set_location` (a manual move). Members: a phone-tap action.
-    private func move(_ g: Garment, _ target: MoveTarget) {
-        if model.permissions.canSetLocation(g) {
-            model.perform(.setLocation(g.id, target.location), label: "moving \(g.name)")
-        } else if let uid = g.uids.first {
-            model.engine?.applyTap(uid: uid, action: TapAction(id: target.id))
         }
     }
 

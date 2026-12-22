@@ -912,3 +912,18 @@ project thread ("Looks good. Build it.") before building.
      closet, the button reads "Clean, to <closet>" and sends that closet with `garment/manual_state`, so it works and
      shows at once on Laundry Hub 0.3.20 as well; 0.3.21 does the same server-side (`clean_to_closet`) for the panel.
      Without an owner closet it stays "Clean, not put away".
+220. **1.14 (18): Where it is comes first on the garment page.** Heather: "show current location at top." The status chip
+     and "No tag" sit above the photo, and nowhere else. The separate "Out" badge is gone (the chip says Wearing or
+     Out) except on a missing garment, where the chip says Missing.
+221. **1.14 (18): Only the owner's closet.** Heather: "Only show closets assigned to user assigned to clothing. Unless no
+     user assigned." The page offers the closet assigned to the garment's owner (Settings → Whose closet). With no owner
+     it offers every closet. Decided without asking: an owner with no closet assigned also gets every closet, so the
+     garment can still be moved; and a garment sitting in someone else's closet still shows that closet as its location.
+     Tagged garments follow the same rule.
+222. **1.14 (18): One compact row of tiles.** Heather: "cleaner and take up less room." Wore it, Standby pile and the
+     places it can go are equal tiles in one row (rows of three past four, one per row at accessibility text sizes),
+     at least 56 pt tall. Actions that can't be used now are left out instead of greyed. Several closets become one
+     "Put away" menu. "Clean, to <closet>" is gone because it did the same as the closet's own tile; "Clean, not put
+     away" is in the menu when there's no owner's closet. While a garment is out, Back to closet / To laundry replace
+     the closet and laundry tiles. The tagged garments' Move card is folded into the row, and the "no station sees it"
+     note stays in the Tag section only.

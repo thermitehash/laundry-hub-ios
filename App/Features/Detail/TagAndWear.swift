@@ -14,79 +14,40 @@ struct NoTagBadge: View {
     }
 }
 
-/// Quick actions on the garment screen: Wore it (every garment, 10 s Undo), and
-/// To laundry / Clean for untagged garments (tagged ones follow their taps).
+/// Quick actions on the garment screen, as one compact block of tiles: Wore it
+/// (10 s Undo), Standby pile, and where it can go next. A place it is already in
+/// isn't offered: the location at the top of the page says where it is.
 struct GarmentQuickActions: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     let garment: Garment
 
     var body: some View {
         let p = model.permissions
         let canWear = p.canWear(garment)
-        let manual = !garment.isTagged && p.canManageTags(garment)
         let standby = p.canStandby(garment)  // v0.3.20 (standby_manual)
-        if canWear || manual || standby || !p.hasWearLog || garment.isOut {
-            HubCard {
+        let places = self.places
+        let count = (canWear ? 1 : 0) + (standby ? 1 : 0) + places.count
+        if count > 0 || !p.hasWearLog || garment.isOut {
+            HubCard(padding: Hub.Space.s3) {
                 VStack(alignment: .leading, spacing: 10) {
-                    FlowLayout {
-                        if canWear {
-                            Button { model.wore(garment) } label: {
-                                Label("Wore it", systemImage: "figure.walk").frame(minHeight: Hub.touch)
+                    if count > 0 {
+                        ActionTileGrid(stacked: typeSize.isAccessibilitySize) {
+                            if canWear {
+                                Button { model.wore(garment) } label: { ActionTileLabel("Wore it", symbol: "figure.walk") }
+                                    .buttonStyle(ActionTileStyle(prominent: true))
+                                    .accessibilityIdentifier("wore-it")
                             }
-                            .buttonStyle(.borderedProminent)
-                            .accessibilityIdentifier("wore-it")
-                        }
-                        // v0.3.20: on the standby pile by hand (tagged or not).
-                        if standby {
-                            Button {
-                                model.perform(.standby(garment.id), label: "\(garment.name) on the standby pile")
-                            } label: {
-                                Label("Standby pile", systemImage: Hub.Icon.flowStandby).frame(minHeight: Hub.touch)
-                            }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("standby")
-                        }
-                        // v0.3.19 (manage_closets): put away in a named closet by hand.
-                        if manual, p.hasManageClosets {
-                            // v0.3.20: the owner's closet first.
-                            let closets = model.store.closets
-                            let mine = garment.owner.map { owner in closets.filter { $0.people.contains(owner) } } ?? []
-                            ForEach(mine + closets.filter { c in !mine.contains { $0.id == c.id } }) { closet in
-                                let here = garment.garmentState == .putAway && garment.location == closet.id
+                            // v0.3.20: on the standby pile by hand (tagged or not).
+                            if standby {
                                 Button {
-                                    model.perform(.manualState(garment.id, "put_away", closet: closet.id),
-                                                  label: "moving \(garment.name) to \(closet.name)")
-                                } label: {
-                                    Label(here ? "\(closet.name) ✓" : closet.name, systemImage: "cabinet").frame(minHeight: Hub.touch)
-                                }
-                                .buttonStyle(.bordered)
-                                .disabled(here)
-                                .accessibilityIdentifier("move-\(closet.id)")
+                                    model.perform(.standby(garment.id), label: "\(garment.name) on the standby pile")
+                                } label: { ActionTileLabel("Standby pile", symbol: Hub.Icon.flowStandby) }
+                                    .buttonStyle(ActionTileStyle())
+                                    .accessibilityIdentifier("standby")
                             }
+                            ForEach(places) { place in tile(place) }
                         }
-                        if manual {
-                            Button { model.perform(.manualState(garment.id, "to_laundry"), label: "\(garment.name) to laundry") } label: {
-                                Label("To laundry", systemImage: "basket").frame(minHeight: Hub.touch)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(garment.garmentState == .inWash)
-                            .accessibilityIdentifier("to-laundry")
-                            // v0.3.21 (Heather): Clean puts it in its owner's closet when they have one.
-                            let ownerCloset = garment.owner.flatMap { owner in model.store.closets.first { $0.people.contains(owner) } }
-                            Button {
-                                model.perform(.manualState(garment.id, "put_away", closet: ownerCloset?.id), label: "\(garment.name) clean")
-                            } label: {
-                                Label(ownerCloset.map { "Clean, to \($0.name)" } ?? (p.hasManageClosets ? "Clean, not put away" : "Clean"),
-                                      systemImage: "sparkles").frame(minHeight: Hub.touch)
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(garment.garmentState == .putAway && garment.location == ownerCloset?.id)
-                            .accessibilityIdentifier("mark-clean")
-                        }
-                    }
-                    if manual, p.hasManageClosets {
-                        Text("No tag, so no station sees it. Where you put it is where the app says it is.")
-                            .font(.footnote).foregroundStyle(Hub.muted)
                     }
                     if p.hasWearLog {
                         Text(garment.wearLine(currency: model.store.meta.wardrobe.currency))
@@ -111,7 +72,188 @@ struct GarmentQuickActions: View {
         RetireCard(garment: garment, showOpen: false)
     }
 
+    // MARK: Where it can go
 
+    /// A tile that moves the garment, or a menu of closets when there are several.
+    private struct Place: Identifiable {
+        var id: String
+        var title: String
+        var symbol: String
+        var choices: [Place] = []
+        var move: @MainActor () -> Void = {}
+    }
+
+    @ViewBuilder private func tile(_ place: Place) -> some View {
+        if place.choices.isEmpty {
+            Button(action: place.move) { ActionTileLabel(place.title, symbol: place.symbol) }
+                .buttonStyle(ActionTileStyle())
+                .accessibilityIdentifier(place.id)
+        } else {
+            Menu {
+                ForEach(place.choices) { choice in
+                    Button(choice.title, systemImage: choice.symbol, action: choice.move)
+                        .accessibilityIdentifier(choice.id)
+                }
+            } label: { ActionTileLabel(place.title, symbol: place.symbol) }
+                .buttonStyle(ActionTileStyle())
+                .accessibilityIdentifier(place.id)
+        }
+    }
+
+    private var places: [Place] {
+        let p = model.permissions
+        let g = garment
+        let manual = !g.isTagged && p.canManageTags(g)
+        guard manual || (g.isTagged && p.canMove(g)) else { return [] }
+        // Out: the row below already has Back to closet / To laundry.
+        let outRow = p.canPileAction(g)
+        var out: [Place] = []
+
+        var closets = closetPlaces(manual: manual)
+        if closets.count > 1 {
+            closets = [Place(id: "put-away", title: "Put away", symbol: "cabinet", choices: closets)]
+        } else if outRow {
+            closets = []
+        }
+        out += closets
+
+        if manual {
+            if g.garmentState != .inWash, !outRow {
+                out.append(Place(id: "to-laundry", title: "To laundry", symbol: "basket") {
+                    model.perform(.manualState(g.id, "to_laundry"), label: "\(g.name) to laundry")
+                })
+            }
+        } else {
+            if g.locationKey != .inWash, !outRow {
+                out.append(Place(id: "move-wash", title: "Into \(model.store.zoneName(g.washBin))", symbol: "washer") {
+                    moveTagged("in_wash:\(g.washBin)", LocationKey.inWash.rawValue)
+                })
+            }
+            if g.locationKey != .drying {
+                out.append(Place(id: "move-drying", title: model.store.zoneName(g.dryType), symbol: "wind") {
+                    moveTagged("drying:\(g.dryType)", LocationKey.drying.rawValue)
+                })
+            }
+        }
+        return out
+    }
+
+    /// The owner's closet (every closet without one), minus the one it's in.
+    private func closetPlaces(manual: Bool) -> [Place] {
+        let g = garment
+        let clean = g.garmentState == .putAway && g.location == nil
+        if manual, !model.permissions.hasManageClosets {  // before v0.3.19: no closet by hand
+            return clean ? [] : [cleanPlace("Clean")]
+        }
+        let choices = model.store.closetChoices(for: g)
+        var out = choices.filter { !(g.garmentState == .putAway && g.location == $0.id) }.map { closet in
+            Place(id: "move-\(closet.id)", title: closet.name, symbol: "cabinet") {
+                if manual {
+                    model.perform(.manualState(g.id, "put_away", closet: closet.id), label: "moving \(g.name) to \(closet.name)")
+                } else {
+                    moveTagged("put_away:\(closet.id)", closet.id)
+                }
+            }
+        }
+        // Clean goes to the owner's closet when they have one (Heather, v0.3.21).
+        let owned = g.owner.map { owner in choices.contains { $0.people.contains(owner) } } ?? false
+        if manual, !owned, !clean { out.append(cleanPlace("Clean, not put away")) }
+        return out
+    }
+
+    private func cleanPlace(_ title: String) -> Place {
+        Place(id: "mark-clean", title: title, symbol: "sparkles") {
+            model.perform(.manualState(garment.id, "put_away"), label: "\(garment.name) clean")
+        }
+    }
+
+    /// Admins: `garment/set_location` (a manual move). Members: a phone-tap action.
+    private func moveTagged(_ action: String, _ location: String) {
+        if model.permissions.canSetLocation(garment) {
+            model.perform(.setLocation(garment.id, location), label: "moving \(garment.name)")
+        } else if let uid = garment.uids.first {
+            model.engine?.applyTap(uid: uid, action: TapAction(id: action))
+        }
+    }
+}
+
+// MARK: Action tiles
+
+/// Icon over a short label; up to two lines so closet names fit.
+struct ActionTileLabel: View {
+    let title: String
+    let symbol: String
+
+    init(_ title: String, symbol: String) {
+        self.title = title
+        self.symbol = symbol
+    }
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol).font(.body).frame(minHeight: 20).accessibilityHidden(true)
+            Text(title).font(.caption.weight(.semibold))
+                .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
+        }
+        .padding(.horizontal, 4).padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct ActionTileStyle: ButtonStyle {
+    var prominent = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(prominent ? Hub.onAccent : Hub.accentPressed)
+            .background(prominent ? Hub.accent : Hub.accentTint, in: RoundedRectangle(cornerRadius: 12))
+            .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+/// Equal-width tiles: one row for up to four, else rows of three. One per row
+/// at the accessibility text sizes. A row's tiles share the tallest one's height.
+struct ActionTileGrid: Layout {
+    var spacing: CGFloat = 8
+    var stacked = false
+
+    private func columns(_ count: Int) -> Int { stacked ? 1 : count <= 4 ? max(count, 1) : 3 }
+
+    private func tileWidth(_ width: CGFloat, _ columns: Int) -> CGFloat {
+        max(0, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+    }
+
+    private func rowHeights(_ subviews: Subviews, columns: Int, tile: CGFloat) -> [CGFloat] {
+        stride(from: 0, to: subviews.count, by: columns).map { start in
+            subviews[start..<min(start + columns, subviews.count)]
+                .map { $0.sizeThatFits(ProposedViewSize(width: tile, height: nil)).height }.max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: 320, height: 0)).width
+        let columns = columns(subviews.count)
+        let heights = rowHeights(subviews, columns: columns, tile: tileWidth(width, columns))
+        return CGSize(width: width, height: heights.reduce(0, +) + spacing * CGFloat(max(0, heights.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let columns = columns(subviews.count)
+        let tile = tileWidth(bounds.width, columns)
+        let heights = rowHeights(subviews, columns: columns, tile: tile)
+        var y = bounds.minY
+        for (row, height) in heights.enumerated() {
+            for column in 0..<columns {
+                let index = row * columns + column
+                guard index < subviews.count else { break }
+                subviews[index].place(at: CGPoint(x: bounds.minX + CGFloat(column) * (tile + spacing), y: y),
+                                      proposal: ProposedViewSize(width: tile, height: height))
+            }
+            y += height + spacing
+        }
+    }
 }
 
 /// Tags on the garment screen: list, Attach (next tap at a station or the Scan

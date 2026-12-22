@@ -307,7 +307,8 @@ extension ScreenshotTests {
         snap(app, "19-closet-no-tag-light")
         scarf.tap()
         XCTAssertTrue(app.descendants(matching: .any)["no-tag-badge"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["mark-clean"].exists && app.buttons["to-laundry"].exists)
+        // 1.14: Alex has no closet, so every closet is offered, in one menu.
+        XCTAssertTrue(app.buttons["put-away"].exists && app.buttons["to-laundry"].exists)
         app.buttons["wore-it"].tap()
         XCTAssertTrue(app.buttons["undo"].waitForExistence(timeout: 5), "Wore it offers Undo")
         snap(app, "20-untagged-detail-wore-it-light")
@@ -692,10 +693,11 @@ extension ScreenshotTests {
         let scarf = app.buttons["Silk scarf, Clean, Alex, no tag"]
         XCTAssertTrue(scarf.waitForExistence(timeout: 5))
         scarf.tap()
-        let move = app.buttons["move-\(LaundryHubDemo.closet2)"]
+        app.buttons["put-away"].tap()
+        let move = app.buttons["Closet 2"]
         XCTAssertTrue(move.waitForExistence(timeout: 5))
         move.tap()
-        XCTAssertTrue(waitForLabel(move, containing: "✓"))
+        XCTAssertTrue(waitForLabel(app.descendants(matching: .any)["location"].firstMatch, containing: "Closet 2"))
         snap(app, "61-untagged-move-\(mode)")
     }
 
@@ -735,6 +737,43 @@ extension ScreenshotTests {
         XCTAssertTrue(standby.waitForNonExistence(timeout: 5), "already on the pile")
         snap(app, "64-untagged-standby-\(mode)")
     }
+
+    /// 1.14: where it is at the top of the page, only its owner's closet offered,
+    /// and nothing for the closet it's already in. Screenshots 65-66.
+    private func ownersClosetOnly(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        let app = launch(dark: dark)
+        waitForData(app)
+        app.tabBars.buttons["Settings"].tap()
+        row(app, "closet-\(LaundryHubDemo.closet2)").tap()
+        row(app, "closet-person-person.alex").tap()
+        app.buttons["closet-save"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["closet-people-\(LaundryHubDemo.closet2)"].waitForExistence(timeout: 10))
+
+        app.tabBars.buttons["Closet"].tap()
+        let noTag = app.buttons["chip-no-tag"]
+        for _ in 0..<3 where !noTag.isHittable { app.scrollViews.firstMatch.swipeLeft() }
+        noTag.tap()
+        let scarf = app.buttons["Silk scarf, Clean, Alex, no tag"]
+        XCTAssertTrue(scarf.waitForExistence(timeout: 5))
+        scarf.tap()
+        let mine = app.buttons["move-\(LaundryHubDemo.closet2)"]
+        XCTAssertTrue(mine.waitForExistence(timeout: 5), "Alex's closet")
+        XCTAssertFalse(app.buttons["move-\(LaundryHubDemo.closet1)"].exists, "not someone else's closet")
+        XCTAssertFalse(app.buttons["put-away"].exists)
+        for id in ["wore-it", "to-laundry"] { XCTAssertGreaterThanOrEqual(app.buttons[id].frame.height, 44) }
+        XCTAssertEqual(app.buttons["wore-it"].frame.minY, app.buttons["to-laundry"].frame.minY, accuracy: 1, "one row")
+        snap(app, "65-owner-closet-\(mode)")
+        mine.tap()
+        let location = app.descendants(matching: .any)["location"].firstMatch
+        XCTAssertTrue(waitForLabel(location, containing: "Closet 2"))
+        XCTAssertTrue(mine.waitForNonExistence(timeout: 5), "already there: not offered")
+        XCTAssertLessThan(location.frame.minY, app.buttons["wore-it"].frame.minY)
+        snap(app, "66-in-owner-closet-\(mode)")
+    }
+
+    func testOwnersClosetOnlyLight() { ownersClosetOnly(dark: false) }
+    func testOwnersClosetOnlyDark() { ownersClosetOnly(dark: true) }
 
     func testClosetPeopleAndStandbyLight() { peopleAndStandby(dark: false) }
     func testClosetPeopleAndStandbyDark() { peopleAndStandby(dark: true) }
