@@ -1,5 +1,58 @@
 import SwiftUI
 
+/// Garments nobody owns (settings.js `stats-note`, v0.3.10): give them all to one person,
+/// or open them in the Closet one by one. Its own section, because the stats below need an owner to show.
+struct UnownedGarmentsSection: View {
+    @Environment(AppModel.self) private var model
+    @State private var chosen: String?
+    @State private var confirming = false
+    @State private var assigning = false
+
+    var body: some View {
+        let count = model.store.unownedCount
+        let persons = model.store.meta.persons
+        if model.permissions.isAdmin, count > 0 {
+            Section("Garments without an owner") {
+                Text("\(count) \(count == 1 ? "garment has" : "garments have") no owner yet, so \(count == 1 ? "it isn't" : "they aren't") in anyone's stats.")
+                    .accessibilityIdentifier("unowned-count")
+                if model.permissions.canAssignUnowned, let owner = target(persons) {
+                    Picker("Assign all to", selection: Binding(get: { owner }, set: { chosen = $0 })) {
+                        ForEach(persons) { Text($0.name).tag($0.entityID) }
+                    }
+                    .accessibilityIdentifier("unowned-person")
+                    Button("Assign all") { confirming = true }
+                        .disabled(assigning)
+                        .accessibilityIdentifier("unowned-assign")
+                        .confirmationDialog(question(count, owner), isPresented: $confirming, titleVisibility: .visible) {
+                            Button("Assign all") { assign(owner) }
+                        }
+                }
+                Button("Review one by one") { model.router.reviewUnowned() }
+                    .accessibilityIdentifier("unowned-review")
+            }
+        }
+    }
+
+    /// The person picked, else you, else the first one.
+    private func target(_ persons: [Person]) -> String? {
+        let ids = persons.map(\.entityID)
+        return [chosen, model.store.meta.me, model.permissions.owner].compactMap { $0 }.first { ids.contains($0) } ?? ids.first
+    }
+
+    private func question(_ count: Int, _ owner: String) -> String {
+        let what = count == 1 ? "the garment" : "all \(count) garments"
+        return "Give \(what) without an owner to \(model.store.personName(owner))?"
+    }
+
+    private func assign(_ owner: String) {
+        assigning = true
+        Task {
+            await model.assignAllUnowned(to: owner)
+            assigning = false
+        }
+    }
+}
+
 /// Wardrobe stats in Settings (v0.3.1): worn in the last 90 days, the five
 /// longest unworn, best cost per wear, donated and sold this year.
 struct WardrobeStatsSection: View {
@@ -57,12 +110,6 @@ struct WardrobeStatsSection: View {
                                : "\(sold.count)\(earned > 0 ? " · \(Format.money(earned, model.store.meta.wardrobe.currency) ?? "")" : "")")
             } header: {
                 Text("Wardrobe stats")
-            } footer: {
-                // v0.3.9: stats (and their sensors) are per garment owner.
-                if p.isAdmin, let unowned = model.store.meta.unownedGarments, unowned > 0 {
-                    Text("\(unowned) \(unowned == 1 ? "garment has" : "garments have") no owner yet, so \(unowned == 1 ? "it isn't" : "they aren't") in anyone's stats.")
-                        .accessibilityIdentifier("stats-unowned")
-                }
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("stats-section")

@@ -78,6 +78,14 @@ final class Router {
         tab = .closet
     }
 
+    /// Settings → "Review one by one": the Closet with only the garments that have no owner.
+    func reviewUnowned() {
+        closetSelecting = false
+        showPurchases = false
+        showTryons = false
+        drill(.withoutOwner)
+    }
+
     func openGarment(_ id: String) {
         tab = .closet
         closetPath = NavigationPath()
