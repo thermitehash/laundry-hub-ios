@@ -739,7 +739,7 @@ extension ScreenshotTests {
     }
 
     /// 1.14: where it is at the top of the page, only its owner's closet offered,
-    /// and nothing for the closet it's already in. Screenshots 65-66.
+    /// and nothing for the closet it's already in. Screenshots 67-68.
     private func ownersClosetOnly(dark: Bool) {
         let mode = dark ? "dark" : "light"
         let app = launch(dark: dark)
@@ -763,13 +763,13 @@ extension ScreenshotTests {
         XCTAssertFalse(app.buttons["put-away"].exists)
         for id in ["wore-it", "to-laundry"] { XCTAssertGreaterThanOrEqual(app.buttons[id].frame.height, 44) }
         XCTAssertEqual(app.buttons["wore-it"].frame.minY, app.buttons["to-laundry"].frame.minY, accuracy: 1, "one row")
-        snap(app, "65-owner-closet-\(mode)")
+        snap(app, "67-owner-closet-\(mode)")
         mine.tap()
         let location = app.descendants(matching: .any)["location"].firstMatch
         XCTAssertTrue(waitForLabel(location, containing: "Closet 2"))
         XCTAssertTrue(mine.waitForNonExistence(timeout: 5), "already there: not offered")
         XCTAssertLessThan(location.frame.minY, app.buttons["wore-it"].frame.minY)
-        snap(app, "66-in-owner-closet-\(mode)")
+        snap(app, "68-in-owner-closet-\(mode)")
     }
 
     func testOwnersClosetOnlyLight() { ownersClosetOnly(dark: false) }

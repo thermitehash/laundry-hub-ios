@@ -179,8 +179,10 @@ struct GarmentQuickActions: View {
 
 // MARK: Action tiles
 
-/// Icon over a short label; up to two lines so closet names fit.
+/// Icon over a short label; up to two lines so closet names fit. Laid out from the
+/// top at a fixed icon height, so a row's icons line up when only some labels wrap.
 struct ActionTileLabel: View {
+    @ScaledMetric(relativeTo: .body) private var iconHeight: CGFloat = 22
     let title: String
     let symbol: String
 
@@ -191,12 +193,12 @@ struct ActionTileLabel: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Image(systemName: symbol).font(.body).frame(minHeight: 20).accessibilityHidden(true)
+            Image(systemName: symbol).font(.body).frame(height: iconHeight).accessibilityHidden(true)
             Text(title).font(.caption.weight(.semibold))
                 .lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.85)
         }
         .padding(.horizontal, 4).padding(.vertical, 8)
-        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: .infinity, alignment: .top)
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
