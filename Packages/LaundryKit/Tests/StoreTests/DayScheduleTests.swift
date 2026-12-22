@@ -24,7 +24,7 @@ struct DayScheduleTests {
         let s = try JSONDecoder.laundry.decode(DaySchedule.self, from: Data(Self.json.utf8))
         #expect(s.rotation == .init(anchor: "2026-11-30", pattern: ["uniform", "off", "off"]))
         #expect(s.uniform && s.calendar == nil && s.overrides == ["2026-12-24": "away"])
-        #expect(s.summary == "Rotation · shift 07:00 for 12 h")
+        #expect(s.summary() == "Rotation · shift 07:00 for 12 h")
         #expect(try JSONValue.from(s).decode(DaySchedule.self) == s)
         #expect(s.changes(from: s).isEmpty)
         let old = try JSONDecoder.laundry.decode(DaySchedule.self, from: Data(#"{"deliver": "off"}"#.utf8))

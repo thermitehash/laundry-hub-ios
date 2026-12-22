@@ -84,8 +84,8 @@ public extension DaySchedule {
         return out
     }
 
-    /// One line for Settings: "Weekly plan · 07:00 for 12 h".
-    var summary: String {
+    /// One line for Settings: "Weekly plan · shift 07:00 for 12 h". `time` puts "07:00" in the phone's own style.
+    func summary(time: (String) -> String = { $0 }) -> String {
         let days: String
         switch daySource {
         case .schedule: days = rotation == nil ? "Weekly plan" : "Rotation"
@@ -93,7 +93,7 @@ public extension DaySchedule {
         case .inferred: days = "What they usually wear"
         }
         guard let shiftStart else { return days }
-        return "\(days) · shift \(shiftStart)" + (shiftHours.map { " for \(Self.hoursText($0)) h" } ?? "")
+        return "\(days) · shift \(time(shiftStart))" + (shiftHours.map { " for \(Self.hoursText($0)) h" } ?? "")
     }
 
     /// 12 → "12", 8.5 → "8.5".

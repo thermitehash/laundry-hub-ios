@@ -51,7 +51,7 @@ struct DayScheduleSection: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.store.personName(owner)).foregroundStyle(Hub.ink)
                     if let schedule = model.store.ownerSettings(owner).schedule {
-                        Text(schedule.summary).font(.footnote).foregroundStyle(Hub.muted)
+                        Text(schedule.summary(time: ServerTime.text)).font(.footnote).foregroundStyle(Hub.muted)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

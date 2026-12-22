@@ -208,6 +208,13 @@ struct ServerFeaturesSection: View {
 
 /// The server's local "HH:mm" times as a date picker's value.
 enum ServerTime {
+    /// "08:00" → "8:00 AM", as the time pickers show it.
+    static func text(_ text: String) -> String {
+        guard let (h, m) = DaySchedule.parseTime(text),
+              let date = Calendar.current.date(bySettingHour: h, minute: m, second: 0, of: .now) else { return text }
+        return date.formatted(date: .omitted, time: .shortened)
+    }
+
     static func binding(_ text: String, set: @escaping (String) -> Void) -> Binding<Date> {
         Binding(get: {
             let (h, m) = DaySchedule.parseTime(text) ?? (20, 0)
