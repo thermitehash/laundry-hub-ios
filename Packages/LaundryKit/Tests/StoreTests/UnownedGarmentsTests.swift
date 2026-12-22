@@ -14,6 +14,10 @@ struct UnownedGarmentsTests {
     /// w1 and w2 have no owner, s1 is Sam's; w3 has no owner either but was donated.
     static func server(_ capabilities: [String] = DemoData.capabilities) async -> FakeHAServer {
         let server = await V0328Tests.server(capabilities)
+        // The small server only knows Alex; `assign_unowned` refuses anyone who isn't a person.
+        var meta = await server.meta
+        meta.persons.append(Person(entityID: sam, name: "Sam"))
+        await server.setMeta(meta)
         await server.seed(zones: [], garments: [
             Garment(id: "w3", uids: [], name: "Old coat", owner: nil, washBin: "darks", dryType: "hang", state: "put_away",
                     location: Station.closet1, created: HADate.string(.now)),
