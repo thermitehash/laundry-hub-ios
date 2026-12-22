@@ -14,7 +14,8 @@ extension AppModel {
     /// enough but the capability needs the wardrobe.
     func needsNote(_ capability: String) -> String {
         let version = Capability.minimumVersion(capability) ?? "0.3"
-        let wardrobeOnly = [Capability.suggestions, Capability.donateSell, Capability.tryons, Capability.smartAdd]
+        let wardrobeOnly = [Capability.suggestions, Capability.donateSell, Capability.tryons, Capability.smartAdd,
+                            Capability.wearingToday]
         if wardrobeOnly.contains(capability), let current = store.apiInfo?.integrationVersion,
            Compatibility.version(current, atLeast: version), !store.wardrobeEnabled {
             return "Needs the wardrobe turned on in Laundry Hub"
@@ -75,7 +76,29 @@ extension AppModel {
             suggestion.outfits[index].response = response
             store.setSuggestion(suggestion, for: owner)
         }
+        if response == "wear", let owner { store.setWearing(nil, for: owner) }  // the newest choice shows
         showToast(response == "skip" ? "Skipped" : "Enjoy!")
+    }
+
+    // MARK: Wearing today (v0.3.28)
+
+    /// "Pick what Sam is wearing", as the panel says it.
+    func firstName(_ owner: String) -> String {
+        let name = store.personName(owner)
+        return name.split(separator: " ").first.map(String.init) ?? name
+    }
+
+    /// What `owner` has on, until midnight; an empty list goes back to suggestions. Sent
+    /// directly, never queued: sent a day late it would become the wrong day's pick.
+    /// Returns what went wrong, for the sheet to show.
+    func setWearing(owner: String, garments: [String]) async -> String? {
+        switch await smartCall(.setWearing(owner: owner, garments)) {
+        case .failure(let error): return error.message
+        case .success:
+            await engine?.syncChanges()  // the garments that went out
+            showToast(garments.isEmpty ? "Back to suggestions" : "The outfit card shows what's on")
+            return nil
+        }
     }
 
     // MARK: Keep, store, donate, sell (v0.3.1)

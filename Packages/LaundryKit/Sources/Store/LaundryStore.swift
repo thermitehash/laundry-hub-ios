@@ -338,6 +338,21 @@ public final class LaundryStore {
         updateFeeds { $0.suggestions[owner] = suggestion }
     }
 
+    public func setWearing(_ wearing: WearingToday?, for owner: String) { updateFeeds { $0.wearing[owner] = wearing } }
+
+    /// v0.3.28: what this person has on, or nil (show suggestions). The server decides; the same
+    /// rules run here so the card stays right offline: it ends at midnight, and a garment that
+    /// went to a bin, a closet or the pile since the pick is no longer worn.
+    public func wearing(_ owner: String, now: Date = .now, calendar: Calendar = .current) -> WearingToday? {
+        guard permissions.hasWearingToday, var pick = meta.wearing[owner],
+              let since = HADate.parse(pick.setAt), calendar.isDate(since, inSameDayAs: now) else { return nil }
+        pick.garmentIDs = pick.garmentIDs.filter { id in
+            guard let g = garment(id), g.owner == owner, g.isActive, g.isOut else { return false }
+            return !g.recentTaps.contains { $0.event == "pile" && (HADate.parse($0.time) ?? .distantPast) > since }
+        }
+        return pick.garmentIDs.isEmpty ? nil : pick
+    }
+
     public func setStats(_ stats: WardrobeStats, for owner: String) { updateFeeds { $0.stats[owner] = stats } }
     public func setTryons(_ summary: TryonSummary, for owner: String) { updateFeeds { $0.tryons[owner] = summary } }
     public func setDrafts(_ drafts: [Garment]) { updateFeeds { $0.drafts = drafts } }

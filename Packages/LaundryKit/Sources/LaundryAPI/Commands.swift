@@ -33,6 +33,8 @@ public struct LaundryCommand: Codable, Sendable, Hashable {
         "garment/list",
         // v0.3.16
         "purchases/review_values",
+        // v0.3.23
+        "outfit_card",
     ]
 
     /// Writes sent without `if_rev`: their effect doesn't depend on the record's other fields.

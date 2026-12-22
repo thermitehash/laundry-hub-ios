@@ -1,4 +1,18 @@
+import LaundryAPI
 import SwiftUI
+
+extension Garment {
+    /// Where it is, in a few words ("Closet 1", "Wearing", "Missing").
+    var whereText: String {
+        if missing { return "Missing" }
+        if let out = outLabel { return out }  // v0.3.0: "Wearing" / "Out"
+        if !isActive, let life = Lifecycle(rawValue: lifecycle) { return life.label }
+        if garmentState == .putAway, Station.isCloset(location) { return placeLabel }  // v0.3.19
+        if locationKey == .clean { return "Clean" }  // untagged, put away
+        if locationKey == .toPutAway { return LocationKey.toPutAway.label }  // v0.3.8: after a load
+        return garmentState == .putAway ? Station.label(location) : locationKey.label
+    }
+}
 
 /// A grid card: photo, where it is, name, owner and bin.
 struct GarmentCard: View {
@@ -7,16 +21,6 @@ struct GarmentCard: View {
     var selecting = false
     var selected = false
 
-    var whereText: String {
-        if garment.missing { return "Missing" }
-        if let out = garment.outLabel { return out }  // v0.3.0: "Wearing" / "Out"
-        if !garment.isActive, let life = Lifecycle(rawValue: garment.lifecycle) { return life.label }
-        if garment.garmentState == .putAway, Station.isCloset(garment.location) { return garment.placeLabel }  // v0.3.19
-        if garment.locationKey == .clean { return "Clean" }  // untagged, put away
-        if garment.locationKey == .toPutAway { return LocationKey.toPutAway.label }  // v0.3.8: after a load
-        return garment.garmentState == .putAway ? Station.label(garment.location) : garment.locationKey.label
-    }
-
     var body: some View {
         let bin = model.store.zone(garment.washBin)
         VStack(alignment: .leading, spacing: 0) {
@@ -24,7 +28,7 @@ struct GarmentCard: View {
                 .frame(maxWidth: .infinity)
                 .aspectRatio(1, contentMode: .fit)
                 .overlay(alignment: .bottomLeading) {
-                    Text(whereText)
+                    Text(garment.whereText)
                         .font(.caption.weight(.semibold))
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .foregroundStyle(garment.missing ? Hub.warn : Hub.ink)
@@ -69,7 +73,7 @@ struct GarmentCard: View {
         .clipShape(RoundedRectangle(cornerRadius: Hub.radiusCard))
         .overlay(RoundedRectangle(cornerRadius: Hub.radiusCard).strokeBorder(selected ? Hub.accent : Hub.border, lineWidth: selected ? 2 : 1))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(garment.name), \(whereText)\(garment.owner != nil ? ", \(model.store.personName(garment.owner))" : "")\(garment.isTagged || !model.permissions.hasUntagged ? "" : ", no tag")\(garment.v3.careToConfirm && model.permissions.hasCareSuggest ? ", confirm care" : "")")
+        .accessibilityLabel("\(garment.name), \(garment.whereText)\(garment.owner != nil ? ", \(model.store.personName(garment.owner))" : "")\(garment.isTagged || !model.permissions.hasUntagged ? "" : ", no tag")\(garment.v3.careToConfirm && model.permissions.hasCareSuggest ? ", confirm care" : "")")
         .accessibilityAddTraits(selecting && selected ? [.isSelected, .isButton] : .isButton)
     }
 }

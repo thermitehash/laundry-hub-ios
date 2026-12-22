@@ -45,6 +45,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.7 (10) | — | Server v0.3.16: review one purchase at a time (each card's own Review button, or tap its photo or title): Whose is it? → details → care → Tag it now / Wardrobe only, prefilled from the order email and tagged "from email" / "suggested"; ×N cards and multi-item orders one item at a time. Archived, not uploaded on its own: folded into 1.8 (11). |
 | 1.8 (11) | 2026-12-01 | App-only: when the account has only a Home or only a Remote address, the app adds the missing one from Home Assistant's `get_config` (Bonjour on home Wi-Fi as the fallback), only after Bonjour shows the same instance `uuid`; Settings marks it "Found automatically" with Remove. Includes 1.7 (10)'s per-card purchase review. Uploaded with plain `make testflight` export settings (public group allowed). |
 | 1.9 (12) | 2026-12-04 | App-only. Settings → Home Assistant: add, edit or clear Home and Remote after sign-in (each checked by connecting first: same Home Assistant or nothing changes), Access token → Replace for long-lived tokens, "Use as Home?" when a matching Home Assistant is seen on home Wi-Fi. The Remote address and the token are masked everywhere. Home and Remote pointing at two different Home Assistants is detected on every connect: the wrong one is never synced through and Settings says so. Uploaded with plain `make testflight` export settings (public group allowed). |
+| 1.15 (19) | — | Today's outfit: pick what you're wearing, change it or clear it, Standby pile listed first; the card shows it until midnight (Laundry Hub 0.3.28). |
 | 1.14 (18) | — | Garment page: where it is now at the very top; one compact row of tiles instead of large buttons; only the closet assigned to the garment's owner (every closet when it has no owner, or its owner has no closet); the closet it's already in and other actions that can't be used aren't shown. |
 | 1.13 (17) | — | Garment page: Color → Match with camera or From a photo names the color and adds it (Laundry Hub 0.3.18 or later). Laundry Hub 0.3.20: Standby pile button on any garment (untagged too); Settings → Closets → Whose closet sets people's default closet; an untagged garment's Clean puts it in its owner's closet. |
 | 1.12 (16) | 2026-12-20 | Laundry Hub 0.3.19: Settings → Closets to add, rename and delete closets, and wash bins added, renamed, recolored and deleted; deleting moves what's inside first, to where you pick, and asks once more. Untagged garments get a Move row (any closet, To laundry, Clean, not put away). Home, the Closet filters, Add and the default tap action list every closet. Older Laundry Hub keeps the two closets. Signing out clears saved purchase-review choices (#30). Uploaded with plain `make testflight` export settings (public group allowed). |
@@ -62,6 +63,15 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - Or with the phone plugged in: Xcode → Window → Devices and Simulators → the phone → View Device Logs.
 - TestFlight crashes also appear in Xcode → Window → Organizer → Crashes (that's where the 1.0 wake crash came from).
 - In the app: Settings → Sync → Share diagnostics sends the app's own log (connection and sync events, no tokens).
+
+**Release notes, 1.15 (19)** (What to Test for this build):
+
+> Tell the app what you have on. On Home, under Today's outfit, tap Pick what I'm wearing and choose: what's on the
+> Standby pile comes first, then the closet. The card, the panel and any outfit display show it until midnight. Change
+> it, clear it, or look at suggestions any time. Needs Laundry Hub 0.3.28.
+
+To check on a phone: a pick made in the app shows on the bathroom display and in the panel, and a pick made in the panel
+shows in the app within a few seconds.
 
 **Release notes, 1.14 (18)** (What to Test for this build):
 

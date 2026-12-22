@@ -40,6 +40,7 @@ extension SyncEngine {
     /// Reads every feed this server and user have. `force` skips the 15 s throttle.
     public func refreshFeeds(force: Bool = false) async {
         guard isConnected, compatibility.isCompatible else { return }
+        await refreshWearing()  // one small read, never throttled: a pick made elsewhere shows right away
         if !force, let last = lastFeedsAt, Date().timeIntervalSince(last) < 15 { return }
         lastFeedsAt = Date()
         let p = store.permissions
@@ -65,6 +66,24 @@ extension SyncEngine {
         if p.canSmartAdd { await refreshDrafts() }
         if p.hasCareSuggest, let result = try? await call(.careRules) {
             applyFeedResult(result, of: .careRules)
+        }
+    }
+
+    /// v0.3.28: `changes` doesn't carry the picks, so they're read from the outfit card's data
+    /// (up to six people a call). A pick made here while the read was running wins.
+    func refreshWearing() async {
+        guard store.permissions.hasWearingToday else { return }
+        let owners = store.feedOwners
+        for start in stride(from: 0, to: owners.count, by: 6) {
+            let people = Array(owners[start..<min(start + 6, owners.count)])
+            let before = store.meta.wearing
+            guard let result = try? await call(.outfitCard(people: people)), store.meta.wearing == before else { continue }
+            var wearing = before
+            for person in result["people"]?.arrayValue ?? [] where person["allowed"]?.boolValue == true {
+                guard let owner = person["owner"]?.stringValue else { continue }
+                wearing[owner] = try? person["wearing"]?.decode(WearingToday.self)
+            }
+            store.updateFeeds { $0.wearing = wearing }
         }
     }
 
@@ -128,7 +147,13 @@ extension SyncEngine {
             if let suggestion = try? result.decode(Suggestion.self), let who = suggestion.owner ?? owner {
                 store.setSuggestion(suggestion, for: who)
             }
+        case "wearing/set":
+            if let who = result["owner"]?.stringValue ?? owner {
+                store.setWearing(try? result["wearing"]?.decode(WearingToday.self), for: who)
+            }
         case "suggest/respond":
+            // v0.3.28: choosing a suggestion replaces the pick.
+            if command.params["response"]?.stringValue == "wear", let owner { store.setWearing(nil, for: owner) }
             if let outfit = try? result["outfit"]?.decode(Outfit.self), let owner,
                var suggestion = store.meta.suggestions[owner],
                let index = suggestion.outfits.firstIndex(where: { $0.id == outfit.id }) {

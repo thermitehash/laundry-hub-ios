@@ -60,6 +60,16 @@ public extension LaundryCommand {
         return .init("suggest/respond", params)
     }
 
+    /// v0.3.28 (`wearing_today`): replaces the person's pick for today; empty goes back to suggestions.
+    static func setWearing(owner: String, _ garments: [String]) -> LaundryCommand {
+        .init("wearing/set", ["owner": .string(owner), "garment_ids": .array(garments.map(JSONValue.string))])
+    }
+
+    /// v0.3.23: the dashboard card's data. Read here for `wearing`, which `changes` doesn't carry.
+    static func outfitCard(people: [String]) -> LaundryCommand {
+        .init("outfit_card", ["people": .array(people.map(JSONValue.string))])
+    }
+
     static func stats(owner: String?) -> LaundryCommand {
         .init("stats/get", owner.map { ["owner": .string($0)] } ?? [:])
     }

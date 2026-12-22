@@ -927,3 +927,14 @@ project thread ("Looks good. Build it.") before building.
      away" is in the menu when there's no owner's closet. While a garment is out, Back to closet / To laundry replace
      the closet and laundry tiles. The tagged garments' Move card is folded into the row, and the "no station sees it"
      note stays in the Tag section only.
+223. **1.15 (19): What you're wearing.** Heather: "always keep iPhone app up to date and to match ha app." The Today's
+     outfit card shows a person's pick instead of suggestions until midnight, as the panel does (Laundry Hub 0.3.28,
+     `wearing_today`): Pick what I'm wearing, Change, Clear, Show suggestions. The Standby pile is listed first, then
+     the closet, then everything else. Older servers show the card as before.
+224. **1.15 (19): A pick needs a connection.** Other quick actions queue offline; this one doesn't, because sent a day
+     late it would become the wrong day's outfit. The sheet says so and keeps the selection.
+225. **1.15 (19): Picks from elsewhere.** `changes` doesn't carry `data.wearing`, so after a change the app reads
+     `outfit_card` (one small call per six people). The app also applies the server's rules itself (same day, still out,
+     not put on the pile since), so the card is right offline and at midnight.
+226. **1.15 (19): No outfit reminder once dressed.** The server skips its morning outfit push for someone who already
+     picked; the app's own local notification does the same and plans the next day's instead.

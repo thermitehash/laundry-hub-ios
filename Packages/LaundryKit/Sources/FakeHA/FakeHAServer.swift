@@ -77,6 +77,8 @@ public actor FakeHAServer {
     public internal(set) var wears: [String: [(id: String, at: String, source: String)]] = [:]
     // v0.3 state (FakeHAServer+V3.swift)
     var tryonRecords: [String: TryOn] = [:]
+    /// v0.3.28: what each person picked to wear today.
+    var wearingPicks: [String: WearingPick] = [:]
     var importBlocked = false
     var smartPreviews: [String: SmartPreview] = [:]
     var idCounterV3 = 0

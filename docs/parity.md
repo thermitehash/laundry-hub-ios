@@ -78,6 +78,8 @@ suffix.
 | `37-load` | The load on Home | v0.3.8, app only |
 | `38-washer-settings` | Settings → Washer (linked washer first, mode chips, options) | v0.3.13, app only |
 | `39-find-washer` | Find washer: best match, "Other devices (N)" | v0.3.13, app only |
+| `69-wearing-today` | Today's outfit with a pick | v0.3.28; panel 66-wearing-home |
+| `70-wearing-pick` | What are you wearing? | v0.3.28; panel 65 |
 
 27–33 come from `UITests/V3UITests.swift` and 34–38 from `UITests/LaundryUITests.swift`, in
 light and dark, on the demo household with `-demoV3` scenarios. The panel has no shots of its
@@ -86,6 +88,8 @@ free numbers.
 
 ## Intentional differences
 
+- **What you're wearing** (0.3.28) has the panel's words and order. Clear sits in the sheet's top bar instead of next to
+  Wearing this, and the pick isn't saved offline (DECISIONS #224).
 - **On-device NFC.** Scan reads a tag with the phone and answers at once with
   the moves and the v0.3 wear actions. The panel's Scan waits 2 minutes for a
   station tap instead. So `29-scan` shows the phone-tap answer, not a countdown.
