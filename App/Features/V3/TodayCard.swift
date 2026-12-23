@@ -81,7 +81,7 @@ struct TodayCard: View {
             if let window = answer.windowText {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(window).font(.footnote.weight(.semibold))
-                    if let details = answer.weather?.details, !details.isEmpty {
+                    if let details = answer.weather?.details(in: model.store.weatherUnits), !details.isEmpty {
                         Text(details).font(.footnote)
                     }
                 }
@@ -161,7 +161,7 @@ struct TodayCard: View {
     }
 
     private func headline(_ answer: Suggestion) -> String {
-        var text = answer.headline
+        var text = answer.headline(in: model.store.weatherUnits)
         if let anchor = answer.anchor, let g = model.store.garment(anchor) { text += " · with \(g.name)" }
         return text
     }

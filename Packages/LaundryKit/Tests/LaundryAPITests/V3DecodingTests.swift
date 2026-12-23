@@ -63,7 +63,7 @@ struct V3DecodingTests {
          "outfits": [{"id": "3f2a", "garment_ids": ["01J1", "01J2"], "source": "ai", "wildcard": false, "note": "Warm and dry",
                       "score": 1.42, "styled": true}], "generated_at": "2026-11-30T05:00:00+00:00"}
         """)
-        #expect(s.headline == "Uniform day · 4°C, rain")
+        #expect(s.headline(in: .metric) == "Uniform day · 4°C, rain" && s.headline(in: .us) == "Uniform day · 39°F, rain")
         #expect(s.outfits.first?.styled == true)
         let stats = try decode(WardrobeStats.self, """
         {"garments": 20, "worn_90d": 12, "unworn_90d": 8, "worn_90d_pct": 60, "unworn_ids": ["a"], "most_worn": [], "best_cost_per_wear": ["b"]}
@@ -158,7 +158,8 @@ struct V3DecodingTests {
          "outfits": [], "window_label": "Shift 07:00–19:00 shift length", "refreshed_because": "forecast"}
         """)
         #expect(s.windowText == "Forecast: Shift 07:00–19:00 shift length")
-        #expect(s.weather?.details == "High 11° · low 4° · 60% rain · wind 30 km/h · bring a layer")
+        #expect(s.weather?.details(in: .metric) == "High 11° · low 4° · 60% rain · wind 30 km/h · bring a layer")
+        #expect(s.weather?.details(in: .us) == "High 52° · low 38° · 60% rain · wind 19 mph · bring a layer")
         #expect(s.weather?.window?.count == 2 && s.refreshedBecause == "forecast")
         let schedule = try decode(DaySchedule.self, #"{"deliver": "morning", "shift_hours": 12, "evening": "21:00"}"#)
         #expect(schedule.shiftHours == 12 && schedule.evening == "21:00")

@@ -982,3 +982,11 @@ project thread ("Looks good. Build it.") before building.
      drop their accessibility identifiers, so the screenshot test looks for `status-stored` or the label "Stored".
 247. **1.18 (22): The pickers sheet keeps a band under Scan**, as the purchase review does (1.11 (15)), so the Scan button
      never covers a chip such as White or Do not.
+248. **1.19 (23): Weather in Home Assistant's units.** Heather: "Laundry hub should use same weather units as linked home
+     assistant server. Including on iOS app." Today's outfit shows °F and mph, or °C and km/h, as Laundry Hub's
+     `data.units` says (0.3.30, `weather_units`), not the iPhone's own region setting. Older servers don't say, so they
+     keep °C and km/h.
+249. **1.19 (23): Only what's shown changes.** The server still sends °C and km/h, and "wind" still appears from 25 km/h, so
+     the same day reads the same in either unit. Care symbols keep the °C printed on labels.
+250. **1.19 (23): Units come with the full read**, and are kept for offline use. A server updated to 0.3.30 while the app
+     has an older cache triggers one; a unit change in Home Assistant shows on the next (at most every 3 hours, or at launch).

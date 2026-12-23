@@ -338,6 +338,11 @@ public final class LaundryStore {
         updateFeeds { $0.suggestions[owner] = suggestion }
     }
 
+    /// v0.3.30: how to show weather. °C and km/h for a server that doesn't say, as before.
+    public var weatherUnits: WeatherUnits {
+        permissions.has(Capability.weatherUnits) ? meta.units ?? .metric : .metric
+    }
+
     public func setWearing(_ wearing: WearingToday?, for owner: String) { updateFeeds { $0.wearing[owner] = wearing } }
 
     /// v0.3.28: what this person has on, or nil (show suggestions). The server decides; the same

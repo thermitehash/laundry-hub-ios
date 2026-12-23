@@ -97,6 +97,8 @@ public enum Capability {
     public static let cleanToCloset = "clean_to_closet"
     /// v0.3.29: the review's pickers on a garment's page (`garment/structured`, garment `structured`).
     public static let garmentStructured = "garment_structured"
+    /// v0.3.30: `data.units`, the units Home Assistant shows weather in.
+    public static let weatherUnits = "weather_units"
     /// v0.3.28: pick what a person has on today (`wearing/set`, `data.wearing`).
     public static let wearingToday = "wearing_today"
 
@@ -123,6 +125,7 @@ public enum Capability {
         case cleanToCloset: "0.3.21"
         case wearingToday: "0.3.28"
         case garmentStructured: "0.3.29"
+        case weatherUnits: "0.3.30"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"
@@ -267,6 +270,8 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
     public var drafts: [Garment] = []
     /// v0.3.6: the weather entity suggestions use, and its forecast types.
     public var weather: WeatherSource?
+    /// v0.3.30 (`weather_units`): the units Home Assistant shows weather in.
+    public var units: WeatherUnits?
     /// v0.3.7: learned care rules (household-wide).
     public var careRules: [CareRule] = []
     /// v0.3.8: the washer link (members: mode, combo, status, profile name) and the load.
@@ -311,7 +316,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         case purchases, persons, role, link, suggestions, stats, tryons, drafts, weather
         case careRules = "care_rules", washer, load, me, unownedGarments = "unowned_garments"
         case cleanCounts = "clean_to_put_away", flow
-        case reviewVocabulary = "review_vocabulary", wearing
+        case reviewVocabulary = "review_vocabulary", wearing, units
     }
 
     public init(from decoder: any Decoder) throws {
@@ -334,6 +339,7 @@ public struct SnapshotMeta: Codable, Sendable, Hashable {
         tryons = Self.lossyMap(c, .tryons)
         drafts = c.lossy(.drafts)
         weather = c.optional(.weather)
+        units = c.optional(.units)
         careRules = c.lossy(.careRules)
         washer = c.optional(.washer)
         load = c.optional(.load)
