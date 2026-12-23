@@ -256,6 +256,17 @@ public enum LocalMutation {
                 state.garments[id] = g
             }
 
+        // v0.3.29: the review's pickers on a garment. The pickers reopen with what was saved;
+        // the description and size follow when Home Assistant answers.
+        case "garment/structured":
+            guard let id, var g = state.garments[id], let review = p["review"],
+                  let values = try? review.decode(StructuredValues.self) else { return }
+            g.v3.structured = values
+            var details = g.v3.labelDetails ?? GarmentLabelDetails()
+            details.careSymbols = values.careSymbols
+            g.v3.labelDetails = details
+            state.garments[id] = g
+
         // v0.3.20: on the standby pile by hand ("Out, could wear again").
         case "garment/standby":
             guard let id, var g = state.garments[id] else { return }

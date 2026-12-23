@@ -9,6 +9,11 @@ public extension LaundryCommand {
     static func standby(_ garment: String) -> LaundryCommand {
         .init("garment/standby", ["garment_id": .string(garment)])
     }
+    /// v0.3.29 (`garment_structured`): the review's pickers on a garment; the server saves
+    /// only the sections that changed.
+    static func garmentStructured(_ garment: String, _ values: StructuredValues, blend: Bool) -> LaundryCommand {
+        .init("garment/structured", ["garment_id": .string(garment), "review": values.json(blend: blend)])
+    }
     static func pileAction(_ garment: String, _ action: String) -> LaundryCommand {
         .init("garment/pile_action", ["garment_id": .string(garment), "action": .string(action)])
     }

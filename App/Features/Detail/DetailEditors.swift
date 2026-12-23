@@ -3,8 +3,11 @@ import SwiftUI
 
 enum DetailEditor: Identifiable, Hashable {
     case basics, field(String), size, wearFor, purchase
+    /// 1.18: the review's pickers (Laundry Hub 0.3.29 `garment_structured`).
+    case structured
     var id: String {
         switch self {
+        case .structured: "structured"
         case .basics: "basics"
         case .field(let f): "field-\(f)"
         case .size: "size"
@@ -28,6 +31,7 @@ struct DetailEditorView: View {
             case .size: SizeEditor(garment: garment)
             case .wearFor: WearForEditor(garment: garment)
             case .purchase: PurchaseEditor(garment: garment)
+            case .structured: StructuredGarmentEditor(garment: garment)
             }
         }
         .navigationBarTitleDisplayMode(.inline)

@@ -796,3 +796,46 @@ enum LaundryHubDemo {
 extension XCUIElement {
     func tapIfExists() { if exists { tap() } }
 }
+
+/// 1.18 (Laundry Hub 0.3.29): the garment page's care icons and status, status in the
+/// ⋯ menu, and Edit details opening the review's pickers already filled. Screenshots 79-82.
+extension ScreenshotTests {
+    private func garmentPickers(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        let app = launch(dark: dark, extra: ["-open", "laundryhub://garment/g1"])
+        let menu = app.buttons["detail-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["care-icons"].firstMatch.waitForExistence(timeout: 5), "care icons near the top")
+        XCTAssertFalse(app.descendants(matching: .any)["lifecycle-badge"].exists, "Active: no badge")
+
+        menu.tap()
+        let status = app.buttons["status-menu"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5), "Status lives in the ⋯ menu")
+        status.tap()
+        let stored = app.buttons["status-stored"]
+        XCTAssertTrue(stored.waitForExistence(timeout: 5))
+        snap(app, "80-garment-status-menu-\(mode)")
+        stored.tap()
+        let badge = app.descendants(matching: .any)["lifecycle-badge"].firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 10), "Stored shows beside where it is")
+        snap(app, "79-garment-care-status-\(mode)")
+
+        row(app, "edit-structured").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["garment-structured"].firstMatch.waitForExistence(timeout: 5))
+        // What the garment already has is chosen.
+        for id in ["review-kind-top", "review-color-blue", "review-shade-navy", "review-material-wool"] {
+            let chip = row(app, id)
+            XCTAssertTrue(chip.isSelected, "\(id) is chosen")
+        }
+        app.swipeDown(velocity: .slow)
+        app.swipeDown(velocity: .slow)
+        snap(app, "81-garment-pickers-\(mode)")
+        let sleeve = row(app, "review-shape-sleeve_length-long")
+        XCTAssertTrue(sleeve.isSelected, "Fit & shape is filled")
+        XCTAssertTrue(row(app, "review-care-hand").isSelected, "care symbols are filled")
+        snap(app, "82-garment-shape-care-\(mode)")
+    }
+
+    func testGarmentPickersLight() { garmentPickers(dark: false) }
+    func testGarmentPickersDark() { garmentPickers(dark: true) }
+}

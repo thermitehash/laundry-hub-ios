@@ -234,6 +234,23 @@ public struct PurchaseReviewState: Sendable, Hashable {
         self.seen = seen.contains(card.id) ? seen : seen + [card.id]
     }
 
+    /// 1.18 (Laundry Hub 0.3.29 `garment_structured`): the review's pickers on a garment's page,
+    /// opened with what the garment has saved (its `structured`).
+    public init(garment id: String, values: StructuredValues) {
+        cardID = "garment:\(id)"
+        orderKey = nil
+        isMember = false
+        step = .details
+        owner = nil
+        self.values = [:]
+        sources = [:]
+        seen = []
+        garmentID = id
+        structured = values
+        blend = values.materials.contains { $0.percent != nil }
+        colorFocus = values.colors.isEmpty ? nil : 0
+    }
+
     /// 1.11 (15): the choices so far, kept when the review is cancelled (the item isn't added).
     public var draft: ReviewDraft {
         ReviewDraft(cardID: cardID, step: [.tag, .added].contains(step) ? nil : step.rawValue, owner: owner,
