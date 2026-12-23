@@ -459,7 +459,8 @@ final class V3UITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Grey hoodie'")).firstMatch.tap()
         XCTAssertTrue(app.buttons["detail-menu"].waitForExistence(timeout: 10))
         app.buttons["detail-menu"].tap()
-        app.buttons["Edit"].tap()
+        // The menu's Edit; the purchase card on the page has an "Edit" too.
+        app.buttons.matching(NSPredicate(format: "label == 'Edit' AND identifier == 'pencil'")).firstMatch.tap()
         let owner = element(app, "edit-owner")
         XCTAssertTrue(owner.waitForExistence(timeout: 5))
         owner.tap()
