@@ -80,6 +80,10 @@ suffix.
 | `39-find-washer` | Find washer: best match, "Other devices (N)" | v0.3.13, app only |
 | `69-wearing-today` | Today's outfit with a pick | v0.3.28; panel 66-wearing-home |
 | `70-wearing-pick` | What are you wearing? | v0.3.28; panel 65 |
+| `79-garment-care-status` | Garment page: care icons, Stored beside where it is | v0.3.29; panel same name |
+| `80-garment-status-menu` | Status in the ⋯ menu | v0.3.29; panel same name |
+| `81-garment-pickers` | Edit details: the review's pickers, filled | v0.3.29; panel same name |
+| `82-garment-shape-care` | Edit details: Fit & shape and care symbols | v0.3.29; panel same name |
 
 27–33 come from `UITests/V3UITests.swift` and 34–38 from `UITests/LaundryUITests.swift`, in
 light and dark, on the demo household with `-demoV3` scenarios. The panel has no shots of its

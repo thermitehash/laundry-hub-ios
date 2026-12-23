@@ -297,6 +297,10 @@ public struct GarmentV3: Codable, Sendable, Hashable {
     /// same rules as flow.py) so offline edits move it at once; these are what the server said.
     public var flow: String?
     public var toPutAway: Bool?
+    /// 0.3.29 `garment_structured`: the values the review's pickers open with on the garment page.
+    public var structured: StructuredValues?
+    /// 0.3.18 review details (care symbols shown near the top of the garment page).
+    public var labelDetails: GarmentLabelDetails?
 
     public init(
         out: OutInfo? = nil, washCount: Int = 0, costPerWear: Double? = nil, fitQuestion: FitQuestion? = nil,
@@ -338,6 +342,7 @@ public struct GarmentV3: Codable, Sendable, Hashable {
         case triedBefore = "tried_before", draft
         case careStatus = "care_status", careSuggestion = "care_suggestion", careConfirmed = "care_confirmed"
         case flow, toPutAway = "to_put_away"
+        case structured, labelDetails = "details"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -369,6 +374,8 @@ public struct GarmentV3: Codable, Sendable, Hashable {
         careConfirmed = c.optional(.careConfirmed)
         flow = c.optional(.flow)
         toPutAway = c.optional(.toPutAway)
+        structured = c.optional(.structured)
+        labelDetails = c.optional(.labelDetails)
     }
 
     public var careToConfirm: Bool { careStatus == "to_confirm" }
@@ -377,6 +384,20 @@ public struct GarmentV3: Codable, Sendable, Hashable {
     public var careDone: CareConfirmed {
         guard careToConfirm else { return CareConfirmed() }
         return careConfirmed ?? .none
+    }
+}
+
+/// The part of a garment's `details` the garment page shows (0.3.18).
+public struct GarmentLabelDetails: Codable, Sendable, Hashable {
+    public var careSymbols: [String] = []
+
+    public init(careSymbols: [String] = []) { self.careSymbols = careSymbols }
+
+    enum CodingKeys: String, CodingKey { case careSymbols = "care_symbols" }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        careSymbols = c.lenient(.careSymbols, [])
     }
 }
 

@@ -956,3 +956,29 @@ project thread ("Looks good. Build it.") before building.
      rotation, where Uniform is a day type to pick; the panel always shows it.
 233. **1.16 (20): Weather source is still chosen in Configure**, as in the panel. The app shows it and opens that page
      (admins). Setting it in the app would need a new server command.
+238. **1.18 (22): A garment's Edit details opens the purchase review's pickers.** Heather: "opening any of the descriptor
+     selectors is missing the items already chosen. Also selectors don't match the version we built." The garment page
+     still had the old pickers, which can't hold a shade, a size's length, waist × inseam, a blend, Fit & shape or care
+     symbols. The kind, color, pattern, material, Fit & shape and size rows (and Edit details) now open the review's
+     pickers, filled from the server's `structured` values (Laundry Hub 0.3.29, `garment_structured`). Older servers
+     keep the old editors.
+239. **1.18 (22): Save sends only when something changed, and the server saves only what changed.** Before, Save on an
+     editor that opened empty sent null and cleared the field. Subtype, seasons, occasions, formality and summary keep
+     their own editors: the review has no picker for them.
+240. **1.18 (22): The size keeps its extras.** The app's size model lacked kind, length, waist, inseam, region, gender and
+     width, so saving the old Size editor dropped them. It now decodes and sends them back unchanged.
+241. **1.18 (22): Members keep the old Size editor.** The server lets members change only their own garments' sizes, so
+     the full pickers are admin-only, as `describe_fields` is.
+242. **1.18 (22): Status moved into the ⋯ menu.** Heather: "shouldn't be so prominent. Would be used rarely … Maybe should
+     be in top left dropdown submenu." Top left is Back, so Status is a submenu of the page's only menu (⋯, top right),
+     with a checkmark on the current one; Returned still asks for the refund there. A garment that isn't Active shows its
+     status beside where it is, and the sale listing card stays on the page.
+243. **1.18 (22): Care symbols under the name.** Queued request (2026-12-21): "each garment page should show care icons
+     near top." Shown when the garment has symbols from the review.
+244. **1.18 (22): One "Out" badge.** An untagged garment on the Standby pile showed "Out" twice in the scan sheet; the
+     badge beside the name now shows only when the garment is missing.
+245. **1.18 (22): Screenshots 79–82**, the same names as the panel's (76–78 are 1.17's).
+246. **1.18 (22): Status submenu found by label in the UI test.** On iOS 27 a nested Menu's items keep their labels but
+     drop their accessibility identifiers, so the screenshot test looks for `status-stored` or the label "Stored".
+247. **1.18 (22): The pickers sheet keeps a band under Scan**, as the purchase review does (1.11 (15)), so the Scan button
+     never covers a chip such as White or Do not.

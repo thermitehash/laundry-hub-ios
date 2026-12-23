@@ -7,35 +7,21 @@ import SwiftUI
 struct LifecycleSection: View {
     @Environment(AppModel.self) private var model
     let garment: Garment
-    @State private var returning = false
     @State private var rewriting = false
 
     var body: some View {
         let p = model.permissions
-        if model.store.wardrobeEnabled, p.canChangeLifecycle(garment) || p.canReturn(garment) || garment.v3.listing != nil {
+        if model.store.wardrobeEnabled, (!garment.isActive && !garment.isDraft) || garment.v3.listing != nil || garment.v3.triedBefore != nil
+            || (garment.lifecycle == Lifecycle.forSale.rawValue && p.canChangeLifecycle(garment)) {
             HubCard {
                 VStack(alignment: .leading, spacing: 10) {
-                    SectionLabel("Status")
-                    if p.canChangeLifecycle(garment) {
-                        FlowLayout(spacing: 6) {
-                            ForEach(Lifecycle.allCases) { value in
-                                let on = garment.lifecycle == value.rawValue
-                                Chip(label: value.label, isOn: on, clears: false) {
-                                    guard !on else { return }
-                                    if value == .returned { returning = true } else { model.setLifecycle(garment, value) }
-                                }
-                                .disabled(value == .returned && !p.canReturn(garment))
-                                .accessibilityIdentifier("lifecycle-\(value.rawValue)")
-                            }
-                        }
-                        Text(Lifecycle(rawValue: garment.lifecycle)?.freesTags == true ? "Its tag was freed for another garment."
-                             : "Sold or donated frees its tag.")
-                            .font(.footnote).foregroundStyle(Hub.muted)
-                    }
-                    if garment.lifecycle != Lifecycle.returned.rawValue, p.canReturn(garment) {
-                        Button("Returned it") { returning = true }
-                            .buttonStyle(.small)
-                            .accessibilityIdentifier("returned-it")
+                    // 1.18: the status itself is set from the ⋯ menu (StatusMenu); this card shows
+                    // what goes with one that isn't Active, and the sale listing.
+                    SectionLabel(Lifecycle(rawValue: garment.lifecycle)?.label ?? "Status")
+                    if Lifecycle(rawValue: garment.lifecycle)?.freesTags == true {
+                        Text("Its tag was freed for another garment.").font(.footnote).foregroundStyle(Hub.muted)
+                    } else if !garment.isActive {
+                        Text("Change it from the ⋯ menu.").font(.footnote).foregroundStyle(Hub.muted)
                     }
                     if let tried = garment.v3.triedBefore {
                         TriedBeforeBadge(tried: tried)
@@ -47,10 +33,6 @@ struct LifecycleSection: View {
                             .buttonStyle(.small).disabled(rewriting)
                     }
                 }
-            }
-            .sheet(isPresented: $returning) {
-                NavigationStack { ReturnedItSheet(garment: garment) }
-                    .presentationDetents([.large])
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("lifecycle-section")
@@ -86,6 +68,34 @@ struct LifecycleSection: View {
             await model.rewriteListing(garment)
             rewriting = false
         }
+    }
+}
+
+/// 1.18 (Heather 2026-12-23): Active, Stored, For sale, Sold, Donated, Returned, in the
+/// garment page's ⋯ menu instead of a card (set rarely, "once maybe ever").
+struct StatusMenu: View {
+    @Environment(AppModel.self) private var model
+    let garment: Garment
+    let onReturned: () -> Void
+
+    var body: some View {
+        let p = model.permissions
+        Menu {
+            ForEach(Lifecycle.allCases) { value in
+                let on = garment.lifecycle == value.rawValue
+                Button {
+                    guard !on else { return }
+                    if value == .returned { onReturned() } else { model.setLifecycle(garment, value) }
+                } label: {
+                    if on { Label(value.label, systemImage: "checkmark") } else { Text(value.label) }
+                }
+                .disabled(value == .returned ? !p.canReturn(garment) : !p.canChangeLifecycle(garment))
+                .accessibilityIdentifier("status-\(value.rawValue)")
+            }
+        } label: {
+            Label("Status: \(Lifecycle(rawValue: garment.lifecycle)?.label ?? garment.lifecycle)", systemImage: "archivebox")
+        }
+        .accessibilityIdentifier("status-menu")
     }
 }
 

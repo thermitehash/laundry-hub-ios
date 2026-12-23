@@ -95,6 +95,8 @@ public enum Capability {
     public static let standbyManual = "standby_manual"
     /// v0.3.21: an untagged garment's Clean (no closet given) goes to its owner's closet.
     public static let cleanToCloset = "clean_to_closet"
+    /// v0.3.29: the review's pickers on a garment's page (`garment/structured`, garment `structured`).
+    public static let garmentStructured = "garment_structured"
     /// v0.3.28: pick what a person has on today (`wearing/set`, `data.wearing`).
     public static let wearingToday = "wearing_today"
 
@@ -120,6 +122,7 @@ public enum Capability {
         case closetPeople, standbyManual: "0.3.20"
         case cleanToCloset: "0.3.21"
         case wearingToday: "0.3.28"
+        case garmentStructured: "0.3.29"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"

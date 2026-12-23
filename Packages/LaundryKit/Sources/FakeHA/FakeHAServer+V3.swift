@@ -127,6 +127,47 @@ extension FakeHAServer {
             g.wornSince = nil
             return ["garment": try save(g)]
 
+        // v0.3.29 (garment_structured): the review's pickers on a garment; only what changed.
+        case "garment/structured":
+            try requireCapability(Capability.garmentStructured)
+            var g = try writableGarment(p, user)
+            guard let values = try? p["review"]?.decode(StructuredValues.self) else {
+                throw Failure(code: "invalid_review_value", message: "Review values must be an object")
+            }
+            let before = view(g).v3.structured ?? StructuredValues()
+            if user.role != .admin {
+                var onlySize = before
+                onlySize.size = values.size
+                guard onlySize == values else {
+                    throw Failure(code: "forbidden", message: "Only an admin can change this garment's description")
+                }
+            }
+            if values.size != before.size {
+                if let size = values.size {
+                    var gs = g.size ?? GarmentSize()
+                    gs.label = size.system == "waist-inseam" ? size.waist.flatMap { w in size.inseam.map { "\(w)x\($0)" } } : size.label
+                    gs.system = size.system == "shoe" ? "shoe-us" : size.system
+                    gs.length = size.length
+                    gs.cut = size.length ?? "n/a"
+                    gs.waist = size.waist
+                    gs.inseam = size.inseam
+                    g.size = gs
+                } else { g.size = nil }
+            }
+            var d = g.description ?? GarmentDescription()
+            if values.kind != before.kind, let kind = values.kind { d.type = kind }
+            if values.colors != before.colors {
+                d.colors = values.colors.map { c in NamedColor(name: c.shade ?? c.family, hex: Taxonomy.colorHex(c.shade ?? c.family)) }
+            }
+            if values.pattern != before.pattern { d.pattern = values.pattern }
+            if values.materials != before.materials { d.material = values.materials.isEmpty ? nil : values.materials.map(\.name) }
+            g.description = d
+            if values.careSymbols != before.careSymbols {
+                g.v3.labelDetails = GarmentLabelDetails(careSymbols: values.careSymbols)
+            }
+            g.v3.structured = values
+            return ["garment": try save(g)]
+
         // v0.3.20 (standby_manual): on the standby pile by hand, tagged or not.
         case "garment/standby":
             try requireCapability(Capability.standbyManual)

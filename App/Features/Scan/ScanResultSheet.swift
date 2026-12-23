@@ -15,7 +15,8 @@ struct ScanResultSheet: View {
                         HStack(spacing: 14) {
                             GarmentPhoto(garment: garment).frame(width: 88, height: 88).clipShape(RoundedRectangle(cornerRadius: 14))
                             VStack(alignment: .leading, spacing: 6) {
-                                HStack { Text(garment.name).font(.title3.bold()); OutBadge(garment: garment) }
+                                // 1.18: the chip below already says "Wearing" / "Out" (it showed twice), except when missing.
+                                HStack { Text(garment.name).font(.title3.bold()); if garment.missing { OutBadge(garment: garment) } }
                                 StateChip(garment, zoneName: garment.garmentState == .inWash ? model.store.zoneName(garment.washBin)
                                           : garment.garmentState == .drying ? model.store.zoneName(garment.dryType) : nil)
                                 if garment.owner != nil { Text(model.store.personName(garment.owner)).font(.subheadline).foregroundStyle(Hub.muted) }

@@ -381,7 +381,7 @@ final class LaundryUITests: XCTestCase {
         app.tabBars.buttons["Settings"].tap()
         let version = reveal(app, element(app, "about-app-version"))
         XCTAssertTrue(version.label.contains("1."), version.label)
-        XCTAssertTrue(element(app, "about-server-version").label.contains("Laundry Hub 0.3.28"), element(app, "about-server-version").label)
+        XCTAssertTrue(element(app, "about-server-version").label.contains("Laundry Hub 0.3.29"), element(app, "about-server-version").label)
         XCTAssertTrue(reveal(app, element(app, "about-privacy")).exists && element(app, "about-support").exists)
         // Leaving the demo goes back to sign-in, and nothing is kept.
         for _ in 0..<12 where !app.buttons["signout"].isHittable { app.swipeDown() }
@@ -799,12 +799,14 @@ final class LaundryUITests: XCTestCase {
     }
 
     /// 1.13 (17): the garment page's Color opens with Match with camera (on a device) and From a photo.
+    /// 1.18 (22): with Laundry Hub 0.3.29 Color opens the review's pickers, which have both.
     private func garmentColorScreen(_ suffix: String, dark: Bool) {
         let app = launch(dark: dark, extra: ["-open", "laundryhub://garment/g16"])
         let colors = app.buttons["detail-field-colors"]
         XCTAssertTrue(colors.waitForExistence(timeout: 15))
         reveal(app, colors).tap()
-        XCTAssertTrue(app.buttons["field-color-photo"].waitForExistence(timeout: 5), "From a photo is offered")
+        XCTAssertTrue(element(app, "garment-structured").waitForExistence(timeout: 5), "the review's pickers")
+        XCTAssertTrue(reveal(app, element(app, "review-color-photo")).exists, "From a photo is offered")
         snap(app, "62-garment-color-match-\(suffix)")
     }
 
