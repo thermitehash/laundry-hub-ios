@@ -215,8 +215,8 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
-        // The demo shows everything the app can do, v0.3.28 features included.
-        await server.setIntegrationVersion("0.3.28")
+        // The demo shows everything the app can do, v0.3.29 features included.
+        await server.setIntegrationVersion("0.3.29")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities(capabilities)
@@ -224,8 +224,11 @@ public enum DemoData {
         return server
     }
 
-    /// Every capability Laundry Hub 0.3.28 lists with the wardrobe and purchases on.
-    public static let capabilities = capabilities0321 + [Capability.wearingToday]
+    /// Every capability Laundry Hub 0.3.29 lists with the wardrobe and purchases on.
+    public static let capabilities = capabilities0328 + [Capability.garmentStructured]
+
+    /// What 0.3.28 listed (the garment page's old pickers).
+    public static let capabilities0328 = capabilities0321 + [Capability.wearingToday]
 
     /// What 0.3.21 listed (no "what I'm wearing" pick).
     public static let capabilities0321 = capabilities0320 + [Capability.cleanToCloset]
@@ -281,6 +284,7 @@ public enum DemoData {
             g.v3.costPerWear = 14.83
             g.v3.washCount = 3
             g.v3.care = "Hand wash cold. Dry flat."
+            g.v3.labelDetails = GarmentLabelDetails(careSymbols: ["hand", "nobleach", "notumble", "flat", "ilow"])
             g.purchase?.productURL = "https://northfold.example/products/navy-cardigan"
             g.v3.stylingNotes = "Open over a white tee with straight-leg jeans"
             g.v3.styledWith = ["white tee", "straight-leg jeans"]

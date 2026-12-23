@@ -28,7 +28,7 @@ public enum Policy: String, Sendable {
              "garment/manual_state", "garment/attach_tag", "garment/attach_cancel", "garment/remove_tag",
              "garment/wear", "garment/wear_undo",
              // v0.3: outings, fit, keep/sell, returns and refresh on their own garments.
-             "garment/pile_action", "garment/standby", "fit/answer", "fit/skip", "fit/retire_dismiss", "garment/still_want",
+             "garment/pile_action", "garment/standby", "garment/structured", "fit/answer", "fit/skip", "fit/retire_dismiss", "garment/still_want",
              "garment/lifecycle", "garment/listing", "garment/returned", "garment/refresh_from_link": .own
         // v0.3: per-person reads and writes (members: their own person, filtered by the server).
         case "fit/pause", "owner/settings", "suggest/get", "suggest/respond", "stats/get", "tryon/list",
@@ -208,6 +208,11 @@ public struct Permissions: Sendable, Hashable {
         has(Capability.standbyManual) && garment.lifecycle == Lifecycle.active.rawValue
             && !(garment.isOut && garment.v3.out?.pile == true)
             && allows(.standby(garment.id), garment: garment)
+    }
+    /// v0.3.29 (`garment_structured`): the garment page's Edit opens the review's pickers.
+    /// Admins only: members may change only a size there, which keeps its own editor.
+    public func canEditStructured(_ garment: Garment) -> Bool {
+        wardrobeEnabled && has(Capability.garmentStructured) && isAdmin && garment.v3.structured != nil
     }
     /// v0.3.20: pick whose closet a closet is (admins).
     public var canAssignClosets: Bool { has(Capability.closetPeople) && isAdmin }

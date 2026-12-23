@@ -13,6 +13,7 @@ struct GarmentDetailView: View {
     @State private var describing = false
     @State private var page = 0
     @State private var refreshing = false
+    @State private var returning = false
 
     var body: some View {
         if let garment = model.store.garment(garmentID) {
@@ -52,15 +53,24 @@ struct GarmentDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if p.canEditField("name", of: g) { Button("Edit", systemImage: "pencil") { editor = .basics } }
+                    // 1.18 (Heather 2026-12-23): Active / Stored / … is set rarely, so it lives here.
+                    if model.store.wardrobeEnabled, p.canChangeLifecycle(g) || p.canReturn(g) {
+                        StatusMenu(garment: g) { returning = true }
+                    }
                     if p.canDelete { Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true } }
                 } label: { Label("More", systemImage: "ellipsis.circle") }
                 .accessibilityIdentifier("detail-menu")
             }
         }
+        .sheet(isPresented: $returning) {
+            NavigationStack { ReturnedItSheet(garment: g) }
+                .presentationDetents([.large])
+        }
         .sheet(item: $editor) { editor in
             NavigationStack { DetailEditorView(garment: g, editor: editor) }
                 .presentationDetents([.large])
-                .scanButton()
+                // 1.18: the review's long picker form keeps its chips clear of Scan, as the review does.
+                .scanButton(band: editor == .structured)
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in _ = model.addPhoto(data, to: g) }.ignoresSafeArea()
@@ -147,6 +157,16 @@ struct GarmentDetailView: View {
             // The chip already says "Wearing" / "Out", except on a missing garment.
             if g.missing { OutBadge(garment: g) }
             if !g.isTagged, model.permissions.hasUntagged { NoTagBadge() }
+            // 1.18: status is set from the ⋯ menu; one that isn't Active shows here.
+            if model.store.wardrobeEnabled, !g.isActive, let life = Lifecycle(rawValue: g.lifecycle) {
+                Text(life.label)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10).padding(.vertical, 4)
+                    .background(Hub.card, in: Capsule())
+                    .overlay(Capsule().strokeBorder(Hub.borderStrong))
+                    .accessibilityLabel("Status: \(life.label)")
+                    .accessibilityIdentifier("lifecycle-badge")
+            }
         }
     }
 
@@ -164,7 +184,23 @@ struct GarmentDetailView: View {
                 if g.owner != nil { Label(model.store.personName(g.owner), systemImage: "person") }
             }
             .font(.subheadline).foregroundStyle(Hub.muted)
+            careIcons(g)
             if !g.notes.isEmpty { Text(g.notes).font(.body) }
+        }
+    }
+
+    /// 1.18: the care label's symbols near the top (Heather 2026-12-21).
+    @ViewBuilder private func careIcons(_ g: Garment) -> some View {
+        let codes = g.v3.labelDetails?.careSymbols ?? []
+        if !codes.isEmpty, let vocab = model.store.meta.reviewVocabulary {
+            let words = codes.map { code in vocab.care.symbols.first { $0.code == code }?.label ?? code }
+            HStack(spacing: 6) {
+                ForEach(codes, id: \.self) { CareGlyph(code: $0, size: 26).frame(width: 26, height: 26) }
+            }
+            .foregroundStyle(Hub.ink)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Care: \(words.joined(separator: ", "))")
+            .accessibilityIdentifier("care-icons")
         }
     }
 
@@ -184,7 +220,7 @@ struct GarmentDetailView: View {
                 FlowLayout {
                     ForEach(Taxonomy.detailFields.filter { $0 != "summary" }, id: \.self) { field in
                         let values = g.description?.values(field) ?? []
-                        Button { if canEdit { editor = .field(field) } } label: {
+                        Button { if canEdit { editor = Self.reviewFields.contains(field) && p.canEditStructured(g) ? .structured : .field(field) } } label: {
                             HStack(spacing: 4) {
                                 if g.isLocked(field) { Image(systemName: "lock.fill").font(.caption2).accessibilityLabel("Locked") }
                                 Text(Taxonomy.fieldLabel(field)).foregroundStyle(Hub.muted)
@@ -203,6 +239,11 @@ struct GarmentDetailView: View {
                         .accessibilityHint(canEdit ? "Edit" : "")
                         .accessibilityIdentifier("detail-field-\(field)")
                     }
+                }
+                if p.canEditStructured(g) {
+                    Button("Edit details", systemImage: "slider.horizontal.3") { editor = .structured }
+                        .font(.subheadline)
+                        .accessibilityIdentifier("edit-structured")
                 }
                 if canEdit { Button("Edit summary") { editor = .field("summary") }.font(.subheadline) }
                 if p.canDescribe {
@@ -223,6 +264,11 @@ struct GarmentDetailView: View {
         }
     }
 
+    /// 1.18: description fields the review's pickers hold (they open the pickers).
+    static let reviewFields: Set<String> = [
+        "type", "colors", "pattern", "sleeve_length", "neckline", "length", "fit", "rise", "material", "warmth",
+    ]
+
     private func lowConfidence(_ g: Garment, _ field: String) -> Bool {
         guard !g.isLocked(field), let c = g.descriptionConfidence[field] else { return false }
         return c < model.store.taxonomy.reviewConfidence
@@ -237,7 +283,8 @@ struct GarmentDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 SectionLabel("Size and wear")
                 row("Size", [g.size?.label, g.size?.system.map { "(\($0))" }, g.size?.cut.flatMap { $0 == "regular" || $0 == "n/a" ? nil : $0 }]
-                    .compactMap { $0 }.joined(separator: " "), edit: p.canEditField("size", of: g) ? .size : nil)
+                    .compactMap { $0 }.joined(separator: " "),
+                    edit: p.canEditStructured(g) ? .structured : p.canEditField("size", of: g) ? .size : nil)
                 if model.store.wardrobeEnabled {
                     row("Wear for", Taxonomy.wearForLabel(g.wearFor, workLabel: workLabel), edit: p.canEditField("wear_for", of: g) ? .wearFor : nil)
                     if p.canEditField("uniform", of: g) {

@@ -218,6 +218,26 @@ final class V3UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Copied"].waitForExistence(timeout: 5))
     }
 
+    /// 1.18: Edit details opens the review's pickers with the garment's values; Save keeps them.
+    func testGarmentPickersKeepWhatWasChosen() {
+        let app = launch(extra: ["-open", "laundryhub://garment/g1"])
+        XCTAssertTrue(app.buttons["detail-menu"].waitForExistence(timeout: 15))
+        reveal(app, app.buttons["edit-structured"]).tap()
+        XCTAssertTrue(element(app, "garment-structured").waitForExistence(timeout: 5))
+        XCTAssertTrue(reveal(app, app.buttons["review-shade-navy"]).isSelected, "the shade already chosen")
+        reveal(app, app.buttons["review-size-system-letter"]).tap()
+        reveal(app, app.buttons["review-size-L"]).tap()
+        reveal(app, app.buttons["review-care-w30"]).tap()
+        app.buttons["garment-structured-save"].tap()
+        XCTAssertTrue(app.buttons["edit-structured"].waitForExistence(timeout: 10))
+        // Reopen: the new size and the old shade are both still chosen.
+        reveal(app, app.buttons["edit-structured"]).tap()
+        XCTAssertTrue(reveal(app, app.buttons["review-size-L"]).isSelected)
+        XCTAssertTrue(reveal(app, app.buttons["review-shade-navy"]).isSelected)
+        XCTAssertTrue(reveal(app, app.buttons["review-care-w30"]).isSelected)
+        XCTAssertFalse(app.buttons["review-care-hand"].isSelected, "one wash temperature")
+    }
+
     func testSecondAttachSessionIsRefused() {
         let app = launch(["linkBusy"])
         openGarment(app, "g17")

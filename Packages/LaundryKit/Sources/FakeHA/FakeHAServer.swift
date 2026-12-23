@@ -956,6 +956,43 @@ public actor FakeHAServer {
         return "\(stem).thumb.jpg"
     }
 
+    /// review.values_of, for the demo: description, size and care symbols as the pickers hold them.
+    static func structuredValues(_ g: Garment) -> StructuredValues {
+        let vocab = DemoVocabulary.vocabulary
+        let kinds = Set(vocab?.kinds.map(\.key) ?? [])
+        let families = vocab?.colors.families ?? []
+        let d = g.description
+        var values = StructuredValues()
+        values.kind = d?.type.flatMap { kinds.contains($0) ? $0 : nil }
+        values.colors = (d?.colors ?? []).compactMap { color -> ReviewColor? in
+            if families.contains(where: { $0.key == color.name }) { return ReviewColor(family: color.name) }
+            guard let family = families.first(where: { $0.shades.contains { $0.key == color.name } }) else { return nil }
+            return ReviewColor(family: family.key, shade: color.name)
+        }
+        values.pattern = d?.pattern
+        if let kind = vocab?.kinds.first(where: { $0.key == values.kind }) {
+            let rows = ["sleeve_length": d?.sleeveLength, "neckline": d?.neckline, "length": d?.length, "fit": d?.fit, "rise": d?.rise]
+            for row in kind.shape {
+                if let value = rows[row.key] ?? nil, row.choices.contains(where: { $0.value == value }) { values.shape[row.key] = value }
+            }
+        }
+        values.materials = (d?.material ?? []).map { ReviewMaterial(name: $0) }
+        if let size = g.size, let label = size.label {
+            let letters = Set(vocab?.size.letters.map(\.value) ?? [])
+            let parts = label.lowercased().split(separator: "x").compactMap { Int($0) }
+            if letters.contains(label) {
+                values.size = ReviewSize(system: "letter", label: label,
+                                         length: size.length ?? (["petite", "tall"].contains(size.cut ?? "") ? size.cut : nil))
+            } else if parts.count == 2 {
+                values.size = ReviewSize(system: "waist-inseam", waist: parts[0], inseam: parts[1])
+            } else {
+                values.size = ReviewSize(system: "other", label: label)
+            }
+        }
+        values.careSymbols = g.v3.labelDetails?.careSymbols ?? []
+        return values
+    }
+
     func signed(_ name: String) -> String { "/api/laundry_hub/photos/\(name)?authSig=fake" }
 
     func view(_ garment: Garment) -> Garment {
@@ -966,6 +1003,10 @@ public actor FakeHAServer {
             copy.v3.toPutAway = garment.predictedToPutAway
         }
         copy.missing = isMissing(garment)
+        // v0.3.29 (garment_structured): what the review's pickers open with (review.values_of).
+        if capabilities.contains(Capability.garmentStructured), copy.v3.structured == nil {
+            copy.v3.structured = Self.structuredValues(garment)
+        }
         copy.photoURLs = garment.photos.map { PhotoURL(name: $0, full: signed($0), thumb: signed(thumbName($0))) }
         return copy
     }

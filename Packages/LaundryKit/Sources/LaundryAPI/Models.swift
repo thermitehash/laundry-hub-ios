@@ -245,6 +245,15 @@ public struct GarmentSize: Codable, Sendable, Hashable {
     public var system: String?
     public var cut: String?
     public var brandSizeNote: String?
+    /// 0.3.18 picker extras. Kept so saving the Size editor never drops them (1.18 fix:
+    /// before, a save lost a size's length, waist × inseam, country, shoe sizing and width).
+    public var kind: String?
+    public var length: String?
+    public var region: String?
+    public var gender: String?
+    public var width: String?
+    public var waist: Int?
+    public var inseam: Int?
 
     public init(label: String? = nil, system: String? = nil, cut: String? = nil, brandSizeNote: String? = nil) {
         self.label = label
@@ -255,6 +264,22 @@ public struct GarmentSize: Codable, Sendable, Hashable {
 
     enum CodingKeys: String, CodingKey {
         case label, system, cut, brandSizeNote = "brand_size_note"
+        case kind, length, region, gender, width, waist, inseam
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        label = c.optional(.label)
+        system = c.optional(.system)
+        cut = c.optional(.cut)
+        brandSizeNote = c.optional(.brandSizeNote)
+        kind = c.optional(.kind)
+        length = c.optional(.length)
+        region = c.optional(.region)
+        gender = c.optional(.gender)
+        width = c.optional(.width)
+        waist = c.optional(.waist) ?? (c.optional(.waist) as Double?).map { Int($0) }
+        inseam = c.optional(.inseam) ?? (c.optional(.inseam) as Double?).map { Int($0) }
     }
 }
 
