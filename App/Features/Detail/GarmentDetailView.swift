@@ -69,7 +69,8 @@ struct GarmentDetailView: View {
         .sheet(item: $editor) { editor in
             NavigationStack { DetailEditorView(garment: g, editor: editor) }
                 .presentationDetents([.large])
-                .scanButton()
+                // 1.18: the review's long picker form keeps its chips clear of Scan, as the review does.
+                .scanButton(band: editor == .structured)
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in _ = model.addPhoto(data, to: g) }.ignoresSafeArea()

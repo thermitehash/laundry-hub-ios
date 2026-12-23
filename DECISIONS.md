@@ -980,3 +980,5 @@ project thread ("Looks good. Build it.") before building.
 245. **1.18 (22): Screenshots 79–82**, the same names as the panel's (76–78 are 1.17's).
 246. **1.18 (22): Status submenu found by label in the UI test.** On iOS 27 a nested Menu's items keep their labels but
      drop their accessibility identifiers, so the screenshot test looks for `status-stored` or the label "Stored".
+247. **1.18 (22): The pickers sheet keeps a band under Scan**, as the purchase review does (1.11 (15)), so the Scan button
+     never covers a chip such as White or Do not.
