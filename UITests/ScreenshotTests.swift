@@ -812,8 +812,9 @@ extension ScreenshotTests {
         let status = app.buttons["status-menu"]
         XCTAssertTrue(status.waitForExistence(timeout: 5), "Status lives in the ⋯ menu")
         status.tap()
-        let stored = app.buttons["status-stored"]
-        XCTAssertTrue(stored.waitForExistence(timeout: 5))
+        // iOS keeps a nested menu's item labels but drops their identifiers.
+        let stored = app.buttons.matching(NSPredicate(format: "identifier == 'status-stored' OR label == 'Stored'")).firstMatch
+        XCTAssertTrue(stored.waitForExistence(timeout: 5), "Stored is in the Status submenu")
         snap(app, "80-garment-status-menu-\(mode)")
         stored.tap()
         let badge = app.descendants(matching: .any)["lifecycle-badge"].firstMatch

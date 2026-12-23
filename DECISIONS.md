@@ -978,3 +978,5 @@ project thread ("Looks good. Build it.") before building.
 244. **1.18 (22): One "Out" badge.** An untagged garment on the Standby pile showed "Out" twice in the scan sheet; the
      badge beside the name now shows only when the garment is missing.
 245. **1.18 (22): Screenshots 79–82**, the same names as the panel's (76–78 are 1.17's).
+246. **1.18 (22): Status submenu found by label in the UI test.** On iOS 27 a nested Menu's items keep their labels but
+     drop their accessibility identifiers, so the screenshot test looks for `status-stored` or the label "Stored".
