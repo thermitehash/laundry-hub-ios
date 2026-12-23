@@ -46,6 +46,7 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.8 (11) | 2026-12-01 | App-only: when the account has only a Home or only a Remote address, the app adds the missing one from Home Assistant's `get_config` (Bonjour on home Wi-Fi as the fallback), only after Bonjour shows the same instance `uuid`; Settings marks it "Found automatically" with Remove. Includes 1.7 (10)'s per-card purchase review. Uploaded with plain `make testflight` export settings (public group allowed). |
 | 1.9 (12) | 2026-12-04 | App-only. Settings → Home Assistant: add, edit or clear Home and Remote after sign-in (each checked by connecting first: same Home Assistant or nothing changes), Access token → Replace for long-lived tokens, "Use as Home?" when a matching Home Assistant is seen on home Wi-Fi. The Remote address and the token are masked everywhere. Home and Remote pointing at two different Home Assistants is detected on every connect: the wrong one is never synced through and Settings says so. Uploaded with plain `make testflight` export settings (public group allowed). |
 | 1.18 (22) | — | Garment page: Edit details opens the purchase review's pickers already filled (kind, size with length, colors and shades, materials and blend, Fit & shape, care symbols), and Save changes only what you changed; Status moved into the ⋯ menu, shown beside where it is when not Active; care symbols under the name; one "Out" badge in the scan sheet (Laundry Hub 0.3.29). |
+| 1.20 (24) | — | What you're wearing isn't on the Standby pile (Laundry Hub 0.3.31): the pile's count, list and reminder leave it out, and the picker lists Wearing now first. |
 | 1.16 (20) | — | Settings → Days & suggestions, as in the panel: the weather source, and per person a weekly plan, rotation, calendar or usual days, shift start and length, uniform days, single changed days, and when today's outfit is sent. Works with the Laundry Hub versions that have outfit suggestions. |
 | 1.15 (19) | 2026-12-22 | Today's outfit: pick what you're wearing, change it or clear it, Standby pile listed first; the card shows it until midnight (Laundry Hub 0.3.28). |
 | 1.14 (18) | 2026-12-22 | Garment page: where it is now at the very top; one compact row of tiles instead of large buttons; only the closet assigned to the garment's owner (every closet when it has no owner, or its owner has no closet); the closet it's already in and other actions that can't be used aren't shown. |
@@ -65,6 +66,11 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 - Or with the phone plugged in: Xcode → Window → Devices and Simulators → the phone → View Device Logs.
 - TestFlight crashes also appear in Xcode → Window → Organizer → Crashes (that's where the 1.0 wake crash came from).
 - In the app: Settings → Sync → Share diagnostics sends the app's own log (connection and sync events, no tokens).
+
+**Release notes, 1.20 (24)** (What to Test for this build):
+
+> Clothes you have on no longer count as on the Standby pile. They go there when you take them off, or at midnight.
+> "What are you wearing?" lists Wearing now first. Needs Laundry Hub 0.3.31.
 
 **Release notes, 1.18 (22)** (What to Test for this build):
 

@@ -25,6 +25,7 @@ public enum LocalMutation {
         for (id, g) in state.garments {
             let old = before[id]
             guard old == nil || old?.state != g.state || old?.location != g.location || old?.lifecycle != g.lifecycle
+                || old?.v3.out?.pile != g.v3.out?.pile  // v0.3.31: put on, or taken off onto the pile
             else { continue }
             var stamped = g
             stamped.v3.flow = g.predictedFlow

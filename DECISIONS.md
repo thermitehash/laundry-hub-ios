@@ -982,3 +982,10 @@ project thread ("Looks good. Build it.") before building.
      drop their accessibility identifiers, so the screenshot test looks for `status-stored` or the label "Stored".
 247. **1.18 (22): The pickers sheet keeps a band under Scan**, as the purchase review does (1.11 (15)), so the Scan button
      never covers a chip such as White or Do not.
+251. **1.20 (24): What you're wearing isn't on the Standby pile.** Heather: "If I'm wearing an item it should not show as
+     in pile." Laundry Hub 0.3.31 (`flow_wearing`) says `flow: "wearing"` for a garment someone has on now; the app keeps
+     it out of the pile's count, list and reminder, and the picker lists it under Wearing now. The server decides, so
+     older servers count as before.
+252. **1.20 (24): Offline guesses follow the same rule.** A phone's "Wearing" leaves the pile and "Standby pile" returns to
+     it at once. With a server older than 0.3.31 the guess is replaced on the next sync. Midnight needs a sync too.
+253. **1.20 (24): Numbers.** 1.19 (23) and decisions 248-250 are the open weather change.

@@ -97,6 +97,8 @@ public enum Capability {
     public static let cleanToCloset = "clean_to_closet"
     /// v0.3.29: the review's pickers on a garment's page (`garment/structured`, garment `structured`).
     public static let garmentStructured = "garment_structured"
+    /// v0.3.31: what someone has on is `flow: "wearing"`, not `standby`.
+    public static let flowWearing = "flow_wearing"
     /// v0.3.28: pick what a person has on today (`wearing/set`, `data.wearing`).
     public static let wearingToday = "wearing_today"
 
@@ -123,6 +125,7 @@ public enum Capability {
         case cleanToCloset: "0.3.21"
         case wearingToday: "0.3.28"
         case garmentStructured: "0.3.29"
+        case flowWearing: "0.3.31"
         case untaggedGarments, wearLog: "0.2.8"
         case purchaseGroups, purchaseAssign: "0.2.6"
         case memberEnroll: "0.2.4"

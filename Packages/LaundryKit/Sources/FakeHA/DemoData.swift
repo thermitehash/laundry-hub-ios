@@ -215,8 +215,8 @@ public enum DemoData {
                                      station: Station.laundry, count: 1)],
             cards: cards
         )
-        // The demo shows everything the app can do, v0.3.29 features included.
-        await server.setIntegrationVersion("0.3.29")
+        // The demo shows everything the app can do, v0.3.31 features included.
+        await server.setIntegrationVersion("0.3.31")
         await server.setMinClient(1)
         await server.setAPIVersionsSupported([1])
         await server.setCapabilities(capabilities)
@@ -224,8 +224,11 @@ public enum DemoData {
         return server
     }
 
-    /// Every capability Laundry Hub 0.3.29 lists with the wardrobe and purchases on.
-    public static let capabilities = capabilities0328 + [Capability.garmentStructured]
+    /// Every capability Laundry Hub 0.3.31 lists with the wardrobe and purchases on.
+    public static let capabilities = capabilities0329 + [Capability.flowWearing]
+
+    /// What 0.3.29 listed (what someone has on counted as on the Standby pile).
+    public static let capabilities0329 = capabilities0328 + [Capability.garmentStructured]
 
     /// What 0.3.28 listed (the garment page's old pickers).
     public static let capabilities0328 = capabilities0321 + [Capability.wearingToday]

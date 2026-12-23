@@ -154,6 +154,7 @@ just hides those features.
 | 1.15 (19) | 0.2.3 | 0.3.16; 0.3.28 for picking what you're wearing today |
 | 1.14 (18) | 0.2.3 | 0.3.16; 0.3.20 for showing only the owner's closet on a garment's page |
 | 1.18 (22) | 0.2.3 | 0.3.16; 0.3.29 for the review's pickers and Status in the ⋯ menu on a garment's page |
+| 1.20 (24) | 0.2.3 | 0.3.16; 0.3.31 to keep what you're wearing off the Standby pile |
 
 The first 1.0 builds (Nov 27) assumed 0.2.3 without checking it; the check came with the 1.0 builds of Nov 28.
 

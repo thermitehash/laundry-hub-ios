@@ -39,7 +39,8 @@ public actor FakeHAServer {
     /// The server's step for a garment: flow.py's rules, unless overridden.
     func serverFlow(_ g: Garment) -> String? {
         guard g.isActive, !g.isDraft else { return nil }
-        return flowOverrides[g.id] ?? g.predictedFlow
+        if let step = flowOverrides[g.id] { return step }
+        return g.isOut ? (isWorn(g) ? Garment.wearingFlow : FlowStep.standby.rawValue) : g.predictedFlow
     }
     public internal(set) var zones: [String: Zone] = [:]
     public internal(set) var unknownTags: [String: UnknownTag] = [:]
@@ -1001,6 +1002,10 @@ public actor FakeHAServer {
             // v0.3.15 (flow.py): the step, `untracked`, or null when archived.
             copy.v3.flow = serverFlow(garment)
             copy.v3.toPutAway = garment.predictedToPutAway
+            // v0.3.31: `out.pile` says the same as the step.
+            if capabilities.contains(Capability.flowWearing), garment.isOut, garment.v3.out != nil {
+                copy.v3.out?.pile = !isWorn(garment)
+            }
         }
         copy.missing = isMissing(garment)
         // v0.3.29 (garment_structured): what the review's pickers open with (review.values_of).

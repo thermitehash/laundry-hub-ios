@@ -38,7 +38,8 @@ struct WearingSheet: View {
             } else if shown.isEmpty {
                 Text("Nothing matches “\(search)”.").foregroundStyle(Hub.muted)
             }
-            section("Standby pile", id: "pile", shown.filter(\.isOut))
+            section("Wearing now", id: "on", shown.filter(\.isBeingWorn))  // v0.3.31
+            section("Standby pile", id: "pile", shown.filter { $0.isOut && !$0.isBeingWorn })
             section("Closet", id: "closet", shown.filter { $0.garmentState == .putAway })
             section("Somewhere else", id: "other", shown.filter { !$0.isOut && $0.garmentState != .putAway })
         }
@@ -97,7 +98,7 @@ struct WearingSheet: View {
                 GarmentPhoto(garment: garment).frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(garment.name)
-                    if section != "pile" {
+                    if section != "pile", section != "on" {
                         Text(garment.whereText).font(.footnote).foregroundStyle(Hub.muted)
                     }
                 }

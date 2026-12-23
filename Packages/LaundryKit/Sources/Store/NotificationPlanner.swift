@@ -223,9 +223,9 @@ public enum NotificationPlanner {
     }
 
     /// The pile reminder: up to three out garments, oldest first, each with
-    /// Back to closet / To laundry. Days are counted to the reminder time.
+    /// Back to closet / To laundry. What someone has on isn't asked about (v0.3.31). Days are counted to the reminder time.
     static func pile(_ garments: [Garment], reminder: PileReminder, input: Input) -> [PlannedNotification] {
-        let out = garments.filter(\.isOut).sorted { ($0.outSinceText ?? "") < ($1.outSinceText ?? "") }
+        let out = garments.filter { $0.isOut && !$0.isBeingWorn }.sorted { ($0.outSinceText ?? "") < ($1.outSinceText ?? "") }
         guard !out.isEmpty else { return [] }
         let (hour, minute) = reminder.hourMinute
         let fire = nextDate(hour: hour, minute: minute, after: input.now, calendar: input.calendar)
