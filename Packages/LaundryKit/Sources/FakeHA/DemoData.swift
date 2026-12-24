@@ -134,6 +134,7 @@ public enum DemoData {
             persons: persons
         )
         meta.weather = WeatherSource(entity: "weather.home", name: "Home", available: true, hourly: true, twiceDaily: true)
+        meta.units = .us  // v0.3.30: a US home, as in the panel's screenshots
         let server = FakeHAServer(meta: meta, clock: { now })
         // Credentials.demo. Alex's HA user is linked to their person (as a real install's admin
         // usually is), so `data.me` and the 0.3.15 flow are Alex's.
@@ -225,9 +226,12 @@ public enum DemoData {
     }
 
     /// Every capability Laundry Hub 0.3.31 lists with the wardrobe and purchases on.
-    public static let capabilities = capabilities0329 + [Capability.flowWearing]
+    public static let capabilities = capabilities0330 + [Capability.flowWearing]
 
-    /// What 0.3.29 listed (what someone has on counted as on the Standby pile).
+    /// What 0.3.30 listed (what someone has on counted as on the Standby pile).
+    public static let capabilities0330 = capabilities0329 + [Capability.weatherUnits]
+
+    /// What 0.3.29 listed (weather always in °C and km/h).
     public static let capabilities0329 = capabilities0328 + [Capability.garmentStructured]
 
     /// What 0.3.28 listed (the garment page's old pickers).

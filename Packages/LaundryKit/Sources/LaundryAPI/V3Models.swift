@@ -483,16 +483,57 @@ public struct Weather: Codable, Sendable, Hashable {
         window = c.optional(.window)
     }
 
-    /// "High 11° · low 4° · 60% rain · bring a layer".
-    public var details: String {
+    /// "High 52° · low 39° · 60% rain · bring a layer", in Home Assistant's units.
+    public func details(in units: WeatherUnits) -> String {
         var parts: [String] = []
-        if let highC { parts.append("High \(Int(highC.rounded()))°") }
-        if let lowC { parts.append("low \(Int(lowC.rounded()))°") }
+        if let highC { parts.append("High \(units.degrees(highC))°") }
+        if let lowC { parts.append("low \(units.degrees(lowC))°") }
         if let precipChance, precipChance > 0 { parts.append("\(precipChance)% rain") }
-        if let windKmh, windKmh >= 25 { parts.append("wind \(Int(windKmh.rounded())) km/h") }
+        if let windKmh, windKmh >= 25 { parts.append("wind \(units.wind(windKmh))") }
         if layer { parts.append("bring a layer") }
         if parts.isEmpty, let condition { parts.append(condition.replacingOccurrences(of: "-", with: " ").capitalized) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// `data.units` (v0.3.30): the units Home Assistant shows weather in. The server
+/// keeps weather in °C and km/h, so these only change what's shown.
+public struct WeatherUnits: Codable, Sendable, Hashable {
+    /// `°F` or `°C`.
+    public var temperature: String
+    /// `mph` or `km/h`.
+    public var windSpeed: String
+
+    /// What servers before 0.3.30 mean: no units sent.
+    public static let metric = WeatherUnits(temperature: "°C", windSpeed: "km/h")
+    public static let us = WeatherUnits(temperature: "°F", windSpeed: "mph")
+
+    public init(temperature: String, windSpeed: String) {
+        self.temperature = temperature
+        self.windSpeed = windSpeed
+    }
+
+    enum CodingKeys: String, CodingKey { case temperature, windSpeed = "wind_speed" }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        temperature = c.lenient(.temperature, Self.metric.temperature)
+        windSpeed = c.lenient(.windSpeed, Self.metric.windSpeed)
+    }
+
+    private var isFahrenheit: Bool { temperature == Self.us.temperature }
+
+    /// A stored °C value as a whole number of degrees.
+    public func degrees(_ celsius: Double) -> Int {
+        Int((isFahrenheit ? celsius * 9 / 5 + 32 : celsius).rounded())
+    }
+
+    /// "48°F".
+    public func temperature(_ celsius: Double) -> String { "\(degrees(celsius))\(isFahrenheit ? "°F" : "°C")" }
+
+    /// A stored km/h value: "19 mph".
+    public func wind(_ kmh: Double) -> String {
+        windSpeed == Self.us.windSpeed ? "\(Int((kmh / 1.609344).rounded())) mph" : "\(Int(kmh.rounded())) km/h"
     }
 }
 
@@ -605,11 +646,11 @@ public struct Suggestion: Codable, Sendable, Hashable {
         }
     }
 
-    /// "Work day · 9°C, rain".
-    public var headline: String {
+    /// "Work day · 48°F, rain", in Home Assistant's units.
+    public func headline(in units: WeatherUnits) -> String {
         var out = Self.dayLabel(dayType)
         if let t = weather?.temperatureC {
-            out += " · \(Int(t.rounded()))°C"
+            out += " · \(units.temperature(t))"
             if weather?.rain == true { out += ", rain" }
         }
         return out

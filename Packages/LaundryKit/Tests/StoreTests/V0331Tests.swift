@@ -22,7 +22,7 @@ struct V0331Tests {
     @Test func capabilityNamesItsRelease() {
         #expect(Capability.minimumVersion(Capability.flowWearing) == "0.3.31")
         #expect(DemoData.capabilities.contains(Capability.flowWearing))
-        #expect(!DemoData.capabilities0329.contains(Capability.flowWearing))
+        #expect(!DemoData.capabilities0330.contains(Capability.flowWearing))
     }
 
     @Test func wornIsCountedApart() throws {
@@ -54,7 +54,7 @@ struct V0331Tests {
     }
 
     @Test func anOlderServerCountsAsBefore() async throws {
-        let h = try await Harness(server: await V0328Tests.server(DemoData.capabilities0329))
+        let h = try await Harness(server: await V0328Tests.server(DemoData.capabilities0330))
         try await h.start()
         _ = try await h.engine.call(.setWearing(owner: Self.alex, ["w1"]))
         await h.engine.syncChanges()

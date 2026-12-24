@@ -117,6 +117,9 @@ final class V3UITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Wildcard"].exists && app.staticTexts["Haven't worn in a while"].exists)
         XCTAssertTrue(app.staticTexts["Styled like the store photos"].exists)
         XCTAssertTrue(element(app, "today-window").label.contains("Shift 08:00–17:00"), "the forecast window")
+        // 1.19 (Laundry Hub 0.3.30): Home Assistant's units, °F in the demo.
+        XCTAssertTrue(element(app, "today-headline").label.contains("48°F"), element(app, "today-headline").label)
+        XCTAssertTrue(element(app, "today-window").label.contains("High 52° · low 39°"), element(app, "today-window").label)
         settle(app, element(app, "today-card"))
         snap(app, "30-suggestions-\(suffix)")
         app.terminate()

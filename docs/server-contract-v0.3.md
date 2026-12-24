@@ -59,6 +59,11 @@ The fake server (`Packages/LaundryKit/Sources/FakeHA/FakeHAServer+V3.swift`) imp
 - `schedule.evening` ("Evening ends at").
 - `data.weather`: `{entity, name, available, hourly, twice_daily, daily, recommended}`.
 
+## v0.3.30
+
+- `data.units` (capability `weather_units`): `{temperature: "°F"|"°C", wind_speed: "mph"|"km/h"}`. `weather` stays in
+  °C and km/h; convert for display only.
+
 ## Checked against the server source (v0.3.6)
 
 - `tryon/from_card` files the try-on under the **card's** `owner`. An unassigned card's try-on
