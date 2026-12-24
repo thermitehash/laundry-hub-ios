@@ -163,6 +163,8 @@ public struct Permissions: Sendable, Hashable {
     public var canBulkEdit: Bool { isAdmin }
     public var canDismissUnknownTags: Bool { isAdmin }
     public var canChangeOwner: Bool { isAdmin }
+    /// v0.3.10: give every garment without an owner to one person.
+    public var canAssignUnowned: Bool { isAdmin && capabilities.contains(Capability.assignUnowned) }
     public var canUsePurchases: Bool { isAdmin && wardrobeEnabled && capabilities.contains(Capability.purchases) }
     /// The purchase inbox: admins with purchases, or members whose cards can be assigned to them.
     public var canSeePurchaseInbox: Bool {

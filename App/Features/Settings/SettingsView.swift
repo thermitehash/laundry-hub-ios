@@ -114,6 +114,7 @@ struct SettingsView: View {
             }
 
             // v0.3: stats, wear & fit, this phone's notifications, and what the server has.
+            UnownedGarmentsSection()
             WardrobeStatsSection()
             WearFitSettingsSection()
             DayScheduleSection(openOptions: openOptions)

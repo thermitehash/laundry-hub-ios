@@ -55,6 +55,13 @@ extension AppModel {
         return answer
     }
 
+    /// Settings → Garments without an owner → Assign all (0.3.10).
+    func assignAllUnowned(to owner: String) async {
+        guard let result = await call(.assignUnowned(to: owner)) else { return }
+        let count = result["updated"]?.intValue ?? 0
+        showToast("\(count) garment\(count == 1 ? "" : "s") assigned to \(store.personName(owner))")
+    }
+
     func deleteCareRule(_ rule: CareRule) async {
         if await call(.careRuleDelete(rule.id)) != nil { showToast("Rule deleted") }
     }

@@ -80,6 +80,9 @@ suffix.
 | `39-find-washer` | Find washer: best match, "Other devices (N)" | v0.3.13, app only |
 | `69-wearing-today` | Today's outfit with a pick | v0.3.28; panel 66-wearing-home |
 | `70-wearing-pick` | What are you wearing? | v0.3.28; panel 65 |
+| `76-no-owner-settings` | Garments without an owner: Assign all, Review one by one | v0.3.10; in the panel's Settings → Wardrobe |
+| `77-no-owner-closet` | Closet filtered to No owner | v0.3.10 |
+| `78-no-owner-confirm` | Assign all asks first | v0.3.10; the panel uses the browser's own prompt |
 | `79-garment-care-status` | Garment page: care icons, Stored beside where it is | v0.3.29; panel same name |
 | `80-garment-status-menu` | Status in the ⋯ menu | v0.3.29; panel same name |
 | `81-garment-pickers` | Edit details: the review's pickers, filled | v0.3.29; panel same name |
@@ -177,3 +180,5 @@ free numbers.
   not both, and the calendar and uniform-days rows only when they apply. The calendar is a list of Home Assistant's
   calendars instead of a typed entity id, and the rotation is a picker per day instead of typed words. The weather source
   is changed in Home Assistant's Configure page from both.
+- **Garments without an owner** (1.17) have their own section in Settings instead of a note inside Wardrobe. The count,
+  Assign all with you preselected, the question before it and Review one by one are the panel's.

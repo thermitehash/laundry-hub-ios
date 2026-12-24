@@ -45,9 +45,10 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 | 1.7 (10) | — | Server v0.3.16: review one purchase at a time (each card's own Review button, or tap its photo or title): Whose is it? → details → care → Tag it now / Wardrobe only, prefilled from the order email and tagged "from email" / "suggested"; ×N cards and multi-item orders one item at a time. Archived, not uploaded on its own: folded into 1.8 (11). |
 | 1.8 (11) | 2026-12-01 | App-only: when the account has only a Home or only a Remote address, the app adds the missing one from Home Assistant's `get_config` (Bonjour on home Wi-Fi as the fallback), only after Bonjour shows the same instance `uuid`; Settings marks it "Found automatically" with Remove. Includes 1.7 (10)'s per-card purchase review. Uploaded with plain `make testflight` export settings (public group allowed). |
 | 1.9 (12) | 2026-12-04 | App-only. Settings → Home Assistant: add, edit or clear Home and Remote after sign-in (each checked by connecting first: same Home Assistant or nothing changes), Access token → Replace for long-lived tokens, "Use as Home?" when a matching Home Assistant is seen on home Wi-Fi. The Remote address and the token are masked everywhere. Home and Remote pointing at two different Home Assistants is detected on every connect: the wrong one is never synced through and Settings says so. Uploaded with plain `make testflight` export settings (public group allowed). |
-| 1.18 (22) | — | Garment page: Edit details opens the purchase review's pickers already filled (kind, size with length, colors and shades, materials and blend, Fit & shape, care symbols), and Save changes only what you changed; Status moved into the ⋯ menu, shown beside where it is when not Active; care symbols under the name; one "Out" badge in the scan sheet (Laundry Hub 0.3.29). |
+| 1.18 (22) | — | Garment page: Edit details opens the purchase review's pickers already filled (kind, size with length, colors and shades, materials and blend, Fit & shape, care symbols), and Save changes only what you changed; Status moved into the ⋯ menu, shown beside where it is when not Active; care symbols under the name; one "Out" badge in the scan sheet (Laundry Hub 0.3.29). Includes 1.17 (21)'s garments without an owner. |
 | 1.20 (24) | — | What you're wearing isn't on the Standby pile (Laundry Hub 0.3.31): the pile's count, list and reminder leave it out, and the picker lists Wearing now first. |
-| 1.16 (20) | — | Settings → Days & suggestions, as in the panel: the weather source, and per person a weekly plan, rotation, calendar or usual days, shift start and length, uniform days, single changed days, and when today's outfit is sent. Works with the Laundry Hub versions that have outfit suggestions. |
+| 1.17 (21) | — | Settings → Garments without an owner: give them all to one person, or review them one by one in the Closet, which has a No owner filter. Assign all needs Laundry Hub 0.3.10. Not uploaded on its own: folded into 1.18 (22). |
+| 1.16 (20) | 2026-12-22 | Settings → Days & suggestions, as in the panel: the weather source, and per person a weekly plan, rotation, calendar or usual days, shift start and length, uniform days, single changed days, and when today's outfit is sent. Works with the Laundry Hub versions that have outfit suggestions. |
 | 1.15 (19) | 2026-12-22 | Today's outfit: pick what you're wearing, change it or clear it, Standby pile listed first; the card shows it until midnight (Laundry Hub 0.3.28). |
 | 1.14 (18) | 2026-12-22 | Garment page: where it is now at the very top; one compact row of tiles instead of large buttons; only the closet assigned to the garment's owner (every closet when it has no owner, or its owner has no closet); the closet it's already in and other actions that can't be used aren't shown. |
 | 1.13 (17) | 2026-12-21 | Garment page: Color → Match with camera or From a photo names the color and adds it (Laundry Hub 0.3.18 or later). Laundry Hub 0.3.20: Standby pile button on any garment (untagged too); Settings → Closets → Whose closet sets people's default closet; an untagged garment's Clean puts it in its owner's closet. |
@@ -78,9 +79,14 @@ Uploading needs Heather's Apple Developer account, so the steps marked **(person
 > chosen: size and length, colors and shades, materials, Fit & shape and the care symbols. Save changes only what you
 > changed. Status (Active, Stored, For sale…) moved into the ⋯ menu; a garment that isn't Active says so beside where it
 > is. The care label's symbols show under the name. Needs Laundry Hub 0.3.29.
+>
+> Give every garment an owner. If some have none, Settings shows how many: pick a person and tap Assign all, or tap
+> Review one by one to see just those in the Closet. The Closet also has a No owner filter.
 
 To check on a phone: a garment added through a purchase review opens with its size, colors and care symbols chosen; a change saved in
 the app shows in the panel's Edit, and the other way around.
+The number of garments without an owner in Settings matches the panel's Settings → Wardrobe, and an owner set in the app shows in
+the panel.
 
 **Release notes, 1.16 (20)** (What to Test for this build):
 

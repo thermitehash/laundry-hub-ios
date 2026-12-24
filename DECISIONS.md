@@ -2,6 +2,13 @@
 
 Decisions made while building Laundry Hub for iOS, newest last. Each says what was chosen and why.
 
+## Checks on GitHub
+
+- **2026-12-23: The macOS tests no longer start on their own on GitHub.** GitHub had no macOS runner free for most runs,
+  cancelled them after 15 minutes and emailed Heather a failure each time. The tests run on Heather's Mac
+  (`make package-test-mac`, `make test`); the GitHub job still starts by hand: Actions → CI → Run workflow.
+- **2026-12-23: The design token check is its own Linux job**, so it still runs on every push and pull request.
+
 ## Server contract
 
 1. **Built against Laundry Hub v0.2.3 = PR #6 (`5f4fc0c`), not a release.** When work started the server repo's
@@ -956,6 +963,14 @@ project thread ("Looks good. Build it.") before building.
      rotation, where Uniform is a day type to pick; the panel always shows it.
 233. **1.16 (20): Weather source is still chosen in Configure**, as in the panel. The app shows it and opens that page
      (admins). Setting it in the app would need a new server command.
+234. **1.17 (21): Garments without an owner.** Heather: keep the app matching the panel. Settings gets the panel's Assign
+     all to one person (you preselected, asks first) and Review one by one, which opens the Closet with the new No owner
+     filter. Admins only, as on the server; Assign all shows from Laundry Hub 0.3.10.
+235. **1.17 (21): Its own section, not a footnote of Wardrobe stats.** The stats section is hidden until somebody owns a
+     garment, which is exactly when all of them may need an owner.
+236. **1.17 (21): The app counts them itself.** `changes` doesn't carry `data.unowned_garments`, so the server's number would
+     stay put while reviewing one by one. An admin's phone has every garment, so its own count is the same and drops at once.
+237. **1.17 (21): Assign all needs a connection** and isn't queued: sent later, it would also take garments added meanwhile.
 238. **1.18 (22): A garment's Edit details opens the purchase review's pickers.** Heather: "opening any of the descriptor
      selectors is missing the items already chosen. Also selectors don't match the version we built." The garment page
      still had the old pickers, which can't hold a shade, a size's length, waist × inseam, a blend, Fit & shape or care
