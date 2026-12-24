@@ -385,7 +385,8 @@ final class LaundryUITests: XCTestCase {
         XCTAssertTrue(reveal(app, element(app, "about-privacy")).exists && element(app, "about-support").exists)
         // Leaving the demo goes back to sign-in, and nothing is kept.
         for _ in 0..<12 where !app.buttons["signout"].isHittable { app.swipeDown() }
-        app.buttons["signout"].tap()
+        // It can stop under the navigation bar, where a tap scrolls to the top instead.
+        reveal(app, app.buttons["signout"]).tap()
         XCTAssertTrue(app.buttons["signin"].waitForExistence(timeout: 10))
         app.terminate()
         app.launchArguments = ["-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
