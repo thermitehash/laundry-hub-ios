@@ -2,6 +2,13 @@
 
 Decisions made while building Laundry Hub for iOS, newest last. Each says what was chosen and why.
 
+## Checks on GitHub
+
+- **2026-12-23: The macOS tests no longer start on their own on GitHub.** GitHub had no macOS runner free for most runs,
+  cancelled them after 15 minutes and emailed Heather a failure each time. The tests run on Heather's Mac
+  (`make package-test-mac`, `make test`); the GitHub job still starts by hand: Actions → CI → Run workflow.
+- **2026-12-23: The design token check is its own Linux job**, so it still runs on every push and pull request.
+
 ## Server contract
 
 1. **Built against Laundry Hub v0.2.3 = PR #6 (`5f4fc0c`), not a release.** When work started the server repo's

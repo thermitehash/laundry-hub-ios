@@ -177,6 +177,9 @@ make testflight    # signed Release archive + upload to App Store Connect (see d
 make project       # regenerate LaundryHub.xcodeproj (only when targets or settings change)
 ```
 
+These run on a Mac, not on GitHub: pull requests there only check the design tokens. To run the tests on
+GitHub anyway, use Actions → CI → Run workflow.
+
 To run on a device, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` (git-ignored) and set your team ID.
 
 ### Layout
