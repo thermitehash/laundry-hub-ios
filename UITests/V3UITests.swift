@@ -458,6 +458,52 @@ final class V3UITests: XCTestCase {
     func testDaysFromACalendarLight() { daysFromACalendar(dark: false) }
     func testDaysFromACalendarDark() { daysFromACalendar(dark: true) }
 
+    // MARK: Garments without an owner (1.17)
+
+    /// Review one by one gives one an owner, then Assign all takes the rest. Screenshots 76-78.
+    private func unownedGarments(dark: Bool) {
+        let mode = dark ? "dark" : "light"
+        let app = launch(["unowned"], dark: dark)
+        app.tabBars.buttons["Settings"].tap()
+        let count = element(app, "unowned-count")
+        let review = revealAboveBar(app, app.buttons["unowned-review"])
+        XCTAssertTrue(count.label.contains("3 garments have no owner yet"), count.label)
+        snap(app, "76-no-owner-settings-\(mode)")
+        review.tap()
+
+        // The Closet shows just those three, with the chip on.
+        XCTAssertTrue(app.staticTexts["closet-count"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["closet-count"].label.hasPrefix("3 garments"), app.staticTexts["closet-count"].label)
+        XCTAssertTrue(app.buttons["chip-no-owner"].isSelected)
+        snap(app, "77-no-owner-closet-\(mode)")
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Grey hoodie'")).firstMatch.tap()
+        XCTAssertTrue(app.buttons["detail-menu"].waitForExistence(timeout: 10))
+        app.buttons["detail-menu"].tap()
+        // The menu's Edit; the purchase card on the page has an "Edit" too.
+        app.buttons.matching(NSPredicate(format: "label == 'Edit' AND identifier == 'pencil'")).firstMatch.tap()
+        let owner = element(app, "edit-owner")
+        XCTAssertTrue(owner.waitForExistence(timeout: 5))
+        owner.tap()
+        app.buttons["Sam"].tap()
+        app.buttons["Save"].tap()
+        app.navigationBars.buttons.firstMatch.tap()
+        let two = NSPredicate(format: "label BEGINSWITH '2 garments'")
+        wait(for: [expectation(for: two, evaluatedWith: app.staticTexts["closet-count"])], timeout: 10)
+
+        app.tabBars.buttons["Settings"].tap()
+        revealAboveBar(app, app.buttons["unowned-assign"])
+        XCTAssertTrue(count.label.contains("2 garments have no owner yet"), count.label)
+        app.buttons["unowned-assign"].tap()
+        XCTAssertTrue(app.staticTexts["Give all 2 garments without an owner to Alex?"].waitForExistence(timeout: 5), "you are preselected")
+        snap(app, "78-no-owner-confirm-\(mode)")
+        app.buttons.matching(NSPredicate(format: "label == 'Assign all' AND identifier != 'unowned-assign'")).firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["2 garments assigned to Alex"].waitForExistence(timeout: 10))
+        XCTAssertTrue(count.waitForNonExistence(timeout: 10), "nothing left to assign")
+    }
+
+    func testUnownedGarmentsLight() { unownedGarments(dark: false) }
+    func testUnownedGarmentsDark() { unownedGarments(dark: true) }
+
     func testStatsAndWearFitSettings() {
         let app = launch()
         app.tabBars.buttons["Settings"].tap()
