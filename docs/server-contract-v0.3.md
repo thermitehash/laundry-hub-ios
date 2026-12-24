@@ -155,7 +155,8 @@ What the first 1.3 branch guessed, and what v0.3.9 really sends:
 
 - **0.3.10 (`assign_unowned`):** `washer/config` takes `power_quiet_minutes` (default 5) and `power_dry_watts`
   (default 700); `washer/devices` adds `power_sensors`. The app shows both fields once a power sensor is chosen.
-  `garment/assign_unowned` isn't used yet.
+  `garment/assign_unowned {owner}` (admin) → `{updated}` gives every active garment without an owner to one person;
+  the app uses it from 1.17.
 - **0.3.11 (`care_undo`, `remote_start_admin`, `calibrate_drying`):**
   - Phone-tap results carry `event_id` and `learned {event_id, previous_bin, wash_bin, rule_id}`; the garment's
     `care_suggestion.learned` too. Undo sends `care/undo_learned {garment_id, event_id}` (own) → `{undone, garment}`;

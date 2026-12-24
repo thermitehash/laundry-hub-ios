@@ -193,6 +193,9 @@ extension SyncEngine {
             Task { await self.syncChanges() }
         case "washer/config":
             if let washer = try? result.decode(WasherConfig.self) { store.setWasher(washer) }
+        case "garment/assign_unowned":
+            // Owners, stats and people's settings change along with the garments: read everything.
+            Task { await self.refresh(full: true) }
         case "zone/settings":
             if let zone = try? result.decode(Zone.self) { store.upsert(zone) }
         case "tryon/from_card", "garment/returned", "tryon/update", "tryon/delete", "tryon/add":

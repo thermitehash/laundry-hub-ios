@@ -61,6 +61,7 @@ struct BasicsEditor: View {
                         Text("No owner").tag(String?.none)
                         ForEach(model.store.meta.persons) { Text($0.name).tag(Optional($0.entityID)) }
                     }
+                    .accessibilityIdentifier("edit-owner")
                 }
                 Section("Wash bin") { ZonePicker(zones: model.store.washBins, selection: $bin) }
                 Section("Dry type") { ZonePicker(zones: model.store.dryTypes, selection: $dry) }

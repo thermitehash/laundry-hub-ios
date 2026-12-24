@@ -373,6 +373,20 @@ extension FakeHAServer {
         case "care/rules":
             try requireCapability(Capability.careSuggest)
             return ["rules": try JSONValue.from(careRulesView)]
+        case "garment/assign_unowned":
+            // hub.py `assign_unowned`.
+            try requireCapability(Capability.assignUnowned)
+            try requireAdmin(user)
+            guard let owner = p["owner"]?.stringValue, meta.persons.contains(where: { $0.entityID == owner }) else {
+                throw Failure(code: "invalid_owner", message: "Choose a person")
+            }
+            let unowned = garments.values.filter { $0.owner == nil && $0.isActive }
+            for var g in unowned {
+                g.owner = owner
+                garments[g.id] = bump(g)
+            }
+            if !unowned.isEmpty { broadcastChanged() }
+            return ["updated": .number(Double(unowned.count))]
         case "care/rule_delete":
             try requireCapability(Capability.careSuggest)
             try requireAdmin(user)

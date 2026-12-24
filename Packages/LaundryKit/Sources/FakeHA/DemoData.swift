@@ -346,6 +346,9 @@ public enum DemoData {
                 await server.seedDrafts(names: ["Grey crew sweater", "Black jeans", "Striped tee"], owner: "person.alex")
             case "linkBusy":
                 await server.simulateLinkSession(garmentID: "g12", by: "Sam", token: "sam-token")
+            case "unowned":
+                // v0.3.10: three garments nobody owns yet.
+                for id in ["g5", "g10", "g16"] { await server.externalEdit(id) { $0.owner = nil } }
             case "listing":
                 await server.externalEdit("g13") { g in
                     g.lifecycle = Lifecycle.forSale.rawValue

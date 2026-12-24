@@ -3,9 +3,24 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# GitHub rarely has a macOS runner free: it cancels the job after 15 minutes and
+# emails a failure. The app's tests run on Heather's Mac instead, so the macOS
+# job only starts by hand (Actions → CI → Run workflow). See DECISIONS.md.
 
 jobs:
+  tokens:
+    name: Design tokens
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Design tokens match the server's design/tokens.json
+        run: python3 scripts/gen_tokens.py --check --upstream
+
   test:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -14,8 +29,6 @@ jobs:
         run: sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
       - name: Versions
         run: xcodebuild -version && xcrun simctl list devices available | grep iPhone | head -5
-      - name: Design tokens match the server's design/tokens.json
-        run: python3 scripts/gen_tokens.py --check --upstream
       - name: Package tests (macOS)
         run: cd Packages/LaundryKit && swift test
       - name: Unit tests and build (iOS Simulator, no signing)

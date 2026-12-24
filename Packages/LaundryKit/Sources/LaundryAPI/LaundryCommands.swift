@@ -37,6 +37,8 @@ public extension LaundryCommand {
     /// A new suggestion (the garment goes to "to confirm").
     static func careSuggest(_ garment: String) -> LaundryCommand { .init("care/suggest", ["garment_id": .string(garment)]) }
     static var careRules: LaundryCommand { .init("care/rules") }
+    /// v0.3.10 (admin): every active garment without an owner goes to one person → `{updated}`.
+    static func assignUnowned(to owner: String) -> LaundryCommand { .init("garment/assign_unowned", ["owner": .string(owner)]) }
     static func careRuleDelete(_ id: String) -> LaundryCommand { .init("care/rule_delete", ["rule_id": .string(id)]) }
 
     /// "New garment from this" straight from a purchase card (no bin needed since 0.3.7).

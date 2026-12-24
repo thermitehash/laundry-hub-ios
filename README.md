@@ -28,6 +28,8 @@ Needs **Laundry Hub 0.2.3 or later** (app API version 1) and **iOS 18**. In Test
   and the owner's closet.
 - **Settings:** server and role, sync status, iPhone tap settings, closets, bins, dry types, station health,
   purchase-email status, and a link to Laundry Hub's options in Home Assistant. Setup itself stays in HA.
+- **Garments without an owner** (admins): Settings counts them, gives them all to one person (Laundry Hub 0.3.10) or
+  opens them one by one in the Closet, which has a No owner filter.
 - **Closets and wash bins** (Laundry Hub 0.3.19, admins): add, rename and delete closets; add wash bins and rename,
   recolor or delete them from the bin's settings page. Deleting asks where everything inside goes (another closet
   or "Not put away"; another bin), then asks once more. Garments without a tag get a Move row to put them in a
@@ -150,6 +152,7 @@ just hides those features.
 | 1.11 (15) | 0.2.3 | 0.3.16; 0.3.18 (review opens each step at its top; Scan button no longer covers choices) |
 | 1.12 (16) | 0.2.3 | 0.3.16; 0.3.19 to add, rename and delete closets and wash bins and to move untagged garments |
 | 1.13 (17) | 0.2.3 | 0.3.16; 0.3.18 for matching a garment's color with the camera on its page; 0.3.20 for Standby pile and Whose closet |
+| 1.17 (21) | 0.2.3 | 0.3.16; 0.3.10 for giving all garments without an owner to one person |
 | 1.16 (20) | 0.2.3 | 0.3.16; 0.3.6 for all of Days & suggestions (day plan 0.3.1, shift length 0.3.5, evening end 0.3.6) |
 | 1.15 (19) | 0.2.3 | 0.3.16; 0.3.28 for picking what you're wearing today |
 | 1.14 (18) | 0.2.3 | 0.3.16; 0.3.20 for showing only the owner's closet on a garment's page |
@@ -177,6 +180,9 @@ make bump          # next build number (Config/Base.xcconfig)
 make testflight    # signed Release archive + upload to App Store Connect (see docs/testflight.md)
 make project       # regenerate LaundryHub.xcodeproj (only when targets or settings change)
 ```
+
+These run on a Mac, not on GitHub: pull requests there only check the design tokens. To run the tests on
+GitHub anyway, use Actions → CI → Run workflow.
 
 To run on a device, copy `Config/Local.xcconfig.example` to `Config/Local.xcconfig` (git-ignored) and set your team ID.
 

@@ -159,6 +159,8 @@ struct ClosetView: View {
                     .accessibilityIdentifier("chip-care")
                 }
                 if model.permissions.isAdmin {
+                    countedChip("owner", ClosetFilters.noOwner, label: "No owner", f)
+                        .accessibilityIdentifier("chip-no-owner")
                     ForEach(owners, id: \.self) { owner in
                         countedChip("owner", owner, label: store.personName(owner), f)
                     }

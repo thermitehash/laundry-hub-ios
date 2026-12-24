@@ -203,6 +203,10 @@ public final class LaundryStore {
         )
     }
 
+    /// Active garments without an owner. Counted here, not from `data.unowned_garments`: `changes` doesn't
+    /// carry that number, and an admin's phone has every garment, so this drops with each one that gets an owner.
+    public var unownedCount: Int { garments.filter { $0.owner == nil && $0.isActive }.count }
+
     public func workLabel(for owner: String?) -> String {
         owner.flatMap { meta.owners[$0]?.workLabel } ?? "Work"
     }

@@ -20,6 +20,16 @@ public struct ClosetFilters: Sendable, Hashable, Codable {
         return f
     }
 
+    /// What `owners` holds for garments without an owner (closet.js `__none`).
+    public static let noOwner = "__none"
+
+    /// "Review one by one": only garments without an owner.
+    public static var withoutOwner: ClosetFilters {
+        var f = ClosetFilters()
+        f.owners = [noOwner]
+        return f
+    }
+
     /// v0.2.8: true = tagged only, false = no tag only, nil = both.
     public var tagged: Bool?
     /// Taxonomy facets: field → wanted values. Scale fields hold "lo-hi".
@@ -146,7 +156,7 @@ public struct ClosetQuery: Sendable {
         if !f.archived, f.lifecycles.isEmpty, !g.isActive { return false }
         if !f.lifecycles.isEmpty, !f.lifecycles.contains(g.lifecycle) { return false }
         if let step = f.flow, g.owner == nil || g.owner != f.flowOwner || g.flowStep != step { return false }
-        if skip != "owner", !f.owners.isEmpty, !f.owners.contains(g.owner ?? "__none") { return false }
+        if skip != "owner", !f.owners.isEmpty, !f.owners.contains(g.owner ?? ClosetFilters.noOwner) { return false }
         if skip != "location", !f.locations.isEmpty {
             var keys = [g.placeKey]
             if g.missing { keys.append(LocationKey.missing.rawValue) }
@@ -182,7 +192,7 @@ public struct ClosetQuery: Sendable {
         garments.filter { g in
             guard matches(g, f, skip: field) else { return false }
             switch field {
-            case "owner": return (g.owner ?? "__none") == value
+            case "owner": return (g.owner ?? ClosetFilters.noOwner) == value
             case "location": return g.placeKey == value || (value == "missing" && g.missing)
             case "bin": return g.washBin == value
             default: return Self.values(g, field).contains(value)
