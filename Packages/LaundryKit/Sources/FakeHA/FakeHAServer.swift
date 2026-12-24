@@ -138,6 +138,8 @@ public actor FakeHAServer {
         ["ei": "sensor.outdoor_temperature", "pl": "demo", "en": "Outdoor temperature"],
     ]
     public func setHAConfig(_ value: JSONValue) { haConfig = value }
+    /// 0.3.30: `data.units` (nil: an older server).
+    public func setWeatherUnits(_ value: WeatherUnits?) { meta.units = value }
     public func setIntegrationVersion(_ value: String) { integrationVersion = value }
     public func setMinClient(_ value: Int?) { minClient = value }
     public func setAPIVersionsSupported(_ value: [Int]?) { apiVersionsSupported = value }

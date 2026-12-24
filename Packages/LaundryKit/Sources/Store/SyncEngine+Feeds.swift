@@ -16,6 +16,8 @@ extension SyncEngine {
         }
         // A load was running when the app last saw it: where is it now?
         if info.capabilities.contains(Capability.loads), store.meta.load?.isRunning == true { return true }
+        // Updated to 0.3.30 while the app was open: the units only come with `data`.
+        if info.capabilities.contains(Capability.weatherUnits), store.meta.units == nil { return true }
         guard let last = lastFullReadAt else { return true }
         return Date().timeIntervalSince(last) > Self.feedsFullReadInterval
     }
