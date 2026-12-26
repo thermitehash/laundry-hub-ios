@@ -323,8 +323,9 @@ final class V3UITests: XCTestCase {
         XCTAssertTrue(names.waitForExistence(timeout: 5))
 
         reveal(app, app.buttons["wearing-change"]).tap()
-        XCTAssertTrue(app.buttons["wearing-pile-g2"].waitForExistence(timeout: 10), "the shirt is out now")
-        app.buttons["wearing-pile-g2"].tap()
+        XCTAssertTrue(app.buttons["wearing-on-g2"].waitForExistence(timeout: 10), "the shirt is on now")
+        XCTAssertFalse(app.buttons["wearing-pile-g1"].exists, "what's on isn't on the pile (v0.3.31)")
+        app.buttons["wearing-on-g2"].tap()
         app.buttons["wearing-save"].tap()
         let one = expectation(for: NSPredicate(format: "label == 'Navy cardigan'"), evaluatedWith: names)
         wait(for: [one], timeout: 10)

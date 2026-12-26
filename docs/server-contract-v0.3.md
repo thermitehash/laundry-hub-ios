@@ -192,7 +192,7 @@ What the first 1.3 branch guessed, and what v0.3.9 really sends:
 ## v0.3.15: progress flow (app 1.6)
 
 - **`flow`:** Standby pile → Laundry bin → Drying → Closet, from `flow.py`:
-  - `wearing` → standby;
+  - `wearing` → standby, or `wearing` while someone has it on (0.3.31, `flow_wearing`; not a step);
   - `in_wash` → bin;
   - `drying`, or `put_away` at the laundry → drying (the latter is also `to_put_away`);
   - any other `put_away` → closet;

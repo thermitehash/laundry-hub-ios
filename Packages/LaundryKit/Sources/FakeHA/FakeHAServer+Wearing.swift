@@ -16,6 +16,13 @@ extension FakeHAServer {
         return worn.isEmpty ? nil : WearingToday(garmentIDs: worn, setAt: HADate.string(pick.setAt))
     }
 
+    /// v0.3.31 (wearing.py `worn_since`, shortened): in today's pick; without one, taken out and not put on the pile.
+    func isWorn(_ g: Garment) -> Bool {
+        guard capabilities.contains(Capability.flowWearing), g.isOut, g.isActive else { return false }
+        if let owner = g.owner, let pick = wearingView(owner) { return pick.garmentIDs.contains(g.id) }
+        return g.v3.out?.pile == false
+    }
+
     func v0328Wearing(_ command: LaundryCommand, user: User) throws -> JSONValue? {
         let p = command.params
         switch command.name {
@@ -43,8 +50,18 @@ extension FakeHAServer {
                 g.v3.out = nil
                 garments[id] = bump(g)
             }
+            // Off the list but still out: on the pile now.
+            for id in wearingPicks[owner]?.garmentIDs ?? [] where !ids.contains(id) {
+                guard var g = garments[id], g.isOut else { continue }
+                g.v3.out?.pile = true
+                garments[id] = bump(g)
+            }
             for id in ids {
-                guard var g = garments[id], !g.isOut else { continue }
+                guard var g = garments[id] else { continue }
+                guard !g.isOut else {
+                    garments[id] = bump(g)  // its step changes, so its rev does too
+                    continue
+                }
                 moved[id] = g
                 g.state = GarmentState.wearing.rawValue
                 g.location = nil

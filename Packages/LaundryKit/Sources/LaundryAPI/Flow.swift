@@ -49,18 +49,22 @@ public struct FlowCounts: Codable, Sendable, Hashable {
     public var dryingPutAway: Int
     public var closet: Int
     public var untracked: Int
+    /// v0.3.31 (`flow_wearing`): on someone right now. Not one of the steps, so not in the strip.
+    public var wearing: Int
 
     enum CodingKeys: String, CodingKey {
-        case standby, bin, drying, dryingPutAway = "drying_put_away", closet, untracked
+        case standby, bin, drying, dryingPutAway = "drying_put_away", closet, untracked, wearing
     }
 
-    public init(standby: Int = 0, bin: Int = 0, drying: Int = 0, dryingPutAway: Int = 0, closet: Int = 0, untracked: Int = 0) {
+    public init(standby: Int = 0, bin: Int = 0, drying: Int = 0, dryingPutAway: Int = 0, closet: Int = 0, untracked: Int = 0,
+                wearing: Int = 0) {
         self.standby = standby
         self.bin = bin
         self.drying = drying
         self.dryingPutAway = dryingPutAway
         self.closet = closet
         self.untracked = untracked
+        self.wearing = wearing
     }
 
     public init(from decoder: any Decoder) throws {
@@ -71,6 +75,7 @@ public struct FlowCounts: Codable, Sendable, Hashable {
         dryingPutAway = c.lenient(.dryingPutAway, 0)
         closet = c.lenient(.closet, 0)
         untracked = c.lenient(.untracked, 0)
+        wearing = c.lenient(.wearing, 0)
     }
 
     public subscript(step: FlowStep) -> Int {
@@ -89,6 +94,10 @@ public struct FlowCounts: Codable, Sendable, Hashable {
         self.init()
         for g in garments {
             guard g.isActive, !g.isDraft else { continue }
+            if g.isBeingWorn {
+                wearing += 1
+                continue
+            }
             switch g.flowStep {
             case .standby: standby += 1
             case .bin: bin += 1
@@ -108,6 +117,12 @@ public extension Garment {
     /// (`predictedFlow`) until the server's record arrives.
     var flowStep: FlowStep? { v3.flow.flatMap(FlowStep.init(rawValue:)) }
 
+    /// v0.3.31 (`flow_wearing`): someone has it on right now, so it isn't on the Standby pile.
+    /// The server decides; an older server never says so.
+    var isBeingWorn: Bool { v3.flow == Self.wearingFlow }
+
+    static let wearingFlow = "wearing"
+
     /// The server's `to_put_away` (clean at the laundry, shown under Drying).
     var isToPutAway: Bool { v3.toPutAway == true }
 
@@ -116,7 +131,7 @@ public extension Garment {
     var predictedFlow: String? {
         guard isActive, !isDraft else { return nil }
         switch state {
-        case GarmentState.wearing.rawValue: return FlowStep.standby.rawValue
+        case GarmentState.wearing.rawValue: return v3.out?.pile == false ? Self.wearingFlow : FlowStep.standby.rawValue
         case GarmentState.inWash.rawValue: return FlowStep.bin.rawValue
         case GarmentState.drying.rawValue: return FlowStep.drying.rawValue
         case GarmentState.putAway.rawValue: return (location == Station.laundry ? FlowStep.drying : FlowStep.closet).rawValue
